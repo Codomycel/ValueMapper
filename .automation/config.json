@@ -1,0 +1,77 @@
+{
+  "policies": {
+    "max_weekly_feature_suggestions": 7,
+    "max_daily_impl_tasks": 3,
+    "max_daily_ai_reviews": 1,
+    "max_retries_per_task": 1,
+    "timezone": "Asia/Kolkata"
+  },
+  "circuit_breaker": {
+    "max_consecutive_failures": 3,
+    "rate_limit_error_patterns": [
+      "rate limit", "usage limit", "quota exceeded", "token limit"
+    ]
+  },
+  "risk_classification": {
+    "high_risk_paths": [
+      "ValueMapper/ValueMapperCore/",
+      ".github/workflows/"
+    ],
+    "high_risk_task_types": ["refactor", "dependency_change"]
+  },
+  "dry_run": true,
+  "db_path": ".automation/runtime/state.db",
+  "lock_path": ".automation/runtime/controller.lock",
+  "log_dir": ".automation/runtime/logs",
+  "bug_detector": {
+    "known_issues_path": ".claude/knowledge/known-issues.md",
+    "include_vulnerability_warnings": true,
+    "include_nullable_warnings": true,
+    "max_bugs_per_scan": 20
+  },
+  "impl_runner": {
+    "model": "claude-sonnet",
+    "max_turns": 12,
+    "timeout_seconds": 1200,
+    "max_attempts_per_task": 2,
+    "isolation_verified": false,
+    "worktree_base": "../automation-worktrees",
+    "branch_prefix": "automation/fix-",
+    "branch_prefixes": {
+      "bug_fix": "automation/fix-",
+      "feature": "automation/feature-"
+    },
+    "allowed_impl_paths": [
+      "ValueMapper/ValueMapperCore/",
+      "ValueMapper/UnitTestXUnitNet6/"
+    ],
+    "protected_paths": [
+      ".github/",
+      ".automation/",
+      "install.cmd",
+      "*.csproj",
+      "*.sln",
+      "Directory.Build.props",
+      "Directory.Build.targets",
+      "NuGet.Config",
+      "global.json"
+    ]
+  },
+  "feature_impl": {
+    "complexity_block_level": "high",
+    "min_problem_chars": 20,
+    "min_solution_chars": 20
+  },
+  "feature_suggester": {
+    "model": "claude-haiku-5-5",
+    "max_turns": 6,
+    "max_weekly_sessions": 1,
+    "max_suggestions_per_session": 7,
+    "max_context_chars": 8000,
+    "git_lookback_days": 30,
+    "github_repo": "Codomycel/ValueMapper",
+    "issue_label": "ai-suggested",
+    "excluded_path_prefixes": ["bin/", "obj/", ".automation/runtime/", "docs/"],
+    "excluded_extensions": [".generated.cs", ".nupkg", ".dll"]
+  }
+}
