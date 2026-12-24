@@ -1,0 +1,663 @@
+# ValueMapper Automation Controller
+
+Autonomous pipeline that detects bugs, generates feature suggestions, and
+implements fixes for the ValueMapper .NET 6 library. All execution is gated
+behind configurable quota limits, a global controller lock, and an optional
+emergency stop sentinel.
+
+---
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Architecture](#2-architecture)
+3. [Prerequisites](#3-prerequisites)
+4. [Installation](#4-installation)
+5. [Configuration Reference](#5-configuration-reference)
+6. [CLI Command Reference](#6-cli-command-reference)
+7. [Feature Approval Workflow](#7-feature-approval-workflow)
+8. [Bug Fix Approval Workflow](#8-bug-fix-approval-workflow)
+9. [Draft PR Publication](#9-draft-pr-publication)
+10. [Scheduling](#10-scheduling)
+11. [Monitoring](#11-monitoring)
+12. [Usage Limits and Pilot Mode](#12-usage-limits-and-pilot-mode)
+13. [Troubleshooting](#13-troubleshooting)
+14. [Emergency Stop](#14-emergency-stop)
+15. [Security Model](#15-security-model)
+16. [Live Activation Checklist](#16-live-activation-checklist)
+
+---
+
+## 1. Overview
+
+The automation controller is a Python 3 / SQLite pipeline that:
+
+- Runs a **daily bug detection scan** (deterministic, no AI) to flag regressions.
+- Runs a **daily feature suggestion session** (Claude AI) to generate ideas.
+- Implements **approved features and bug fixes** in isolated git worktrees.
+- Gates all AI output behind a **human approval step** before code runs.
+- Runs a **code review** (Claude AI) on every diff before PR publication.
+- Publishes approved, reviewed implementations as **GitHub draft PRs**.
+
+All writes are currently suppressed (`dry_run=true`). No AI calls run until
+`isolation_verified` is explicitly set to `true`. No scheduled tasks are
+registered until `install.ps1` is run with `dry_run=false` in `config.json`.
+
+**Pipeline phases completed:**
+
+| Phase | Description |
+|-------|-------------|
+| 4 | Quota enforcement, circuit breaker, controller lock |
+| 5 | Feature suggestion (Claude AI) |
+| 6 | Bug detection and scope validation |
+| 7 | Approved feature implementation in isolated worktrees |
+| 8 | Risk-based AI code review gate |
+| 9.1–9.3 | Unified CLI, execution log, diff fingerprinting, PR publication |
+| 9.4 | Windows Task Scheduler XML generation, scheduling commands |
+| 9.5 | Monitoring: `report` command, emergency stop mechanism |
+| 9.6 | Documentation (this file) |
+| 9.7 | Preflight checks, live activation preparation |
+
+---
+
+## 2. Architecture
+
+```
+controller.py          — Unified CLI entry point (all commands)
+├── core/
+│   ├── db.py          — SQLite connection + schema init
+│   ├── quota.py       — Daily/weekly quota enforcement (IST clock)
+│   ├── state.py       — Paused/running controller state
+│   ├── circuit_breaker.py  — Opens after N consecutive failures
+│   ├── scope_guard.py — Restricts AI changes to ValueMapper source only
+│   ├── impl_runner.py — Runs implementation in isolated git worktree
+│   ├── claude_adapter.py   — Claude CLI wrapper (gated by isolation_verified)
+│   ├── github_adapter.py   — GitHub CLI wrapper (gated by dry_run)
+│   ├── suggestion_store.py — Feature suggestion CRUD
+│   ├── bug_store.py        — Bug detection result CRUD
+│   ├── review_store.py     — Code review gate CRUD
+│   ├── diff_classifier.py  — Risk classification for diffs
+│   └── git_pr_adapter.py   — Git worktree and diff utilities
+├── feature_suggester.py    — Daily suggestion orchestrator
+├── feature_publisher.py    — Publishes suggestion as GitHub issue
+├── code_reviewer.py        — Runs AI code review on PR diff
+├── pr_publisher.py         — Publishes reviewed draft as GitHub PR
+├── scheduler.py            — Windows Task Scheduler XML generator
+├── preflight.py            — Pre-activation check module
+└── tests/                  — pytest suite (451 tests)
+```
+
+**Key SQLite tables:**
+
+| Table | Purpose |
+|-------|---------|
+| `tasks` | Implementation tasks (feature / bug_fix) with status lifecycle |
+| `pr_drafts` | Generated PR content waiting for review and publication |
+| `pr_publications` | Idempotent publication tracking (prevents double-publish) |
+| `quota_log` | Per-day/week usage counts |
+| `execution_log` | Full command audit trail with trigger source |
+| `circuit_breaker` | Failure counter and state (closed/open) |
+| `controller_meta` | Key-value store for controller state (paused, etc.) |
+| `review_gate` | Code review results per draft (fingerprinted) |
+
+**Data flow:**
+
+```
+scan-bugs / suggest
+     │
+     ▼
+ bugs / suggestions table
+     │   (human approval required)
+     ▼
+run-queue → impl_runner → pr_drafts
+     │
+     ▼ (human approval required)
+review-queue → code_reviewer → review_gate
+     │
+     ▼ (auto or manual)
+publish-pr → pr_publications → GitHub Draft PR
+```
+
+---
+
+## 3. Prerequisites
+
+| Tool | Required version | Purpose |
+|------|-----------------|---------|
+| Python | ≥ 3.11 | Controller runtime |
+| Git | any recent | Worktree isolation, diff generation |
+| .NET SDK 6.0 | ≥ 6.0.x | Build and test (library + tests projects) |
+| .NET SDK 8.0 | ≥ 8.0.x | Build (Benchmark project) |
+| GitHub CLI (`gh`) | any recent | Issue and PR creation |
+| Claude CLI (`claude`) | any recent | AI suggestion, implementation, review |
+
+No Python packages are required. The controller uses only the standard library.
+
+---
+
+## 4. Installation
+
+```powershell
+# 1. Clone repository (already done)
+# 2. Verify prerequisites
+python .automation/controller.py preflight
+
+# 3. Review config (keep dry_run=true until ready)
+notepad .automation/config.json
+
+# 4. Run any command to initialize the SQLite database
+python .automation/controller.py status
+```
+
+**Scheduled tasks** (not yet activated):
+
+```powershell
+# Write XML files only — does NOT register with Windows Task Scheduler
+python .automation/controller.py schedule-install
+
+# Inspect generated XMLs
+python .automation/controller.py schedule-list
+```
+
+To register tasks, see [Section 16 — Live Activation Checklist](#16-live-activation-checklist).
+
+---
+
+## 5. Configuration Reference
+
+File: `.automation/config.json`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `dry_run` | bool | `true` | When true, suppresses all GitHub writes and git commits |
+| `pilot_mode` | bool | `true` | Caps `max_daily_impl_tasks` to 1; use `pilot-mode off` to lift |
+| `auto_publish_enabled` | bool | `false` | Enables `auto-publish-ready` command; must be explicitly activated |
+| `db_path` | string | — | SQLite database file path |
+| `lock_path` | string | — | Controller lock file path |
+| `log_dir` | string | — | Log directory |
+| `policies.max_daily_impl_tasks` | int | 3 | Maximum implementation runs per day (IST) |
+| `policies.max_daily_feature_suggestions` | int | 1 | Daily suggestion sessions |
+| `policies.max_daily_ai_reviews` | int | 1 | Daily code review sessions |
+| `policies.max_consecutive_failures` | int | 3 | Circuit breaker threshold |
+| `policies.max_retry_attempts` | int | 2 | Retries before marking task exhausted |
+| `impl_runner.isolation_verified` | bool | `false` | Must be `true` to allow live Claude calls for implementation |
+| `impl_runner.worktree_base` | string | — | Directory for isolated git worktrees |
+| `impl_runner.build_timeout_seconds` | int | 120 | Build/test timeout |
+| `code_reviewer.isolation_verified` | bool | `false` | Must be `true` to allow live Claude calls for review |
+| `scheduling.schedules_dir` | string | — | Directory where XML task files are written |
+| `scheduling.max_recent_run_minutes` | int | 20 | Grace window for missed-run deduplication |
+
+---
+
+## 6. CLI Command Reference
+
+All commands: `python .automation/controller.py <command> [options]`
+
+### Information commands (always available)
+
+| Command | Description |
+|---------|-------------|
+| `status [--json]` | Controller state, circuit breaker, quotas, task summary |
+| `report [--daily] [--weekly] [--json]` | Execution summary with quota, task, and PR stats |
+| `history [--limit N] [--json]` | Last N executions from execution_log |
+| `suggestions [--status STATUS] [--json]` | List feature suggestions |
+| `bugs [--status STATUS] [--json]` | List detected bugs |
+| `drafts [--json]` | List PR drafts with review and publication status |
+| `schedule-list [--json]` | List the 6 scheduled task specs |
+| `preflight [--json] [--check NAME[,NAME,...]]` | Pre-activation environment checks |
+
+### Trigger commands
+
+| Command | Description |
+|---------|-------------|
+| `suggest [--trigger manual\|scheduled]` | Run daily feature suggestion session |
+| `scan-bugs [--trigger manual\|scheduled]` | Run deterministic bug scan |
+
+### Approval commands
+
+| Command | Description |
+|---------|-------------|
+| `approve-suggestion <fingerprint>` | Move suggestion from `pending` → `approved` |
+| `publish-suggestion <fingerprint>` | Publish approved suggestion as GitHub issue |
+| `approve-feature <fingerprint>` | Move published suggestion to `implementation_approved` |
+| `approve-bug <bug_id>` | Move bug from `pending` → `approved` for implementation |
+| `approve <task_id>` | Approve a pending implementation task |
+
+### Execution commands
+
+| Command | Description |
+|---------|-------------|
+| `run <task_id> [--dry-run]` | Run a single approved task |
+| `run-queue [--dry-run]` | Execute all approved tasks sequentially (up to quota) |
+| `review <task_id>` | Run AI code review on a task's PR diff |
+| `review-queue [--dry-run]` | Review all review-pending drafts up to quota |
+| `publish-pr <draft_id> [--dry-run]` | Publish a reviewed draft as a GitHub draft PR |
+| `auto-publish-ready [--dry-run]` | Publish all review-satisfied drafts (disabled by default) |
+
+### Submission commands
+
+| Command | Description |
+|---------|-------------|
+| `submit <feature\|bug_fix> <title> [--risk low\|high] [--approve]` | Submit and optionally approve a task |
+
+### Schedule commands
+
+| Command | Description |
+|---------|-------------|
+| `schedule-list [--json]` | Show the 6 task spec definitions |
+| `schedule-install [--output-dir DIR]` | Write XML files only (never registers tasks while dry_run=true) |
+| `schedule-remove` | Show removal instructions |
+
+### Controller state commands
+
+| Command | Description |
+|---------|-------------|
+| `pause` | Pause the controller (blocks run-queue, suggest, etc.) |
+| `resume` | Resume from paused state |
+| `reset-circuit-breaker` | Reset circuit breaker to closed state |
+| `pilot-mode [on\|off\|status]` | Show or change pilot mode (1 impl/day vs 3/day) |
+| `emergency-stop` | Write emergency sentinel; sets paused (see Section 14) |
+| `emergency-clear` | Remove sentinel only — does NOT auto-resume (run `resume` separately) |
+
+---
+
+## 7. Feature Approval Workflow
+
+```
+1. Daily suggestion (manual or scheduled):
+   python controller.py suggest
+
+2. Review suggestions:
+   python controller.py suggestions
+
+3. Approve a suggestion (pending → approved):
+   python controller.py approve-suggestion <fingerprint>
+
+4. Publish approved suggestion as GitHub issue (approved → published):
+   python controller.py publish-suggestion <fingerprint>
+
+5. Approve for implementation (published → implementation_approved):
+   python controller.py approve-feature <fingerprint>
+
+6. Run implementation (creates PR draft):
+   python controller.py run-queue
+
+7. Review the generated diff:
+   python controller.py review-queue
+
+8. Publish draft PR (after review gate satisfied):
+   python controller.py publish-pr <draft_id>
+```
+
+---
+
+## 8. Bug Fix Approval Workflow
+
+```
+1. Daily bug scan (manual or scheduled):
+   python controller.py scan-bugs
+
+2. Review bugs:
+   python controller.py bugs
+
+3. Approve a bug for implementation (pending → approved):
+   python controller.py approve-bug <bug_id>
+
+4. Run implementation:
+   python controller.py run-queue
+
+5. Review the generated diff:
+   python controller.py review-queue
+
+6. Publish draft PR:
+   python controller.py publish-pr <draft_id>
+```
+
+---
+
+## 9. Draft PR Publication
+
+**Prerequisites before a draft can be published:**
+
+1. Task status is `succeeded` with a valid diff.
+2. Code review gate is `satisfied` (review ran and approved the diff by fingerprint).
+3. No `pr_publications` row for this draft, or status is `failed` (not `published`/`publishing`).
+4. `dry_run=false` in `config.json` for live publication.
+5. `isolation_verified=true` is **not** required for publication — only for Claude calls.
+
+**Publication lifecycle:**
+
+```
+(no row)  →  pending  →  publishing  →  published
+                                   ↘  failed  (retryable)
+                                   ↘  interrupted  (reconciled before retry)
+```
+
+Interrupted publications are reconciled before retrying. A `published` row is
+never overwritten. The diff fingerprint is re-verified before publication even
+if the review gate was previously satisfied, to detect branch divergence.
+
+**Manual publication:**
+```powershell
+python controller.py publish-pr <draft_id>
+```
+
+**Automatic publication** (disabled by default):
+```powershell
+# Requires auto_publish_enabled=true in config.json
+python controller.py auto-publish-ready
+```
+
+---
+
+## 10. Scheduling
+
+Six tasks are defined. All share the same quotas, locks, approval gates, and
+circuit breaker as manual commands. `StartWhenAvailable=false` and
+`MultipleInstancesPolicy=IgnoreNew` prevent missed-run bursts and overlapping runs.
+
+| Task | IST time | Controller command |
+|------|----------|-------------------|
+| `Automation-ScanBugs` | 01:30 | `scan-bugs --trigger scheduled` |
+| `Automation-RunQueue` | 02:00 | `run-queue --trigger scheduled` |
+| `Automation-ReviewQueue` | 02:15 | `review-queue --trigger scheduled` |
+| `Automation-AutoPublish` | 02:30 | `auto-publish-ready --trigger scheduled` |
+| `Automation-Suggest` | 07:00 | `suggest --trigger scheduled` |
+| `Automation-Report` | 07:05 | `report --trigger scheduled` |
+
+**Write XML files** (safe — never registers tasks):
+```powershell
+python controller.py schedule-install
+```
+
+**Register tasks** (requires `dry_run=false` in config.json):
+```powershell
+# After editing config.json to set dry_run=false:
+.automation\install.ps1
+```
+
+**Remove tasks:**
+```powershell
+.automation\uninstall.ps1
+```
+
+---
+
+## 11. Monitoring
+
+**Controller status:**
+```powershell
+python controller.py status
+python controller.py status --json
+```
+
+**Execution report:**
+```powershell
+python controller.py report
+python controller.py report --json
+```
+
+**Audit history:**
+```powershell
+python controller.py history
+python controller.py history --limit 50 --json
+```
+
+**Example report output:**
+```
+=== Automation Report — 2026-12-24 (IST) ===
+Controller:        running
+Circuit breaker:   closed (failures: 0)
+Dry-run:           YES
+Pilot mode:        YES (1 impl/day)
+Auto-publish:      DISABLED
+
+Quota today (2026-12-24 IST):
+  Feature suggestions:   0/1
+  Implementation tasks:  0/1
+  AI reviews:            0/1
+
+Tasks (all):  total=0  succeeded=0  failed=0  blocked=0  pending=0  running=0
+
+PR drafts:   total=0  published=0  in-progress=0
+GitHub issues: (skipped — requires live API)
+
+Scheduled runs today: 0
+```
+
+---
+
+## 12. Usage Limits and Pilot Mode
+
+**Daily limits (IST midnight reset):**
+
+| Counter | Pilot mode | Normal mode |
+|---------|-----------|-------------|
+| Feature suggestions | 1/day | 1/day |
+| Implementation tasks | **1/day** | 3/day |
+| AI code reviews | 1/day | 1/day |
+
+**Pilot mode** (default: on) caps implementations to 1 per day across every entry
+point (manual and scheduled). It is enforced in `load_config()`, so it applies
+regardless of which command invokes the quota check.
+
+```powershell
+# Check current mode
+python controller.py pilot-mode
+
+# Deactivate pilot mode (allow 3/day)
+python controller.py pilot-mode off
+
+# Re-activate
+python controller.py pilot-mode on
+```
+
+**Circuit breaker** opens after `max_consecutive_failures` (default: 3) consecutive
+task failures. While open, `run-queue` and `run` are blocked.
+
+```powershell
+# Reset after investigating failures
+python controller.py reset-circuit-breaker
+```
+
+---
+
+## 13. Troubleshooting
+
+**"Controller is paused"**
+```powershell
+python controller.py resume
+```
+
+**"Circuit breaker is open"**
+```powershell
+# Investigate failures first
+python controller.py history --limit 20
+python controller.py reset-circuit-breaker
+```
+
+**"Quota exceeded"**
+Quotas reset at IST midnight. Check the current date and remaining quota:
+```powershell
+python controller.py status --json
+```
+
+**"Lock acquisition failed"**
+Another controller process is running. Wait for it to finish, or if the process
+crashed, manually delete the lock file at `lock_path` from `config.json`.
+Do not delete the lock while a process is actively running.
+
+**"Emergency stop is active"**
+```powershell
+python controller.py emergency-clear
+python controller.py resume
+```
+
+**"Diff fingerprint mismatch"**
+The branch diverged after the review was run. Re-run the review:
+```powershell
+python controller.py review <task_id>
+```
+
+**"isolation_verified is false"**
+AI calls are suppressed. Set `isolation_verified=true` in `config.json` only after
+completing the [Security Model](#15-security-model) checklist.
+
+---
+
+## 14. Emergency Stop
+
+The emergency stop mechanism halts all AI calls, builds, commits, pushes, and
+PR publication immediately.
+
+**Activate via Python:**
+```powershell
+python controller.py emergency-stop
+```
+
+**Activate without Python** (if Python is unavailable):
+```bat
+emergency-stop.bat
+```
+
+The `.bat` file writes only the sentinel file. It does **not** touch `controller.lock`.
+
+**What is blocked during emergency stop:**
+All commands except: `status`, `report`, `history`, `emergency-clear`, `preflight`,
+`suggestions`, `bugs`, `drafts`, `schedule-list`.
+
+**Recovery (two explicit steps):**
+```powershell
+# Step 1: Remove the sentinel
+python controller.py emergency-clear
+
+# Step 2: Resume automation (emergency-clear does NOT auto-resume)
+python controller.py resume
+```
+
+**What the sentinel is:**
+A file at `.automation/runtime/EMERGENCY_STOP`. File-based so it survives DB
+corruption. Remove it manually if Python is unavailable:
+```powershell
+Remove-Item ".automation\runtime\EMERGENCY_STOP"
+```
+
+---
+
+## 15. Security Model
+
+**Isolation principles:**
+
+1. **Removing Claude env vars alone does not establish isolation.** A separate
+   process boundary is required between AI calls and credentialed git operations.
+
+2. **GitHub credentials must be inaccessible during Claude calls.** Run
+   `publish-pr` from a shell that has no `ANTHROPIC_API_KEY` set.
+
+3. **Git hooks run on `git add` and `git commit` inside worktrees**, which share
+   `.git/hooks/` from the main repo. Audit all executable hooks before enabling
+   `isolation_verified`:
+   ```powershell
+   python controller.py preflight --check git_hooks
+   ```
+
+4. **`--no-verify` bypasses pre-commit hooks but NOT** index-time scripts,
+   gitattributes filters, or server-side hooks.
+
+5. **Worktrees share the main repo's `.gitattributes` and git config.** A
+   `hooks.path` override in `.git/config` applies to all worktrees.
+
+**Recommended publication process:**
+
+```bat
+REM publish.bat — run without ANTHROPIC_API_KEY
+set ANTHROPIC_API_KEY=
+python .automation\controller.py publish-pr <draft_id>
+```
+
+Never run `publish-pr` from inside a Claude session or from a shell that also
+has Claude active.
+
+**`isolation_verified` flag:**
+
+This flag must be set to `true` in `config.json` to allow live Claude calls.
+Run preflight before changing it:
+```powershell
+python controller.py preflight
+```
+Preflight reports checks but **cannot verify** isolation is established — only
+document what to review. The final verification is a human responsibility.
+
+---
+
+## 16. Live Activation Checklist
+
+Complete these steps in order before setting `isolation_verified=true` or
+`dry_run=false`.
+
+- [ ] 1. Run preflight and resolve all FAIL items:
+  ```powershell
+  python controller.py preflight
+  ```
+
+- [ ] 2. Verify .NET 6 and .NET 8 SDKs are installed:
+  ```powershell
+  dotnet --list-sdks
+  ```
+
+- [ ] 3. Verify Claude CLI is installed and authenticated:
+  ```powershell
+  claude --version
+  claude auth status
+  ```
+
+- [ ] 4. Verify GitHub CLI is installed and authenticated:
+  ```powershell
+  gh auth status
+  ```
+
+- [ ] 5. Audit all executable git hooks in the main repo:
+  ```powershell
+  python controller.py preflight --check git_hooks
+  Get-ChildItem .git\hooks | Where-Object { -not $_.Name.EndsWith('.sample') }
+  ```
+
+- [ ] 6. Confirm no gitattributes filters run on ValueMapper source files.
+
+- [ ] 7. Run the full test suite (must pass all 451 tests):
+  ```powershell
+  python -m pytest .automation/tests/ -q
+  ```
+
+- [ ] 8. Run one manual suggestion in dry_run mode and review output:
+  ```powershell
+  python controller.py suggest
+  python controller.py suggestions
+  ```
+
+- [ ] 9. Set `isolation_verified=true` in `config.json` for `impl_runner`
+  only after completing steps 1–8.
+
+- [ ] 10. Run one implementation task manually (pilot mode: 1/day limit applies):
+  ```powershell
+  python controller.py run-queue
+  python controller.py drafts
+  ```
+
+- [ ] 11. Set `isolation_verified=true` for `code_reviewer` after verifying
+  the implementation output.
+
+- [ ] 12. Set `dry_run=false` in `config.json` only after all above steps
+  are complete and a publication process without `ANTHROPIC_API_KEY` is ready.
+
+- [ ] 13. Register scheduled tasks (write XMLs, then install):
+  ```powershell
+  python controller.py schedule-install
+  .automation\install.ps1
+  ```
+
+- [ ] 14. Monitor the first scheduled run:
+  ```powershell
+  python controller.py report
+  python controller.py history --limit 10
+  ```

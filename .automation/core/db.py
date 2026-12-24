@@ -178,6 +178,94 @@ def init_schema_v4(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+_SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS reviews (
+    review_id        TEXT PRIMARY KEY,
+    diff_fingerprint TEXT NOT NULL,
+    task_id          TEXT,
+    base_commit      TEXT,
+    policy_hash      TEXT NOT NULL DEFAULT '',
+    risk_level       TEXT NOT NULL,
+    result           TEXT,
+    findings         TEXT,
+    diagnostics      TEXT,
+    skipped          INTEGER NOT NULL DEFAULT 0,
+    model            TEXT,
+    turns_used       INTEGER,
+    created_at       TEXT NOT NULL,
+    completed_at     TEXT,
+    invalidated_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS pr_review_gates (
+    draft_id      TEXT PRIMARY KEY,
+    review_status TEXT NOT NULL DEFAULT 'review_pending',
+    review_id     TEXT,
+    updated_at    TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v5(conn: sqlite3.Connection) -> None:
+    """Idempotent Phase 8 migration. Safe to run against Phase 4–7 databases."""
+    conn.executescript(_SCHEMA_V5)
+    conn.commit()
+
+
+_SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS execution_log (
+    log_id         TEXT PRIMARY KEY,
+    command        TEXT NOT NULL,
+    trigger_source TEXT NOT NULL DEFAULT 'manual',
+    task_id        TEXT,
+    outcome        TEXT,
+    detail         TEXT,
+    recorded_at    TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v6(conn: sqlite3.Connection) -> None:
+    """Idempotent Phase 9.2 migration. Adds execution_log for trigger tracking."""
+    conn.executescript(_SCHEMA_V6)
+    conn.commit()
+
+
+_SCHEMA_V7 = """
+CREATE TABLE IF NOT EXISTS pr_publications (
+    publication_id  TEXT PRIMARY KEY,
+    draft_id        TEXT NOT NULL UNIQUE,
+    task_id         TEXT NOT NULL,
+    branch          TEXT NOT NULL,
+    base_branch     TEXT NOT NULL DEFAULT 'main',
+    pr_number       INTEGER,
+    pr_url          TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    diff_fingerprint TEXT,
+    commit_sha      TEXT,
+    published_at    TEXT,
+    error           TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v7(conn: sqlite3.Connection) -> None:
+    """Idempotent Phase 9.3 migration. Adds pr_publications and exit-code columns."""
+    conn.executescript(_SCHEMA_V7)
+    # Add exit-code columns to attempt_diagnostics (idempotent via try/except)
+    for col_def in (
+        "ALTER TABLE attempt_diagnostics ADD COLUMN build_exit_code INTEGER",
+        "ALTER TABLE attempt_diagnostics ADD COLUMN test_exit_code INTEGER",
+    ):
+        try:
+            conn.execute(col_def)
+        except Exception:
+            pass  # column already exists
+    conn.commit()
+
+
 def recover_incomplete_attempts(conn: sqlite3.Connection) -> int:
     """Mark attempts that never completed as 'interrupted'. Returns count updated."""
     cur = conn.execute(

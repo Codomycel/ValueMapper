@@ -61,6 +61,14 @@ def get_weekly_suggestion_count(conn: sqlite3.Connection, week_start: str) -> in
     ).fetchone()[0]
 
 
+def get_daily_suggestion_count(conn: sqlite3.Connection, date_str: str) -> int:
+    """Count daily_feature quota_log entries for the given IST date string (YYYY-MM-DD)."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM quota_log WHERE date_ist=? AND counter_type='daily_feature'",
+        (date_str,),
+    ).fetchone()[0]
+
+
 def get_suggestions_this_week(conn: sqlite3.Connection, week_start: str) -> list:
     rows = conn.execute(
         "SELECT * FROM suggestions WHERE week_start=? ORDER BY created_at",

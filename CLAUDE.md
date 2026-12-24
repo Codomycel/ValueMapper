@@ -66,3 +66,4 @@ void          ClearCaches()
 - Architecture & execution flow: `.claude/knowledge/architecture.md`
 - File responsibilities & test index: `.claude/knowledge/module-map.md`
 - Known issues & limitations: `.claude/knowledge/known-issues.md`
+- Automation pipeline (CLI, scheduling, monitoring, security): `.automation/README.md`

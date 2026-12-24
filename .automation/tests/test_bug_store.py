@@ -3,7 +3,7 @@ import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
-from core.db import get_connection, init_schema, init_schema_v3
+from core.db import get_connection, init_schema, init_schema_v3, init_schema_v7
 from core.bug_store import (
     BugNotApproved,
     BugNotFound,
@@ -27,6 +27,7 @@ def conn(tmp_path):
     c = get_connection(str(tmp_path / "test.db"))
     init_schema(c)
     init_schema_v3(c)
+    init_schema_v7(c)
     yield c
     c.close()
 

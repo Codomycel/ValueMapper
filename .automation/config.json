@@ -1,6 +1,6 @@
 {
   "policies": {
-    "max_weekly_feature_suggestions": 7,
+    "max_daily_feature_suggestions": 1,
     "max_daily_impl_tasks": 3,
     "max_daily_ai_reviews": 1,
     "max_retries_per_task": 1,
@@ -62,11 +62,25 @@
     "min_problem_chars": 20,
     "min_solution_chars": 20
   },
+  "code_reviewer": {
+    "model": "claude-sonnet",
+    "max_turns": 5,
+    "timeout_seconds": 600,
+    "isolation_verified": false,
+    "enabled": true,
+    "max_diff_chars": 50000
+  },
+  "pilot_mode": true,
+  "auto_publish_enabled": false,
+  "scheduling": {
+    "schedules_dir": ".automation/schedules",
+    "max_recent_run_minutes": 20
+  },
   "feature_suggester": {
-    "model": "claude-haiku-5-5",
+    "model": "haiku",
     "max_turns": 6,
-    "max_weekly_sessions": 1,
-    "max_suggestions_per_session": 7,
+    "max_daily_sessions": 1,
+    "max_suggestions_per_session": 1,
     "max_context_chars": 8000,
     "git_lookback_days": 30,
     "github_repo": "Codomycel/ValueMapper",

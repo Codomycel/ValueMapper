@@ -152,6 +152,14 @@ def get_pr_draft(conn: sqlite3.Connection, task_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def get_pr_draft_by_id(conn: sqlite3.Connection, draft_id: str) -> dict | None:
+    """Look up a PR draft by its primary key."""
+    row = conn.execute(
+        "SELECT * FROM pr_drafts WHERE draft_id=?", (draft_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def save_attempt_diagnostics(
     conn: sqlite3.Connection,
     attempt_id: str,
@@ -160,12 +168,15 @@ def save_attempt_diagnostics(
     test_stdout: str = "",
     test_stderr: str = "",
     scope_issues: list | None = None,
+    build_exit_code: int | None = None,
+    test_exit_code: int | None = None,
 ) -> None:
     now = _now_ist().isoformat()
     conn.execute(
         "INSERT OR REPLACE INTO attempt_diagnostics "
-        "(attempt_id, build_stdout, build_stderr, test_stdout, test_stderr, scope_issues, recorded_at) "
-        "VALUES (?,?,?,?,?,?,?)",
+        "(attempt_id, build_stdout, build_stderr, test_stdout, test_stderr, "
+        "scope_issues, build_exit_code, test_exit_code, recorded_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
         (
             attempt_id,
             build_stdout[:8000],
@@ -173,6 +184,8 @@ def save_attempt_diagnostics(
             test_stdout[:8000],
             test_stderr[:4000],
             json.dumps(scope_issues or []),
+            build_exit_code,
+            test_exit_code,
             now,
         ),
     )

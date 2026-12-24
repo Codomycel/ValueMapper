@@ -217,7 +217,8 @@ def run_implementation(
         prompt = _render_prompt(bug_context, worktree_path, prev_diag, ir_cfg, task_type)
 
         # ── Invoke Claude ─────────────────────────────────────────────────────
-        result = claude_adapter.invoke(prompt, model, max_turns)
+        impl_timeout = ir_cfg.get("timeout_seconds", 1200)
+        result = claude_adapter.invoke(prompt, model, max_turns, timeout=impl_timeout)
 
         # Rate limited — no retry; open circuit breaker; preserve worktree
         if result.is_rate_limited(cb_cfg.get("rate_limit_error_patterns", [])):

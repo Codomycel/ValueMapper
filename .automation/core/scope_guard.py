@@ -102,6 +102,54 @@ def get_changed_files(worktree_path: str, base_commit: str) -> list[ChangedFile]
     return list(all_files.values())
 
 
+def get_full_worktree_diff(worktree_path: str, base_commit: str) -> str:
+    """
+    Generate a unified diff text covering ALL changes since base_commit:
+    committed, staged, unstaged, and untracked files.
+
+    Used as the canonical change fingerprint across impl validation, review,
+    and publication (corrections 1 & 2). Staged / uncommitted changes in the
+    validated file set are expected and included; only unexpected changes in
+    OTHER files trigger a block at publication.
+    """
+    parts: list[str] = []
+
+    # Committed + staged + unstaged (working-tree diff vs base_commit)
+    diff_result = _git_cmd(["diff", base_commit], cwd=worktree_path)
+    if diff_result.returncode == 0 and diff_result.stdout:
+        text = (diff_result.stdout.decode("utf-8", errors="replace")
+                if isinstance(diff_result.stdout, bytes)
+                else diff_result.stdout)
+        parts.append(text)
+
+    # Untracked files not in .gitignore
+    untracked_result = _git_cmd(
+        ["ls-files", "--others", "--exclude-standard"],
+        cwd=worktree_path,
+    )
+    if untracked_result.returncode == 0 and untracked_result.stdout:
+        raw = (untracked_result.stdout.decode("utf-8", errors="replace")
+               if isinstance(untracked_result.stdout, bytes)
+               else untracked_result.stdout)
+        for rel_path in raw.splitlines():
+            if not rel_path:
+                continue
+            full_path = os.path.join(worktree_path, rel_path)
+            try:
+                with open(full_path, encoding="utf-8", errors="replace") as fh:
+                    content = fh.read()
+                lines = content.splitlines()
+                hunk = "\n".join(f"+{line}" for line in lines)
+                parts.append(
+                    f"--- /dev/null\n+++ b/{rel_path}\n"
+                    f"@@ -0,0 +1,{len(lines)} @@\n{hunk}\n"
+                )
+            except OSError:
+                pass
+
+    return "\n".join(parts)
+
+
 def check_scope(
     changed_files: list[ChangedFile],
     allowed_paths: list[str],
