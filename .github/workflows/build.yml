@@ -29,8 +29,4 @@ jobs:
         run: dotnet build ${{ env.SOLUTION_FILE }} --no-restore --configuration Release
 
       - name: "Run tests"
-        shell: bash
-        run: |
-          dotnet test ${{ env.SOLUTION_FILE }} --no-build --configuration Release || echo "::warning::Tests failed but we're continuing the workflow"
-          # This ensures the step always exits with code 0 (success)
-          exit 0
+        run: dotnet test ${{ env.SOLUTION_FILE }} --no-build --configuration Release
