@@ -8,9 +8,10 @@ Safety properties:
 - dry_run is checked before any GitHub call or DB mutation.
 - The controller lock is held during the GitHub call and DB write to prevent
   concurrent duplicate publication.
-- Interrupted outcomes are reconciled: if a GitHub issue was created but the
-  DB write failed, the next call detects the existing issue by title and
-  persists the number without creating a duplicate.
+- Interrupted outcomes are reconciled using the stable fingerprint marker
+  embedded in the issue body. Title matching is used only as a fallback.
+- Title-only matches (no fingerprint in body) require manual reconciliation —
+  we do NOT create a new issue blindly when the outcome is unknown.
 """
 import json
 import os
@@ -19,7 +20,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 
-from core.github_adapter import GhCliAdapter, GithubAdapterError, MockGithubAdapter
+from core.github_adapter import GhCliAdapter, GithubAdapterError, MockGithubAdapter, make_fingerprint_marker
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core import suggestion_store
@@ -36,13 +37,13 @@ def publish_suggestion(
     Approve a suggestion for publication and create a GitHub issue.
 
     Returns a dict with 'status' key:
-      'blocked'          — suggestion not in 'approved' status
-      'already_published'— suggestion already published or implementation_approved
-      'dry_run'          — dry_run=True; no GitHub call or DB mutation made
-      'duplicate'        — issue with same title already exists on GitHub (not in DB)
-      'reconciled'       — issue existed on GitHub from prior interrupted run; DB updated
-      'published'        — issue created and DB updated
-      'error'            — unexpected adapter failure
+      'blocked'                 — suggestion not in 'approved' status
+      'already_published'       — suggestion already published or implementation_approved
+      'dry_run'                 — dry_run=True; no GitHub call or DB mutation made
+      'reconciled'              — issue found on GitHub by fingerprint marker; DB updated
+      'reconciliation_required' — issue found by title only (no fingerprint); manual action needed
+      'published'               — issue created and DB updated
+      'error'                   — unexpected adapter failure
     """
     if dry_run is None:
         dry_run = cfg.get("dry_run", True)
@@ -63,7 +64,7 @@ def publish_suggestion(
     if status != "approved":
         return {"status": "blocked", "error": f"Suggestion is in status '{status}' (expected 'approved')"}
 
-    # dry_run exits before lock acquisition and any external calls
+    # dry_run exits before lock acquisition and any external calls or DB mutations
     if dry_run:
         log.log("feature_publish_dry_run", fingerprint=fingerprint)
         return {"status": "dry_run"}
@@ -79,28 +80,49 @@ def publish_suggestion(
 
         title = suggestion["title"]
 
-        # Reconcile: check if a GitHub issue with this title already exists (interrupted prior run)
+        # Step 1: Reconcile by exact fingerprint marker (correction 10)
         try:
-            existing_issue = github_adapter.find_issue(title)
+            fp_match = github_adapter.find_issue_by_fingerprint(fingerprint)
         except GithubAdapterError as e:
-            return {"status": "error", "error": f"GitHub adapter error during reconciliation: {e}"}
+            return {"status": "error", "error": f"GitHub adapter error during fingerprint search: {e}"}
 
-        if existing_issue is not None:
-            # Issue exists on GitHub but DB was not updated — reconcile
-            suggestion_store.publish_suggestion(conn, fingerprint, existing_issue.number)
-            log.log("feature_publish_reconciled", fingerprint=fingerprint,
-                    issue_number=existing_issue.number)
-            return {"status": "reconciled", "github_issue_number": existing_issue.number}
+        if fp_match is not None:
+            suggestion_store.publish_suggestion(conn, fingerprint, fp_match.number)
+            log.log("feature_publish_reconciled_fp", fingerprint=fingerprint,
+                    issue_number=fp_match.number)
+            return {"status": "reconciled", "github_issue_number": fp_match.number}
 
-        # Build issue body from suggestion fields
-        body = _build_issue_body(suggestion)
+        # Step 2: Check by title — but do NOT blindly create if title matches without fingerprint
+        try:
+            title_match = github_adapter.find_issue(title)
+        except GithubAdapterError as e:
+            return {"status": "error", "error": f"GitHub adapter error during title search: {e}"}
 
+        if title_match is not None:
+            # Title found but fingerprint was not in its body — unknown outcome
+            # Creating a new issue would be a duplicate; require manual reconciliation
+            log.log("feature_publish_reconciliation_required", fingerprint=fingerprint,
+                    matching_issue_number=title_match.number)
+            return {
+                "status": "reconciliation_required",
+                "error": (
+                    f"GitHub issue #{title_match.number} matches by title but does not contain "
+                    f"the fingerprint marker. Manual reconciliation is required — "
+                    f"either add the marker to issue #{title_match.number} body or delete it."
+                ),
+                "matching_issue_number": title_match.number,
+            }
+
+        # Step 3: Neither fingerprint nor title found — safe to create a new issue
+        body = _build_issue_body(suggestion, fingerprint)
         try:
             issue = github_adapter.create_issue(title, body)
         except GithubAdapterError as e:
             err = str(e)
             if "already exists" in err.lower():
-                return {"status": "duplicate", "error": err}
+                # Race condition: another process created it between our checks and now
+                return {"status": "reconciliation_required",
+                        "error": f"Issue was created concurrently: {err}"}
             return {"status": "error", "error": err}
 
         suggestion_store.publish_suggestion(conn, fingerprint, issue.number)
@@ -108,8 +130,8 @@ def publish_suggestion(
         return {"status": "published", "github_issue_number": issue.number}
 
 
-def _build_issue_body(suggestion: dict) -> str:
-    """Build the GitHub issue body from suggestion fields."""
+def _build_issue_body(suggestion: dict, fingerprint: str) -> str:
+    """Build the GitHub issue body from suggestion fields, embedding the fingerprint marker."""
     try:
         evidence = json.loads(suggestion.get("evidence", "[]"))
     except (ValueError, TypeError):
@@ -157,5 +179,8 @@ def _build_issue_body(suggestion: dict) -> str:
         lines += ["", "## Acceptance Criteria", ""]
         for c in criteria:
             lines.append(f"- [ ] {c}")
+
+    # Stable fingerprint marker for reconciliation (correction 10)
+    lines += ["", make_fingerprint_marker(fingerprint)]
 
     return "\n".join(lines)

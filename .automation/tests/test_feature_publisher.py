@@ -147,28 +147,32 @@ def test_publish_issue_body_contains_expected_fields(full_conn, cfg):
     assert result["status"] == "published"
 
 
-def test_duplicate_title_on_github_returns_duplicate(full_conn, cfg):
+def test_duplicate_title_on_github_returns_reconciliation_required(full_conn, cfg):
+    """Title match without fingerprint in body → reconciliation_required (correction 10)."""
     _insert_session(full_conn)
     _insert_suggestion(full_conn, status="approved", title="Add caching support")
     existing = GithubIssue(number=5, title="Add caching support", state="open")
+    # No fingerprint marker in the body — unknown outcome, cannot blindly create or assume
     mock_gh = MockGithubAdapter(existing_issues=[existing])
     result = feature_publisher.publish_suggestion(full_conn, cfg, "fp01",
                                                    github_adapter=mock_gh, dry_run=False)
-    # Title match found during reconciliation — reconciled, not duplicate
-    assert result["status"] == "reconciled"
-    assert result["github_issue_number"] == 5
+    assert result["status"] == "reconciliation_required"
+    assert result["matching_issue_number"] == 5
+    # DB should NOT be updated — no publish occurred
     row = suggestion_store.get_suggestion(full_conn, "fp01")
-    assert row["status"] == "published"
-    assert row["github_issue_number"] == 5
+    assert row["status"] == "approved"
 
 
-def test_reconcile_interrupted_publish_persists_number(full_conn, cfg):
-    """If issue exists on GitHub but DB is still 'approved', reconcile it."""
+def test_reconcile_by_fingerprint_in_body_persists_number(full_conn, cfg):
+    """If issue body contains the fingerprint marker, reconcile it (correction 10)."""
     _insert_session(full_conn)
     _insert_suggestion(full_conn, status="approved")
-    # Simulate interrupted prior run: issue is on GitHub but DB not updated
+    # Simulate interrupted prior run: issue is on GitHub with fingerprint marker in body
+    from core.github_adapter import make_fingerprint_marker
     existing = GithubIssue(number=7, title="Add caching support", state="open")
-    mock_gh = MockGithubAdapter(existing_issues=[existing])
+    body_with_fp = f"Issue body\n{make_fingerprint_marker('fp01')}"
+    mock_gh = MockGithubAdapter(existing_issues=[existing],
+                                 existing_bodies={7: body_with_fp})
     result = feature_publisher.publish_suggestion(full_conn, cfg, "fp01",
                                                    github_adapter=mock_gh, dry_run=False)
     assert result["status"] == "reconciled"

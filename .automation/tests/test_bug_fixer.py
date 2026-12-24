@@ -5,7 +5,7 @@ import types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
-from core.db import get_connection, init_schema, init_schema_v2, init_schema_v3
+from core.db import get_connection, init_schema, init_schema_v2, init_schema_v3, init_schema_v7
 from core.build_runner import MockBuildAdapter
 from core.bug_store import approve_bug, get_bug, save_bug
 from core.claude_adapter import MockClaudeAdapter
@@ -49,6 +49,7 @@ def db_conn(tmp_path):
     init_schema(c)
     init_schema_v2(c)
     init_schema_v3(c)
+    init_schema_v7(c)
     yield c
     c.close()
 
