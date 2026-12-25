@@ -84,20 +84,38 @@ def check_gh_auth() -> CheckResult:
     return CheckResult("gh_auth", "pass", "; ".join(safe_lines) or "authenticated")
 
 
-def check_claude_installed() -> CheckResult:
-    """Check if Claude CLI is on PATH. Does not check auth."""
-    rc, out, _ = _run(["claude", "--version"])
+def _claude_exe(cfg: dict | None = None) -> str:
+    """Return the best Claude CLI executable path: config > PATH > known fallbacks."""
+    if cfg:
+        configured = cfg.get("claude_exe", "")
+        if configured and os.path.isfile(configured):
+            return configured
+    # PATH lookup
+    if shutil.which("claude"):
+        return "claude"
+    if shutil.which("claude-code"):
+        return "claude-code"
+    # Well-known install locations
+    for candidate in [
+        os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe"),
+        os.path.join(os.environ.get("APPDATA", ""), "npm", "claude.cmd"),
+    ]:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return "claude"  # will fail gracefully in _run
+
+
+def check_claude_installed(cfg: dict | None = None) -> CheckResult:
+    """Check if Claude CLI is reachable via PATH or config claude_exe."""
+    exe = _claude_exe(cfg)
+    rc, out, _ = _run([exe, "--version"])
     if rc == 0:
         return CheckResult("claude_installed", "pass", out.split("\n")[0])
-    # Try 'claude-code' alias
-    rc2, out2, _ = _run(["claude-code", "--version"])
-    if rc2 == 0:
-        return CheckResult("claude_installed", "pass", out2.split("\n")[0])
     return CheckResult("claude_installed", "fail",
                        "Claude CLI not found — install from https://claude.ai/code")
 
 
-def check_claude_auth() -> CheckResult:
+def check_claude_auth(cfg: dict | None = None) -> CheckResult:
     """Check Claude CLI authentication readiness. Parses JSON; blocks on API key billing.
 
     Uses 'claude auth status --json' (falls back to plain text).
@@ -105,7 +123,8 @@ def check_claude_auth() -> CheckResult:
     """
     import json as _json
 
-    rc, out, err = _run(["claude", "auth", "status", "--json"])
+    exe = _claude_exe(cfg)
+    rc, out, err = _run([exe, "auth", "status", "--json"])
     combined = (out + "\n" + err).lower()
 
     # Detect logged-out / expired in any output
@@ -359,14 +378,14 @@ _CHECKS_NO_CFG = {
     "git": check_git,
     "gh_cli": check_gh_cli,
     "gh_auth": check_gh_auth,
-    "claude_installed": check_claude_installed,
-    "claude_auth": check_claude_auth,
     "claude_isolation": check_claude_isolation,
     "dotnet": check_dotnet,
     "credential_separation": check_credential_separation,
 }
 
 _CHECKS_WITH_CFG = {
+    "claude_installed": check_claude_installed,
+    "claude_auth": check_claude_auth,
     "config_paths": check_config_paths,
     "worktree_base": check_worktree_base,
     "isolation_flags": check_isolation_flags,
@@ -375,7 +394,13 @@ _CHECKS_WITH_CFG = {
     "solution_build": check_solution_build,
 }
 
-ALL_CHECKS = list(_CHECKS_NO_CFG) + list(_CHECKS_WITH_CFG)
+ALL_CHECKS = [
+    "python", "git", "gh_cli", "gh_auth",
+    "claude_installed", "claude_auth", "claude_isolation",
+    "dotnet", "credential_separation",
+    "config_paths", "worktree_base", "isolation_flags",
+    "dry_run", "git_hooks", "solution_build",
+]
 
 
 def run_preflight(cfg: dict, checks: list[str] | None = None) -> list[CheckResult]:

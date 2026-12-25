@@ -3,6 +3,7 @@ import pytest
 
 from core.github_adapter import (
     MockGithubAdapter, GhCliAdapter, GithubAdapterError, GithubIssue, _ALLOWED_LABEL,
+    _UPSTREAM_REPO, _FORK_REPO, _FORK_OWNER, _ALLOWED_REPO,
 )
 
 
@@ -69,3 +70,66 @@ def test_gh_cli_adapter_restricted_label():
 
 def test_allowed_label_constant_is_ai_suggested():
     assert _ALLOWED_LABEL == "ai-suggested"
+
+
+# ── Repository targeting regression tests ────────────────────────────────────
+
+def test_upstream_repo_is_codomycel():
+    assert _UPSTREAM_REPO == "Codomycel/ValueMapper"
+
+
+def test_fork_repo_is_jeevanandanj():
+    assert _FORK_REPO == "Jeevanandanj/ValueMapper"
+
+
+def test_fork_owner_derived_from_fork_repo():
+    assert _FORK_OWNER == "Jeevanandanj"
+
+
+def test_allowed_repo_alias_matches_upstream():
+    assert _ALLOWED_REPO == _UPSTREAM_REPO
+
+
+def test_gh_cli_adapter_targets_upstream():
+    assert GhCliAdapter._REPO == "Codomycel/ValueMapper"
+
+
+def test_gh_cli_adapter_has_get_branch_actions_runs():
+    assert hasattr(GhCliAdapter(), "get_branch_actions_runs")
+
+
+def test_mock_get_branch_actions_runs_empty():
+    adapter = MockGithubAdapter()
+    assert adapter.get_branch_actions_runs("automation/candidate/abc123") == []
+
+
+def test_mock_get_branch_actions_runs_preseeded():
+    runs = [{"id": 1, "head_sha": "abc1234", "status": "completed", "conclusion": "success"}]
+    adapter = MockGithubAdapter(branch_runs={"automation/candidate/abc123": runs})
+    result = adapter.get_branch_actions_runs("automation/candidate/abc123")
+    assert len(result) == 1
+    assert result[0]["conclusion"] == "success"
+
+
+def test_mock_get_branch_actions_runs_sha_filter():
+    runs = [
+        {"id": 1, "head_sha": "abc1234abc", "conclusion": "success"},
+        {"id": 2, "head_sha": "def5678def", "conclusion": "failure"},
+    ]
+    adapter = MockGithubAdapter(branch_runs={"mybranch": runs})
+    result = adapter.get_branch_actions_runs("mybranch", commit_sha="abc1234")
+    assert len(result) == 1
+    assert result[0]["id"] == 1
+
+
+def test_mock_get_branch_actions_runs_wrong_branch():
+    runs = [{"id": 1, "head_sha": "abc1234", "conclusion": "success"}]
+    adapter = MockGithubAdapter(branch_runs={"branch-a": runs})
+    assert adapter.get_branch_actions_runs("branch-b") == []
+
+
+def test_create_draft_pr_uses_fork_owner_prefix(gh):
+    pr = gh.create_draft_pr("My fix", "body text", "automation/candidate/xyz")
+    # Mock doesn't verify head_ref format, but head_branch should be the raw branch
+    assert pr.head_branch == "automation/candidate/xyz"
+    assert pr.draft is True

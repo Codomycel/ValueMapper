@@ -1,11 +1,26 @@
-"""GitHub adapter restricted to Codomycel/ValueMapper and permitted operations."""
+"""GitHub adapter restricted to Codomycel/ValueMapper and permitted operations.
+
+Repository model:
+- _UPSTREAM_REPO: Codomycel/ValueMapper — target for issue creation and PR creation.
+- _FORK_REPO: Jeevanandanj/ValueMapper — where candidate branches are pushed; CI polling
+  uses this repo because branches live here until a PR is opened.
+- _ALLOWED_REPO: alias for _UPSTREAM_REPO; retained for existing call sites.
+
+Prerequisite: the 'ai-suggested' label must exist on _UPSTREAM_REPO before issue
+publishing can succeed. Create it with:
+  gh label create "ai-suggested" --repo Codomycel/ValueMapper --color "0075ca" \
+    --description "AI-generated suggestion"
+"""
 import json
 import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 
-_ALLOWED_REPO = "Codomycel/ValueMapper"
+_UPSTREAM_REPO = "Codomycel/ValueMapper"
+_FORK_REPO = "Jeevanandanj/ValueMapper"
+_FORK_OWNER = _FORK_REPO.split("/")[0]
+_ALLOWED_REPO = _UPSTREAM_REPO  # backward-compat alias
 _ALLOWED_LABEL = "ai-suggested"
 _FINGERPRINT_PREFIX = "<!-- automation-fingerprint:"
 _FINGERPRINT_SUFFIX = " -->"
@@ -41,9 +56,9 @@ def make_fingerprint_marker(fingerprint: str) -> str:
 
 
 class GhCliAdapter:
-    """Real adapter. Hardcoded to Codomycel/ValueMapper; never exposes credentials."""
+    """Real adapter. Issues and PRs target _UPSTREAM_REPO; CI polling targets _FORK_REPO."""
 
-    _REPO = _ALLOWED_REPO
+    _REPO = _UPSTREAM_REPO
 
     def _gh(self, *args: str) -> str:
         if not shutil.which("gh"):
@@ -57,6 +72,38 @@ class GhCliAdapter:
         if proc.returncode != 0:
             raise GithubAdapterError(f"gh error: {proc.stderr.strip()}")
         return proc.stdout
+
+    def _gh_api(self, path: str) -> str:
+        """Call gh api with a full URL path; does not append --repo."""
+        if not shutil.which("gh"):
+            raise GithubAdapterError("gh CLI not found on PATH")
+        proc = subprocess.run(
+            ["gh", "api", path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            raise GithubAdapterError(f"gh error: {proc.stderr.strip()}")
+        return proc.stdout
+
+    def get_branch_actions_runs(self, branch: str, commit_sha: str | None = None) -> list:
+        """Return GitHub Actions workflow runs for a branch on the fork repo.
+
+        Used by poll-ci to check CI status without an existing PR. Filters by
+        commit_sha (first 7 chars) when provided.
+        """
+        path = f"repos/{_FORK_REPO}/actions/runs?branch={branch}"
+        try:
+            raw = self._gh_api(path)
+        except GithubAdapterError:
+            return []
+        data = json.loads(raw or "{}")
+        runs = data.get("workflow_runs", [])
+        if commit_sha:
+            prefix = commit_sha[:7]
+            runs = [r for r in runs if r.get("head_sha", "").startswith(prefix)]
+        return runs
 
     def list_issues(self, label: str = _ALLOWED_LABEL) -> list:
         if label != _ALLOWED_LABEL:
@@ -107,15 +154,18 @@ class GhCliAdapter:
     def create_issue(self, title: str, body: str) -> GithubIssue:
         if self.issue_exists(title):
             raise GithubAdapterError(f"An issue with a matching title already exists: {title!r}")
-        raw = self._gh(
+        # gh issue create returns the issue URL (e.g. https://github.com/owner/repo/issues/42)
+        # --json is not supported by gh issue create; use URL parsing instead.
+        url = self._gh(
             "issue", "create",
             "--title", title,
             "--body", body,
             "--label", _ALLOWED_LABEL,
-            "--json", "number,title,state",
-        )
-        data = json.loads(raw)
-        return GithubIssue(number=data["number"], title=data["title"], state=data["state"])
+        ).strip()
+        m = re.search(r"/issues/(\d+)$", url)
+        if not m:
+            raise GithubAdapterError(f"gh issue create returned unexpected output: {url!r}")
+        return GithubIssue(number=int(m.group(1)), title=title, state="open")
 
     def create_draft_pr(
         self,
@@ -124,18 +174,24 @@ class GhCliAdapter:
         branch: str,
         base_branch: str = "main",
     ) -> "GithubPR":
-        """Create a draft pull request. Never targets main/master as head."""
+        """Create a draft pull request from the fork branch targeting upstream main.
+
+        The head branch lives on the fork (_FORK_REPO), so it is specified as
+        '{_FORK_OWNER}:{branch}' so GitHub resolves it from the fork, not upstream.
+        """
         if branch in ("main", "master"):
             raise GithubAdapterError(f"Cannot create PR with head branch '{branch}'")
         if branch == base_branch:
             raise GithubAdapterError("head and base branches must differ")
+        # Prefix with fork owner so gh resolves the branch from the fork, not upstream
+        head_ref = f"{_FORK_OWNER}:{branch}"
         # gh pr create returns a bare URL
         url = self._gh(
             "pr", "create",
             "--draft",
             "--title", title,
             "--body", body,
-            "--head", branch,
+            "--head", head_ref,
             "--base", base_branch,
         ).strip()
         # Retrieve structured PR metadata separately (correction 8)
@@ -249,6 +305,7 @@ class MockGithubAdapter:
     remote_main_sha: str | None — simulated remote HEAD for stale-branch checks.
     reviews: dict[int, list] — pre-seeded PR reviews keyed by pr_number.
     check_runs: dict[int, list] — pre-seeded check runs keyed by pr_number.
+    branch_runs: dict[str, list] — pre-seeded action runs keyed by branch name.
     """
 
     def __init__(
@@ -259,11 +316,13 @@ class MockGithubAdapter:
         remote_main_sha: str | None = None,
         reviews: dict = None,
         check_runs: dict = None,
+        branch_runs: dict = None,
     ):
         self._issues = list(existing_issues or [])
         self._bodies: dict[int, str] = dict(existing_bodies or {})
         self._reviews: dict[int, list] = dict(reviews or {})
         self._check_runs: dict[int, list] = dict(check_runs or {})
+        self._branch_runs: dict[str, list] = dict(branch_runs or {})
         self._merged_prs: list[int] = []
         self._closed_issues: list[int] = []
         self._pushed_branches: list[str] = []
@@ -371,6 +430,14 @@ class MockGithubAdapter:
     def close_issue(self, issue_number: int, comment: str = "") -> bool:
         self._closed_issues.append(issue_number)
         return True
+
+    def get_branch_actions_runs(self, branch: str, commit_sha: str | None = None) -> list:
+        """Return pre-seeded action runs for a branch, optionally filtered by SHA prefix."""
+        runs = list(self._branch_runs.get(branch, []))
+        if commit_sha:
+            prefix = commit_sha[:7]
+            runs = [r for r in runs if r.get("head_sha", "").startswith(prefix)]
+        return runs
 
     def push_branch(self, branch_name: str, remote: str = "origin") -> str:
         if branch_name in ("main", "master"):

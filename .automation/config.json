@@ -3,9 +3,9 @@
     "date_ist": "2026-12-25",
     "note": "Single-day testing allowance; expires automatically on date mismatch. Preserves existing quota history. manual_only=true means scheduled runs are unaffected.",
     "manual_only": true,
-    "extra_daily_impl_tasks": 1,
-    "extra_daily_ai_reviews": 1,
-    "extra_daily_analysis_sessions": 1
+    "extra_daily_impl_tasks": 2,
+    "extra_daily_ai_reviews": 2,
+    "extra_daily_analysis_sessions": 2
   },
   "policies": {
     "max_daily_feature_suggestions": 1,
@@ -27,7 +27,8 @@
     ],
     "high_risk_task_types": ["refactor", "dependency_change"]
   },
-  "dry_run": true,
+  "claude_exe": "C:/Users/jeevanandanj/.local/bin/claude.exe",
+  "dry_run": false,
   "db_path": ".automation/runtime/state.db",
   "lock_path": ".automation/runtime/controller.lock",
   "log_dir": ".automation/runtime/logs",
@@ -43,10 +44,10 @@
     "timeout_seconds": 1200,
     "max_attempts_per_task": 2,
     "isolation_verified": false,
-    "scheduled_impl_enabled": false,
-    "push_candidates_enabled": false,
+    "scheduled_impl_enabled": true,
+    "push_candidates_enabled": true,
     "auto_merge_enabled": false,
-    "pr_author_login": "",
+    "pr_author_login": "Jeevanandanj",
     "worktree_base": "../ValueMapper-Automation-Worktrees",
     "branch_prefix": "automation/fix-",
     "branch_prefixes": {
@@ -82,20 +83,20 @@
     "isolation_verified": false,
     "enabled": true,
     "max_diff_chars": 50000,
-    "scheduled_review_enabled": false
+    "scheduled_review_enabled": true
   },
   "pilot_mode": true,
-  "auto_publish_enabled": false,
+  "auto_publish_enabled": true,
   "scheduling": {
     "schedules_dir": ".automation/schedules",
     "max_recent_run_minutes": 20
   },
   "github_publisher": {
-    "publish_suggestions_enabled": false,
-    "publish_bugs_enabled": false
+    "publish_suggestions_enabled": true,
+    "publish_bugs_enabled": true
   },
   "task_admitter": {
-    "auto_admit_enabled": false,
+    "auto_admit_enabled": true,
     "admit_high_risk_features": false
   },
   "feature_suggester": {
@@ -103,7 +104,7 @@
     "max_turns": 6,
     "max_daily_sessions": 1,
     "max_suggestions_per_session": 1,
-    "scheduled_live_enabled": false,
+    "scheduled_live_enabled": true,
     "max_context_chars": 8000,
     "git_lookback_days": 30,
     "github_repo": "Codomycel/ValueMapper",
