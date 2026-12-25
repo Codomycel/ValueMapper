@@ -534,27 +534,37 @@ python controller.py auto-publish-ready
 The full automated pipeline. The only manual step is GitHub PR approval.
 
 ```
-Daily schedule (IST):
+Daily schedule (IST) — single morning window, no overnight batch:
 
-01:30  scan-bugs          Deterministic scan → bug_reports in DB
-02:00  run-queue          Sonnet generates patch diff → proposed_patches (not applied)
-02:05  push-candidates    Applies diff + pushes to automation/candidate/* branch for CI
-02:30  review-queue       Sonnet reviews diff → review result stored (waits for CI)
-02:45  auto-publish-ready Creates GitHub PR (disabled by default)
-03:00  merge-ready        Checks for human approval + CI passing → merges if ready
-07:00  suggest            Haiku generates feature suggestions → DB
-07:30  publish-issues     Creates GitHub issues from bugs + suggestions (fingerprint dedup)
-07:45  admit-tasks        Policy-based admission → approved tasks (ready for run-queue)
+07:00  scan-bugs          Deterministic scan → bug_reports in DB
+07:05  suggest            Haiku generates feature suggestions → DB
+07:20  publish-issues     Creates GitHub issues from bugs + suggestions (fingerprint dedup)
+07:30  admit-tasks        Policy-based admission → approved tasks (ready for run-queue)
+07:40  run-queue          Sonnet generates patch diff → proposed_patches (not applied)
+08:00  push-candidates    Applies diff + pushes to automation/candidate/* branch for CI
+08:30  review-queue       Sonnet reviews diff → review result stored (waits for CI)
+09:00  auto-publish-ready Creates GitHub PR (disabled by default)
+09:15  report             Daily execution summary
+
+Disabled (auto-merge off):
+  merge-ready     Defined but disabled in Task Scheduler; run manually when needed
 
 Manual-only steps:
   validate-patch  Apply patch to worktree + run dotnet build/test (requires human approval)
   push-candidate  Push candidate branch for GitHub Actions CI (requires push_candidates_enabled)
   publish-pr      Publish PR draft to GitHub (requires dry_run=false)
-  merge-ready     Can also be run manually to check/merge a specific PR
+  merge-ready     Run manually to check/merge a specific PR after human approval
 
 Human step (GitHub UI):
-  → Approve PR → merge-ready detects approval + CI pass → merges → closes issue
+  → Approve PR → run merge-ready manually → merges → closes issue
 ```
+
+**Stage dependency enforcement:**
+Each stage checks controller state and DB before proceeding — it exits cleanly
+when upstream results are absent, rather than failing or duplicating work.
+Time gaps between stages provide headroom for typical execution durations; the
+controller's quota, lock, and circuit-breaker guards prevent duplicate runs and
+cascade failures regardless of the trigger timing.
 
 **Capability gates (all disabled by default):**
 
@@ -587,22 +597,26 @@ python controller.py merge-ready [--dry-run]
 
 ## 10. Scheduling
 
-Ten tasks are defined. All share the same quotas, locks, approval gates, and
-circuit breaker as manual commands. `StartWhenAvailable=false` and
-`MultipleInstancesPolicy=IgnoreNew` prevent missed-run bursts and overlapping runs.
+Nine active tasks run in a single morning window (IST 07:00–09:15). All share
+the same quotas, locks, approval gates, and circuit breaker as manual commands.
+`StartWhenAvailable=true` catches up on missed triggers; `MultipleInstancesPolicy=IgnoreNew`
+prevents overlapping runs. `LogonType=S4U` allows execution while Windows is locked.
 
-| Task | IST time | Controller command |
-|------|----------|-------------------|
-| `Automation-ScanBugs` | 01:30 | `scan-bugs --trigger scheduled` |
-| `Automation-RunQueue` | 02:00 | `run-queue --trigger scheduled` |
-| `Automation-PushCandidates` | 02:05 | `push-candidates --trigger scheduled` |
-| `Automation-ReviewQueue` | 02:30 | `review-queue --trigger scheduled` |
-| `Automation-AutoPublish` | 02:45 | `auto-publish-ready --trigger scheduled` |
-| `Automation-MergeReady` | 03:00 | `merge-ready --trigger scheduled` |
-| `Automation-Suggest` | 07:00 | `suggest --trigger scheduled` |
-| `Automation-Report` | 07:05 | `report --trigger scheduled` |
-| `Automation-PublishIssues` | 07:30 | `publish-issues --trigger scheduled` |
-| `Automation-AdmitTasks` | 07:45 | `admit-tasks --trigger scheduled` |
+| Task | IST time | UTC time | Controller command | Enabled |
+|------|----------|----------|--------------------|---------|
+| `Automation-ScanBugs` | 07:00 | 01:30Z | `scan-bugs --trigger scheduled` | yes |
+| `Automation-Suggest` | 07:05 | 01:35Z | `suggest --trigger scheduled` | yes |
+| `Automation-PublishIssues` | 07:20 | 01:50Z | `publish-issues --trigger scheduled` | yes |
+| `Automation-AdmitTasks` | 07:30 | 02:00Z | `admit-tasks --trigger scheduled` | yes |
+| `Automation-RunQueue` | 07:40 | 02:10Z | `run-queue --trigger scheduled` | yes |
+| `Automation-PushCandidates` | 08:00 | 02:30Z | `push-candidates --trigger scheduled` | yes |
+| `Automation-ReviewQueue` | 08:30 | 03:00Z | `review-queue --trigger scheduled` | yes |
+| `Automation-AutoPublish` | 09:00 | 03:30Z | `auto-publish-ready --trigger scheduled` | yes |
+| `Automation-Report` | 09:15 | 03:45Z | `report --trigger scheduled` | yes |
+| `Automation-MergeReady` | — | — | `merge-ready --trigger scheduled` | **no** |
+
+`Automation-MergeReady` is registered but disabled (`<Enabled>false</Enabled>`
+in XML and `auto_merge_enabled=false` in `config.json`). Run `merge-ready` manually.
 
 **Write XML files** (safe — never registers tasks):
 ```powershell
