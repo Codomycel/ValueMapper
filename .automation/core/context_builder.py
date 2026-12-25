@@ -3,8 +3,7 @@ import os
 import subprocess
 from dataclasses import dataclass, field
 
-# Patchable in tests
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from core.runtime_paths import REPO_ROOT as _REPO_ROOT
 
 
 @dataclass
@@ -29,6 +28,12 @@ def build_context(cfg: dict, last_scan_commit: str = None) -> ProjectContext:
     claude_md = _read_file(os.path.join(_REPO_ROOT, "CLAUDE.md"))
     sections.append(("## Project Guide (CLAUDE.md)", claude_md))
 
+    # C# excerpts first so they always get budget — small, high-signal for known issues
+    cs_excerpts = _read_cs_excerpts()
+    if cs_excerpts:
+        sections.append(("## C# Source Excerpts (open issues)", cs_excerpts))
+
+    # Known Issues after excerpts; truncated by budget if necessary
     known_issues = _read_file(
         os.path.join(_REPO_ROOT, ".claude", "knowledge", "known-issues.md")
     )
@@ -40,7 +45,6 @@ def build_context(cfg: dict, last_scan_commit: str = None) -> ProjectContext:
         git_log = _git_cmd(
             ["git", "log", "--oneline", f"--since={lookback_days} days ago"]
         )
-    sections.append(("## Recent Git Activity", git_log.strip() or "(no recent changes)"))
 
     if last_scan_commit:
         git_stat = _git_cmd(["git", "diff", "--stat", f"{last_scan_commit}..HEAD"])
@@ -48,7 +52,9 @@ def build_context(cfg: dict, last_scan_commit: str = None) -> ProjectContext:
         git_stat = _git_cmd(["git", "diff", "--stat", "HEAD~5..HEAD"])
     git_stat = _filter_paths(git_stat, excluded_prefixes, excluded_exts)
     sections.append(("## Changed Files", git_stat.strip() or "(no file changes)"))
+    sections.append(("## Recent Git Activity", git_log.strip() or "(no recent changes)"))
 
+    # Module Map last — lowest budget priority; High-Risk table is most valuable part
     module_map = _read_file(
         os.path.join(_REPO_ROOT, ".claude", "knowledge", "module-map.md")
     )
@@ -105,6 +111,37 @@ def _filter_paths(text: str, excluded_prefixes: list, excluded_exts: list) -> st
             continue
         lines.append(line)
     return "\n".join(lines)
+
+
+def _read_cs_excerpts() -> str:
+    """Key ValueMapper.cs lines for open known issues (Issues 2 and 7).
+
+    Issue 2 — non-atomic StaticMapper.GetMap() volatile flag (lines 41-51).
+    Issue 7 — CS8625/CS8600 nullable annotations at public signatures and PropertyInfo local.
+    """
+    cs_path = os.path.join(
+        _REPO_ROOT, "ValueMapper", "ValueMapperCore", "ValueMapper.cs"
+    )
+    try:
+        with open(cs_path, encoding="utf-8") as f:
+            raw_lines = f.readlines()
+    except FileNotFoundError:
+        return "(file not found)"
+
+    total = len(raw_lines)
+    excerpts = []
+
+    def _snip(start0: int, end0: int, label: str) -> None:
+        if end0 <= total:
+            body = "".join(raw_lines[start0:end0]).rstrip()
+            excerpts.append(f"// {label}\n{body}")
+
+    _snip(40, 51, "ValueMapper.cs:41-51 — StaticMapper.GetMap() non-atomic flag (Issue 2)")
+    _snip(121, 122, "ValueMapper.cs:122 — Map signature (Issue 7 CS8625)")
+    _snip(143, 144, "ValueMapper.cs:144 — MapList signature (Issue 7 CS8625)")
+    _snip(233, 242, "ValueMapper.cs:234-242 — PropertyInfo nullable locals (Issue 7 CS8600)")
+
+    return "\n\n".join(excerpts)
 
 
 def _assemble_under_budget(sections: list, max_chars: int) -> tuple:

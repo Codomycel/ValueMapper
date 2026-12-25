@@ -17,3 +17,14 @@
 /ValueMapper/ValueMapperCore/obj
 /ValueMapper/.vs
 /ValueMapper/Benchmark/BenchmarkDotNet.Artifacts
+
+# Automation runtime files
+.automation/*.db
+.automation/*.db-shm
+.automation/*.db-wal
+.automation/logs/
+.automation/runtime/
+.automation/**/__pycache__/
+.automation/**/*.pyc
+.automation/**/*.pyo
+.automation/.automation/

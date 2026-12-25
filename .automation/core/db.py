@@ -266,6 +266,42 @@ def init_schema_v7(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def init_schema_v8(conn: sqlite3.Connection) -> None:
+    """Suggestion-session outcome counters. Idempotent; adds columns via try/except."""
+    for col_def in (
+        "ALTER TABLE suggestion_sessions ADD COLUMN outcome TEXT",
+        "ALTER TABLE suggestion_sessions ADD COLUMN response_chars INTEGER",
+        "ALTER TABLE suggestion_sessions ADD COLUMN suggestions_parsed INTEGER",
+        "ALTER TABLE suggestion_sessions ADD COLUMN suggestions_skipped INTEGER",
+    ):
+        try:
+            conn.execute(col_def)
+        except Exception:
+            pass  # column already exists
+    conn.commit()
+
+
+_SCHEMA_V9 = """
+CREATE TABLE IF NOT EXISTS proposed_patches (
+    patch_id         TEXT PRIMARY KEY,
+    task_id          TEXT NOT NULL REFERENCES tasks(task_id),
+    diff_text        TEXT NOT NULL,
+    scope_ok         INTEGER NOT NULL DEFAULT 0,
+    risk_level       TEXT NOT NULL,
+    scope_violations TEXT,
+    scope_protected  TEXT,
+    meta_json        TEXT,
+    created_at       TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v9(conn: sqlite3.Connection) -> None:
+    """Impl pilot patch storage. Idempotent."""
+    conn.executescript(_SCHEMA_V9)
+    conn.commit()
+
+
 def recover_incomplete_attempts(conn: sqlite3.Connection) -> int:
     """Mark attempts that never completed as 'interrupted'. Returns count updated."""
     cur = conn.execute(

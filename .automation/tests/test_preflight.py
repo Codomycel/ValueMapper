@@ -42,6 +42,7 @@ def test_check_dotnet_structure():
     r = pf.check_dotnet()
     assert isinstance(r, pf.CheckResult)
     assert r.name == "dotnet"
+    # SDK 8.0+ can build net6.0 targets; pass is valid when SDK 8 + net6 runtime present
     assert r.status in ("pass", "warn", "fail")
 
 
@@ -150,3 +151,64 @@ def test_run_preflight_never_raises():
             assert r.status in ("pass", "warn", "fail")
     except Exception as exc:
         pytest.fail(f"run_preflight raised: {exc}")
+
+
+# ── check_credential_separation ───────────────────────────────────────────────
+
+def test_credential_separation_both_set_warns(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("GH_TOKEN", "ghp_test")
+    r = pf.check_credential_separation()
+    assert r.status == "warn"
+    assert "both" in r.detail.lower() or "anthropic" in r.detail.lower()
+    assert "key" not in r.detail.lower() or "sk-test" not in r.detail  # value must not appear
+
+
+def test_credential_separation_only_claude_set(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    r = pf.check_credential_separation()
+    assert r.status == "pass"
+
+
+def test_credential_separation_only_gh_set(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("GH_TOKEN", "ghp_test")
+    r = pf.check_credential_separation()
+    assert r.status == "pass"
+
+
+def test_credential_separation_neither_set(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    r = pf.check_credential_separation()
+    assert r.status == "pass"
+
+
+def test_credential_separation_never_exposes_values(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-super-secret")
+    monkeypatch.setenv("GH_TOKEN", "ghp-super-secret")
+    r = pf.check_credential_separation()
+    assert "sk-super-secret" not in r.detail
+    assert "ghp-super-secret" not in r.detail
+
+
+# ── check_solution_build ──────────────────────────────────────────────────────
+
+def test_check_solution_build_structure():
+    """check_solution_build must return a CheckResult with valid status."""
+    cfg = {}
+    r = pf.check_solution_build(cfg)
+    assert isinstance(r, pf.CheckResult)
+    assert r.name == "solution_build"
+    assert r.status in ("pass", "warn", "fail")
+
+
+def test_check_solution_build_registered_in_all_checks():
+    assert "solution_build" in pf.ALL_CHECKS
+
+
+def test_credential_separation_registered_in_all_checks():
+    assert "credential_separation" in pf.ALL_CHECKS

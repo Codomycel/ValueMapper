@@ -150,12 +150,15 @@ def test_isolation_not_verified_blocks(db_conn, cfg):
 # ── Quota ─────────────────────────────────────────────────────────────────────
 
 def test_quota_exhausted_blocks(db_conn, cfg):
-    # Fill daily_impl quota
+    from core.quota import ist_date_str, ist_week_start_str
+    today = ist_date_str()
+    week = ist_week_start_str()
+    # Fill daily_impl quota with today's date so the check fires
     for i in range(3):
         db_conn.execute(
             "INSERT INTO quota_log (date_ist, week_start, counter_type, task_id, recorded_at) "
-            "VALUES ('2026-12-24','2026-12-21','daily_impl',?,?)",
-            (f"other-task-{i}", "2026-12-24T00:00:00+05:30"),
+            "VALUES (?,?,'daily_impl',?,?)",
+            (today, week, f"other-task-{i}", f"{today}T00:00:00+05:30"),
         )
     db_conn.commit()
     task_id = _make_approved_task(db_conn)

@@ -26,6 +26,7 @@ from core import state as state_mod
 from core.bug_store import get_pr_draft
 from core.claude_adapter import ClaudeNotInstalledError, MockClaudeAdapter, SubprocessClaudeAdapter
 from core.diff_classifier import ClassifiedDiff, classify_diff, compute_policy_hash, diff_fingerprint
+from core.emergency import EmergencyStopError, check_emergency_stop
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import QuotaExceeded, _now_ist, check_quota, ist_date_str, ist_week_start_str
@@ -334,6 +335,7 @@ def run_code_review(
         prompt = _render_review_prompt(diff_text, cfg)
 
         # ── Invoke Claude (read-only: allowed_tools=[] disables all tools) ─
+        check_emergency_stop()  # re-check before every Claude invocation
         result = claude_adapter.invoke(
             prompt, model, max_turns,
             timeout=review_timeout,

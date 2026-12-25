@@ -35,7 +35,7 @@
     "timeout_seconds": 1200,
     "max_attempts_per_task": 2,
     "isolation_verified": false,
-    "worktree_base": "../automation-worktrees",
+    "worktree_base": "../ValueMapper-Automation-Worktrees",
     "branch_prefix": "automation/fix-",
     "branch_prefixes": {
       "bug_fix": "automation/fix-",
@@ -85,7 +85,7 @@
     "git_lookback_days": 30,
     "github_repo": "Codomycel/ValueMapper",
     "issue_label": "ai-suggested",
-    "excluded_path_prefixes": ["bin/", "obj/", ".automation/runtime/", "docs/"],
+    "excluded_path_prefixes": ["bin/", "obj/", ".automation/", "docs/"],
     "excluded_extensions": [".generated.cs", ".nupkg", ".dll"]
   }
 }

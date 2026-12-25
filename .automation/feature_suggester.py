@@ -12,6 +12,7 @@ from core import state as state_mod
 from core.claude_adapter import ClaudeNotInstalledError, SubprocessClaudeAdapter
 from core.context_builder import build_context, render_context
 from core.github_adapter import GhCliAdapter
+from core.emergency import EmergencyStopError, check_emergency_stop
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import _now_ist, ist_date_str, ist_week_start_str
@@ -162,6 +163,7 @@ def run_daily_suggestion(
         prompt_text = _render_prompt(ctx, all_existing_titles, fs_cfg)
 
         # 13. Invoke Claude
+        check_emergency_stop()  # re-check before every Claude invocation
         result = claude_adapter.invoke(
             prompt=prompt_text,
             model=fs_cfg.get("model", "haiku"),
@@ -170,7 +172,7 @@ def run_daily_suggestion(
 
         # 14. Rate limit
         if result.is_rate_limited(cb_cfg.get("rate_limit_error_patterns", [])):
-            _close_session(conn, session_id, "rate_limited")
+            _close_session(conn, session_id, "rate_limited", outcome="rate_limited")
             cb_mod.record_outcome(
                 conn, "rate_limited",
                 cb_cfg["rate_limit_error_patterns"],
@@ -182,20 +184,24 @@ def run_daily_suggestion(
 
         # 15. Claude failure
         if not result.is_success:
-            _close_session(conn, session_id, "failed")
+            _close_session(conn, session_id, "failed", outcome="invocation_failed")
             log.log("feature_suggest_failed", session_id=session_id)
             return {"status": "failed",
                     "error": result.error_msg or "Claude invocation returned non-zero exit code"}
 
         # 16. Validate (capped at remaining daily budget, max 7)
         cap = min(remaining_budget, 7)
+        response_chars = len(result.stdout or "")
         try:
             suggestions = validate_response(result.stdout, max_suggestions=cap)
         except ValidationError as e:
-            _close_session(conn, session_id, "failed")
+            _close_session(conn, session_id, "failed", outcome="validation_failed",
+                           response_chars=response_chars)
             log.log("feature_suggest_validation_error", session_id=session_id,
                     error=str(e)[:200])
             return {"status": "failed", "error": f"Validation error: {e}"}
+
+        parsed = len(suggestions)
 
         # 17. Dedup against fingerprints + all existing titles (DB + GitHub)
         new_suggestions = []
@@ -227,21 +233,35 @@ def run_daily_suggestion(
             )
         conn.commit()
 
-        # 19. Update session
-        _close_session(conn, session_id, "succeeded", suggestion_count=saved)
+        if saved:
+            outcome = "persisted"
+        elif parsed:
+            outcome = "duplicate"
+        else:
+            outcome = "no_suggestion"
 
-        log.log("feature_suggest_completed", session_id=session_id,
+        _close_session(conn, session_id, "succeeded", suggestion_count=saved, outcome=outcome,
+                       response_chars=response_chars, suggestions_parsed=parsed,
+                       suggestions_skipped=skipped)
+
+        log.log("feature_suggest_completed", session_id=session_id, outcome=outcome,
+                response_chars=response_chars, suggestions_parsed=parsed,
                 suggestions_saved=saved, suggestions_skipped=skipped)
-        return {"status": "succeeded", "suggestions_saved": saved,
+        return {"status": "succeeded", "outcome": outcome, "response_chars": response_chars,
+                "suggestions_parsed": parsed, "suggestions_saved": saved,
                 "suggestions_skipped": skipped}
 
 
-def _close_session(conn, session_id: str, status: str, suggestion_count: int = 0) -> None:
+def _close_session(conn, session_id: str, status: str, suggestion_count: int = 0,
+                   outcome: str | None = None, response_chars: int = 0,
+                   suggestions_parsed: int = 0, suggestions_skipped: int = 0) -> None:
     now = _now_ist().isoformat()
     conn.execute(
         "UPDATE suggestion_sessions "
-        "SET status=?, completed_at=?, suggestion_count=? WHERE session_id=?",
-        (status, now, suggestion_count, session_id),
+        "SET status=?, completed_at=?, suggestion_count=?, outcome=?, response_chars=?, "
+        "suggestions_parsed=?, suggestions_skipped=? WHERE session_id=?",
+        (status, now, suggestion_count, outcome, response_chars,
+         suggestions_parsed, suggestions_skipped, session_id),
     )
     conn.commit()
 

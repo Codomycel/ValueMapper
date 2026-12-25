@@ -26,6 +26,7 @@ from core.bug_store import get_pr_draft_by_id
 from core.diff_classifier import compute_policy_hash, diff_fingerprint
 from core.git_pr_adapter import GitPrAdapter, MockGitPrAdapter
 from core.github_adapter import GhCliAdapter, GithubAdapterError, GithubPR
+from core.emergency import EmergencyStopError, check_emergency_stop
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import _now_ist
@@ -348,9 +349,11 @@ def publish_pr_draft(
 
         try:
             # Stage only validated files (correction 9)
+            check_emergency_stop()  # re-check before git stage
             git_adapter.stage_files(worktree_path, validated_files)
 
             # Commit with --no-verify (correction 9)
+            check_emergency_stop()  # re-check before commit
             pr_prefix = "feat" if task["task_type"] == "feature" else "fix"
             commit_msg = f"automation: {pr_prefix}: {task['title'][:100]}"
             commit_sha = git_adapter.commit(worktree_path, commit_msg)
@@ -359,6 +362,7 @@ def publish_pr_draft(
             _update_publication(conn, publication_id, commit_sha=commit_sha)
 
             # Push branch (no --force)
+            check_emergency_stop()  # re-check before push
             git_adapter.push_branch(worktree_path, branch)
 
             # Build PR body deterministically (correction 9 — no Claude invocation)
@@ -369,6 +373,7 @@ def publish_pr_draft(
             pr_body = _build_pr_body(conn, cfg, task, draft, gate, review)
 
             # Create draft PR (correction 8: gh pr create → URL, then view for metadata)
+            check_emergency_stop()  # re-check before PR creation
             pr = github_adapter.create_draft_pr(draft["title"], pr_body, branch, base_branch)
 
             # Record published state (correction 6)

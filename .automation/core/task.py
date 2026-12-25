@@ -7,7 +7,7 @@ from .quota import _now_ist
 
 VALID_TASK_TYPES = {"feature", "bug_fix", "review"}
 VALID_RISK_LEVELS = {"low", "high"}
-VALID_STATUSES = {"pending", "approved", "running", "succeeded", "failed", "exhausted", "cancelled", "blocked"}
+VALID_STATUSES = {"pending", "approved", "running", "succeeded", "failed", "exhausted", "cancelled", "blocked", "patch_proposed", "reviewed"}
 
 
 class DuplicateTask(Exception):

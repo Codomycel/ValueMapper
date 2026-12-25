@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from core import circuit_breaker as cb_mod
 from core import scope_guard, state as state_mod, worktree_manager
 from core.build_runner import MockBuildAdapter, SubprocessBuildAdapter
+from core.emergency import EmergencyStopError, check_emergency_stop
 from core.bug_store import (
     get_last_attempt_diagnostics,
     save_attempt_diagnostics,
@@ -98,6 +99,9 @@ def run_implementation(
             error=f"Task '{task_id}' has reached the maximum of {max_attempts} attempts",
         )
 
+    # Emergency stop pre-lock guard
+    check_emergency_stop()
+
     # Dry-run exits before isolation check, quota, and DB writes
     if dry_run:
         log.log("impl_dry_run", task_id=task_id, model=model)
@@ -139,6 +143,9 @@ def run_implementation(
 
         if state_mod.is_paused(conn):
             return ImplResult(status="blocked", error="Controller is paused (re-checked inside lock)")
+
+        # Emergency stop re-check inside lock
+        check_emergency_stop()
 
         prior_attempts = task_mod.count_attempts(conn, task_id)
         if prior_attempts >= max_attempts:
@@ -217,6 +224,7 @@ def run_implementation(
         prompt = _render_prompt(bug_context, worktree_path, prev_diag, ir_cfg, task_type)
 
         # ── Invoke Claude ─────────────────────────────────────────────────────
+        check_emergency_stop()  # re-check before every Claude invocation
         impl_timeout = ir_cfg.get("timeout_seconds", 1200)
         result = claude_adapter.invoke(prompt, model, max_turns, timeout=impl_timeout)
 
@@ -281,6 +289,7 @@ def run_implementation(
                               error=_scope_error_msg(scope_result))
 
         # ── Build validation ──────────────────────────────────────────────────
+        check_emergency_stop()  # re-check before build
         build_res = build_adapter.build(worktree_path, "Release")
         if not build_res.succeeded:
             save_attempt_diagnostics(
@@ -296,6 +305,7 @@ def run_implementation(
                               error="Release build failed — worktree preserved")
 
         # ── Test validation ───────────────────────────────────────────────────
+        check_emergency_stop()  # re-check before tests
         test_res = build_adapter.test(worktree_path, "Release")
         save_attempt_diagnostics(
             conn, attempt_id,
