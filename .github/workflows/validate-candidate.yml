@@ -1,0 +1,49 @@
+# Validate Candidate Branch
+# No publish credentials. No NuGet push. Read-only checkout.
+# Generated code runs in GitHub's isolated environment, not on the controller machine.
+name: Validate Candidate Branch
+
+on:
+  push:
+    branches:
+      - 'automation/candidate/**'
+  workflow_dispatch:
+    inputs:
+      patch_fingerprint:
+        description: 'Patch fingerprint for traceability'
+        required: false
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            6.0.x
+            8.0.x
+
+      - name: Restore
+        run: dotnet restore ValueMapper/ValueMapper.sln
+
+      - name: Build (capture warnings as baseline)
+        run: |
+          dotnet build ValueMapper/ValueMapper.sln --configuration Release --no-restore 2>&1 | tee build-output.txt
+          echo "BUILD_EXIT=$?" >> $GITHUB_ENV
+
+      - name: Test
+        run: dotnet test ValueMapper/ValueMapper.sln --configuration Release --no-restore --no-build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-output
+          path: build-output.txt
