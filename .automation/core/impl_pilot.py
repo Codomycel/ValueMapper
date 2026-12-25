@@ -73,6 +73,9 @@ def build_impl_prompt(task: dict, source_excerpt: str, previous_review: dict | N
         "3. Make only the minimum changes needed to satisfy the task title.\n"
         "4. Do not change any lines other than those required by the task.\n"
         "5. If the source is already correct, output an empty diff: ```diff\n```\n"
+        "6. CRITICAL: If you cannot produce a valid diff, output exactly: ```diff\n``` "
+        "(empty diff). Never write prose explanations. Any response without a ```diff "
+        "fence is rejected automatically.\n"
     )
     if previous_review is None:
         return base

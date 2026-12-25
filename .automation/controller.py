@@ -644,7 +644,25 @@ def cmd_run_queue(args, cfg):
         if use_pilot:
             # Restricted Sonnet generates patch; task transitions to patch_proposed.
             # Human must review and run validate-patch before it can be published.
-            result = run_impl_pilot(conn, cfg, task_id)
+            # Pass previous review findings when retrying so the prompt includes them.
+            previous_review = None
+            rev_row = conn.execute(
+                "SELECT result, findings, diagnostics FROM reviews "
+                "WHERE task_id=? AND invalidated_at IS NULL AND completed_at IS NOT NULL "
+                "ORDER BY created_at DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            if rev_row:
+                findings = json.loads(rev_row["findings"] or "[]")
+                diag = rev_row["diagnostics"] or ""
+                summary_text = diag[len("summary: "):] if diag.startswith("summary: ") else diag
+                previous_review = {
+                    "result": rev_row["result"],
+                    "summary": summary_text,
+                    "findings": findings,
+                    "new_warnings": [],
+                }
+            result = run_impl_pilot(conn, cfg, task_id, previous_review=previous_review)
         elif task_type == "bug_fix":
             if t.get("bug_id"):
                 result = bf_mod.run_bug_fix(
@@ -1056,8 +1074,9 @@ def _apply_and_push_candidate(
             return {"status": "failed", "error": f"worktree add: {err.strip()}"}
 
         # Write diff to a temp file and apply it (file manipulation only — no build/test)
+        # Use newline='\n' to force LF line endings; git apply requires LF-only patches.
         diff_path = os.path.join(worktree_dir, "_candidate.patch")
-        with open(diff_path, "w", encoding="utf-8") as f:
+        with open(diff_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(diff_text)
 
         rc, _, err = _git(["apply", "--index", "_candidate.patch"], cwd=worktree_dir)
@@ -1078,9 +1097,9 @@ def _apply_and_push_candidate(
         rc, sha_out, _ = _git(["rev-parse", "HEAD"], cwd=worktree_dir)
         commit_sha = sha_out.strip() if rc == 0 else None
 
-        # Push to remote
+        # Push to fork (Jeevanandanj/ValueMapper); origin is the upstream (read-only)
         rc, _, err = _git(
-            ["push", "origin", branch_name, "--force-with-lease"],
+            ["push", "fork", branch_name, "--force-with-lease"],
             cwd=worktree_dir,
         )
         if rc != 0:
@@ -1146,8 +1165,34 @@ def cmd_poll_ci(args, cfg):
         if not cb_row:
             print(f"ERROR: No candidate branch found for task {task_id}.", file=sys.stderr)
             sys.exit(1)
-        print(f"Branch: {cb_row['branch_name']}  CI status: {cb_row['ci_status']}")
-        result = {"status": cb_row["ci_status"], "checks": [], "error": None}
+        branch_name = cb_row["branch_name"]
+        commit_sha = cb_row["commit_sha"] or ""
+        print(f"Branch: {branch_name}  commit: {commit_sha[:7] if commit_sha else '?'}")
+        # Poll GitHub Actions on the fork by branch+SHA — no PR required
+        runs = github_adapter.get_branch_actions_runs(branch_name, commit_sha or None)
+        if not runs:
+            print("No CI runs found for this branch/commit — CI may still be queued.")
+            result = {"status": "pending", "checks": [], "error": None}
+        else:
+            run = runs[0]  # most-recent matching run
+            conclusion = run.get("conclusion") or ""
+            run_status = run.get("status", "")
+            _FAILING = {"failure", "cancelled", "timed_out", "action_required"}
+            if run_status in ("in_progress", "queued") or not conclusion:
+                ci_status = "pending"
+            elif conclusion in _FAILING:
+                ci_status = "failing"
+            else:
+                ci_status = "passing"
+            print(f"CI run #{run.get('id')} status={run_status} conclusion={conclusion}")
+            result = {"status": ci_status, "checks": [run], "error": None}
+        # Update DB with real GitHub status (never manually set to passing)
+        conn.execute(
+            "UPDATE candidate_branches SET ci_status=?, ci_checked_at=? "
+            "WHERE task_id=?",
+            (result["status"], _now_ist().isoformat(), task_id),
+        )
+        conn.commit()
 
     summary = ci_result_summary(result)
     print(summary)
