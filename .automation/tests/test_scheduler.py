@@ -12,7 +12,7 @@ import scheduler as sched
 # ── SCHEDULE_SPECS ─────────────────────────────────────────────────────────────
 
 def test_schedule_specs_count():
-    assert len(sched.SCHEDULE_SPECS) == 6
+    assert len(sched.SCHEDULE_SPECS) == 10
 
 
 def test_schedule_specs_required_keys():

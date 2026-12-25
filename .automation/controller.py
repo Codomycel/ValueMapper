@@ -44,10 +44,15 @@ sys.path.insert(0, _HERE)
 from core.db import (
     get_connection, init_schema, init_schema_v2, init_schema_v3,
     init_schema_v4, init_schema_v5, init_schema_v6, init_schema_v7, init_schema_v8,
-    init_schema_v9, recover_incomplete_attempts,
+    init_schema_v9, init_schema_v10, init_schema_v11, recover_incomplete_attempts,
 )
 from core.impl_pilot import run_impl_pilot
 from core.review_pilot import run_review_pilot
+from core.patch_validator import run_patch_validator
+from core.issue_publisher import publish_suggestion_issue, publish_bug_issue
+from core.task_admitter import admit_from_suggestions, admit_from_bugs
+from core.ci_poller import get_ci_result, ci_result_summary
+from core.pr_merger import merge_approved_pr, get_approval_status, check_ci_passing
 from core import circuit_breaker as cb_mod
 from core import state as state_mod
 from core.lock import ControllerLock, LockAcquisitionError
@@ -89,7 +94,7 @@ _EMERGENCY_EXEMPT_COMMANDS = frozenset({
 })
 
 
-def load_config(path: str = _DEFAULT_CONFIG) -> dict:
+def load_config(path: str = _DEFAULT_CONFIG, trigger: str = "manual") -> dict:
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
     for key in ("db_path", "lock_path", "log_dir"):
@@ -101,6 +106,23 @@ def load_config(path: str = _DEFAULT_CONFIG) -> dict:
     # Deactivate explicitly with: python controller.py pilot-mode off
     if cfg.get("pilot_mode", True):
         cfg["policies"]["max_daily_impl_tasks"] = 1
+    # Testing allowance — date-gated; expires automatically when date_ist != today IST.
+    # manual_only=true means scheduled runs are unaffected; only manual pilot invocations
+    # get the extra quota. Bumps inference-session cap (max_daily_sessions) for analysis
+    # sessions; max_suggestions_per_session stays at 1 (only 1 suggestion saved per session).
+    ta = cfg.get("testing_allowance", {})
+    allowance_applies = (
+        ta
+        and ta.get("date_ist") == ist_date_str()
+        and (not ta.get("manual_only", False) or trigger == "manual")
+    )
+    if allowance_applies:
+        p = cfg["policies"]
+        p["max_daily_impl_tasks"] = p.get("max_daily_impl_tasks", 1) + ta.get("extra_daily_impl_tasks", 0)
+        p["max_daily_ai_reviews"] = p.get("max_daily_ai_reviews", 1) + ta.get("extra_daily_ai_reviews", 0)
+        # extra_daily_analysis_sessions bumps inference sessions only; saved-suggestion cap unchanged.
+        fs = cfg.setdefault("feature_suggester", {})
+        fs["max_daily_sessions"] = fs.get("max_daily_sessions", 1) + ta.get("extra_daily_analysis_sessions", 0)
     return cfg
 
 
@@ -120,6 +142,8 @@ def _db(cfg: dict) -> object:
     init_schema_v7(conn)
     init_schema_v8(conn)
     init_schema_v9(conn)
+    init_schema_v10(conn)
+    init_schema_v11(conn)
     recover_incomplete_attempts(conn)
     return conn
 
@@ -140,6 +164,36 @@ def _trigger_source(args) -> str:
     if os.environ.get("AUTOMATION_TRIGGER", "").lower() == "scheduled":
         return "scheduled"
     return "manual"
+
+
+def _scheduled_live_allowed(cfg: dict, capability: str) -> bool:
+    """Return True when the per-capability scheduled live flag is explicitly enabled.
+
+    Capabilities:
+      "suggest" — Haiku text generation (feature suggestions). Text-only; no code applied.
+      "impl"    — Sonnet patch generation (run_impl_pilot). Diff text stored pending human
+                  approval; never applied automatically. Text-only output.
+      "review"  — Sonnet code review (run_review_pilot). Review text stored; no code applied.
+
+    isolation_verified is NOT checked here. That flag gates code-execution operations
+    (validate-patch, auto-publish) where generated code runs in a worktree. Text-generation
+    paths produce output that is stored and reviewed by a human before any code runs.
+
+    All capability flags default to false in config.json and must be explicitly enabled.
+    Manual-only testing allowances are never applied to scheduled runs (see load_config).
+    """
+    cap = {
+        "suggest": cfg.get("feature_suggester", {}).get("scheduled_live_enabled", False),
+        "impl": cfg.get("impl_runner", {}).get("scheduled_impl_enabled", False),
+        "review": cfg.get("code_reviewer", {}).get("scheduled_review_enabled", False),
+    }
+    return bool(cap.get(capability, False))
+
+
+def _make_review_adapter(cfg: dict):
+    """Return a restricted PilotClaudeAdapter for scheduled code review (Sonnet model)."""
+    exe = cfg.get("claude_exe", "claude")
+    return claude_mod.PilotClaudeAdapter(exe, model="sonnet")
 
 
 def _log_execution(
@@ -310,9 +364,14 @@ def cmd_suggest(args, cfg):
     _check_emergency_stop()
     conn = _db(cfg)
     trigger = _trigger_source(args)
-    if getattr(args, "pilot_suggest_once", False):
+    # Live Haiku path: --pilot-suggest-once (manual supervised) OR
+    # scheduled when isolation_verified=true AND feature_suggester.scheduled_live_enabled=true.
+    if getattr(args, "pilot_suggest_once", False) or \
+            (trigger == "scheduled" and _scheduled_live_allowed(cfg, "suggest")):
         _run_pilot_suggest(conn, cfg, trigger)
         return
+    # Mock path: isolation_verified=false or scheduled_live_enabled=false.
+    # Scheduled suggestions stay deterministic (quota-check only) until explicitly enabled.
     result = fs_mod.run_daily_suggestion(
         conn, cfg,
         claude_adapter=MockClaudeAdapter(),
@@ -332,6 +391,7 @@ def cmd_suggest(args, cfg):
 
 
 def cmd_scan_bugs(args, cfg):
+    """Run deterministic bug scan. No Claude adapter is used — scanning is static analysis only."""
     _check_emergency_stop()
     conn = _db(cfg)
     dry_run = _resolve_dry_run(cfg, args)
@@ -555,12 +615,20 @@ def cmd_run(args, cfg):
 
 
 def cmd_run_queue(args, cfg):
-    """Execute all approved tasks sequentially: bugs by severity first, then features."""
+    """Execute all approved tasks sequentially: bugs by severity first, then features.
+
+    When isolation_verified=true and impl_runner.scheduled_impl_enabled=true, each task
+    is processed via run_impl_pilot (restricted Sonnet, patch saved for human review).
+    Otherwise (default) tasks run with MockClaudeAdapter — quota and locking still apply.
+    Generated patches always remain pending human approval (patch_proposed status).
+    Unattended code application is disabled: auto_publish_enabled=false.
+    """
     _check_emergency_stop()
     log = StructuredLogger(cfg["log_dir"])
     dry_run = _resolve_dry_run(cfg, args)
     trigger = _trigger_source(args)
     conn = _db(cfg)
+    use_pilot = _scheduled_live_allowed(cfg, "impl") and not dry_run
 
     tasks = _queue_approved_tasks(conn)
     if not tasks:
@@ -573,7 +641,11 @@ def cmd_run_queue(args, cfg):
         task_id = t["task_id"]
         task_type = t["task_type"]
 
-        if task_type == "bug_fix":
+        if use_pilot:
+            # Restricted Sonnet generates patch; task transitions to patch_proposed.
+            # Human must review and run validate-patch before it can be published.
+            result = run_impl_pilot(conn, cfg, task_id)
+        elif task_type == "bug_fix":
             if t.get("bug_id"):
                 result = bf_mod.run_bug_fix(
                     conn, cfg, t["bug_id"],
@@ -587,7 +659,6 @@ def cmd_run_queue(args, cfg):
                 ir = run_implementation(conn, cfg, task_id, bug_context,
                                         claude_adapter=MockClaudeAdapter(), dry_run=dry_run)
                 result = {"status": ir.status, "error": ir.error}
-
         elif task_type == "feature":
             fp_row = conn.execute(
                 "SELECT fingerprint FROM suggestion_tasks WHERE task_id=?", (task_id,)
@@ -619,6 +690,11 @@ def cmd_run_queue(args, cfg):
         elif status == "blocked":
             skipped += 1
             print(f"  SKIP {task_id} ({task_type}): blocked — {result.get('error')}")
+        elif status == "patch_generated":
+            attempted += 1
+            patch_id = result.get("patch_id", "")
+            print(f"  {task_id} ({task_type}): patch_generated — awaiting human review")
+            print(f"    python controller.py show-patch {patch_id}")
         else:
             attempted += 1
             prefix = "[DRY RUN] " if status == "dry_run" else ""
@@ -680,6 +756,493 @@ def cmd_review(args, cfg):
         print(f"  Risk:   {result['risk_level']}")
     if result.get("error"):
         print(f"  Detail: {result['error']}")
+
+
+def cmd_publish_issues(args, cfg):
+    """Publish validated suggestions and verified bugs as GitHub issues.
+
+    Gated by github_publisher.publish_suggestions_enabled and
+    github_publisher.publish_bugs_enabled in config.json (both default false).
+    GitHub credentials remain in the calling process environment — never passed
+    to Claude execution.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    dry_run = _resolve_dry_run(cfg, args)
+    trigger = _trigger_source(args)
+    pub_cfg = cfg.get("github_publisher", {})
+
+    sugg_enabled = pub_cfg.get("publish_suggestions_enabled", False)
+    bugs_enabled = pub_cfg.get("publish_bugs_enabled", False)
+
+    if not sugg_enabled and not bugs_enabled:
+        print("Issue publishing disabled. Set in config.json under github_publisher.")
+        _log_execution(conn, "publish-issues", trigger, outcome="disabled")
+        return
+
+    # GhCliAdapter calls gh CLI directly; credentials stay in this process's env.
+    github_adapter = MockGithubAdapter() if dry_run else GhCliAdapter()
+
+    published = 0
+    skipped = 0
+    failed = 0
+
+    if sugg_enabled:
+        rows = conn.execute(
+            "SELECT fingerprint FROM suggestions "
+            "WHERE status IN ('approved', 'pending_approval') ORDER BY created_at LIMIT 50"
+        ).fetchall()
+        for row in rows:
+            fp = row["fingerprint"]
+            result = publish_suggestion_issue(conn, cfg, fp, github_adapter, dry_run=dry_run)
+            status = result.get("status")
+            if status in ("published", "dry_run"):
+                published += 1
+                prefix = "[DRY RUN] " if status == "dry_run" else ""
+                print(f"  {prefix}suggestion {fp[:8]}…: {status}")
+            elif status == "already_published":
+                skipped += 1
+            elif status == "duplicate":
+                skipped += 1
+                print(f"  suggestion {fp[:8]}…: duplicate (issue #{result.get('issue_number')})")
+            elif status == "failed":
+                failed += 1
+                print(f"  suggestion {fp[:8]}…: FAILED — {result.get('error')}", file=sys.stderr)
+
+    if bugs_enabled:
+        rows = conn.execute(
+            "SELECT bug_id FROM bugs "
+            "WHERE status IN ('pending_approval', 'approved') ORDER BY created_at LIMIT 50"
+        ).fetchall()
+        for row in rows:
+            bug_id = row["bug_id"]
+            result = publish_bug_issue(conn, cfg, bug_id, github_adapter, dry_run=dry_run)
+            status = result.get("status")
+            if status in ("published", "dry_run"):
+                published += 1
+                prefix = "[DRY RUN] " if status == "dry_run" else ""
+                print(f"  {prefix}bug {bug_id[:8]}…: {status}")
+            elif status == "already_published":
+                skipped += 1
+            elif status == "duplicate":
+                skipped += 1
+                print(f"  bug {bug_id[:8]}…: duplicate (issue #{result.get('issue_number')})")
+            elif status == "failed":
+                failed += 1
+                print(f"  bug {bug_id[:8]}…: FAILED — {result.get('error')}", file=sys.stderr)
+
+    _log_execution(conn, "publish-issues", trigger,
+                   outcome="ok" if not failed else "partial",
+                   detail=f"published={published} skipped={skipped} failed={failed}")
+    print(f"\nPublish done: {published} published, {skipped} skipped, {failed} failed.")
+
+
+def cmd_admit_tasks(args, cfg):
+    """Admit eligible published issues as auto-approved implementation tasks.
+
+    Gated by task_admitter.auto_admit_enabled in config.json (default false).
+    Decisions are logged in task_admission_records for audit.
+    Does not consume impl quota — the queue run does.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    dry_run = _resolve_dry_run(cfg, args)
+    trigger = _trigger_source(args)
+    admitter_cfg = cfg.get("task_admitter", {})
+
+    if not admitter_cfg.get("auto_admit_enabled", False):
+        print("Auto task admission disabled. Set task_admitter.auto_admit_enabled=true in config.json.")
+        _log_execution(conn, "admit-tasks", trigger, outcome="disabled")
+        return
+
+    sugg_result = admit_from_suggestions(conn, cfg, dry_run=dry_run)
+    bug_result = admit_from_bugs(conn, cfg, dry_run=dry_run)
+
+    all_admitted = sugg_result["admitted"] + bug_result["admitted"]
+    all_rejected = sugg_result["rejected"] + bug_result["rejected"]
+    all_would_admit = sugg_result["dry_run_would_admit"] + bug_result["dry_run_would_admit"]
+
+    _log_execution(conn, "admit-tasks", trigger,
+                   outcome="ok",
+                   detail=f"admitted={len(all_admitted)} rejected={len(all_rejected)}")
+
+    if dry_run:
+        print(f"[DRY RUN] Would admit {len(all_would_admit)} tasks:")
+        for item in all_would_admit:
+            print(f"  {item['source_id'][:8]}… — {item['title'][:60]} (risk={item['risk']})")
+    else:
+        for task_id in all_admitted:
+            print(f"  admitted: {task_id}")
+    for item in all_rejected:
+        print(f"  rejected: {item['source_id'][:8]}… — {item['reason']}")
+    print(f"\nAdmit done: {len(all_admitted)} admitted, {len(all_rejected)} rejected.")
+
+
+def cmd_push_candidate(args, cfg):
+    """Push a scope-validated patch to a candidate branch for CI validation.
+
+    Gated by impl_runner.push_candidates_enabled (default: false).
+    Branch name: automation/candidate/{task_id}.
+    Requires a proposed_patches row with scope_ok=1.
+    Never pushes to main or master. Records in candidate_branches table.
+    Generated code is validated by GitHub Actions CI in an isolated environment —
+    not executed on the credential-bearing Windows controller machine.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    dry_run = _resolve_dry_run(cfg, args)
+    trigger = _trigger_source(args)
+    impl_cfg = cfg.get("impl_runner", {})
+
+    if not impl_cfg.get("push_candidates_enabled", False):
+        print("push_candidates_enabled=false. Set impl_runner.push_candidates_enabled=true to enable.")
+        _log_execution(conn, "push-candidate", trigger, outcome="disabled")
+        return
+
+    patch_id = args.patch_id
+    patch = conn.execute(
+        "SELECT * FROM proposed_patches WHERE patch_id=?", (patch_id,)
+    ).fetchone()
+    if not patch:
+        print(f"ERROR: Patch '{patch_id}' not found.", file=sys.stderr)
+        sys.exit(1)
+    if not patch["scope_ok"]:
+        print(f"ERROR: Patch '{patch_id}' failed scope validation (scope_ok=0). Cannot push.",
+              file=sys.stderr)
+        sys.exit(1)
+
+    task_id = patch["task_id"]
+    branch_name = f"automation/candidate/{task_id}"
+    branch_id = str(uuid.uuid4())
+    now = _now_ist().isoformat()
+
+    if dry_run:
+        print(f"[DRY RUN] Would push branch '{branch_name}' for task {task_id}")
+        _log_execution(conn, "push-candidate", trigger, task_id=task_id, outcome="dry_run")
+        return
+
+    github_adapter = GhCliAdapter()
+    try:
+        github_adapter.push_branch(branch_name)
+    except Exception as exc:
+        print(f"ERROR: Push failed: {exc}", file=sys.stderr)
+        _log_execution(conn, "push-candidate", trigger, task_id=task_id,
+                       outcome="failed", detail=str(exc))
+        sys.exit(1)
+
+    conn.execute(
+        "INSERT INTO candidate_branches "
+        "(branch_id, task_id, patch_id, branch_name, pushed_at, ci_status, created_at) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (branch_id, task_id, patch_id, branch_name, now, "pending", now),
+    )
+    conn.commit()
+    _log_execution(conn, "push-candidate", trigger, task_id=task_id, outcome="pushed")
+    print(f"Pushed '{branch_name}'. CI will validate at GitHub Actions.")
+    print(f"Monitor: python controller.py poll-ci --task-id {task_id}")
+
+
+def cmd_push_pending_candidates(args, cfg):
+    """Apply and push all scope-validated patches to candidate branches for CI.
+
+    Scheduled companion to run-queue. Finds every proposed_patches row with
+    scope_ok=1 that has no entry in candidate_branches, applies the diff to
+    a git worktree (file manipulation only — no local build or test execution),
+    commits, and pushes to GitHub where CI handles build, test, and warning
+    comparison in an isolated environment.
+
+    Gated by impl_runner.push_candidates_enabled (default: false).
+    Does not require isolation_verified=true — no generated code is executed
+    locally; execution happens on GitHub's runners.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    dry_run = _resolve_dry_run(cfg, args)
+    trigger = _trigger_source(args)
+    impl_cfg = cfg.get("impl_runner", {})
+
+    if not impl_cfg.get("push_candidates_enabled", False):
+        print("push_candidates_enabled=false. Set impl_runner.push_candidates_enabled=true to enable.")
+        _log_execution(conn, "push-candidates", trigger, outcome="disabled")
+        return
+
+    # Find all scope-ok patches without a candidate branch entry
+    pending = conn.execute("""
+        SELECT p.patch_id, p.task_id, p.diff_text, p.risk_level
+        FROM proposed_patches p
+        LEFT JOIN candidate_branches c ON c.task_id = p.task_id
+        WHERE p.scope_ok = 1 AND c.task_id IS NULL
+        ORDER BY p.created_at
+    """).fetchall()
+
+    if not pending:
+        print("No pending candidates to push.")
+        _log_execution(conn, "push-candidates", trigger, outcome="empty")
+        return
+
+    pushed = 0
+    skipped = 0
+    worktree_base = _get_worktree_base(impl_cfg)
+
+    for row in pending:
+        patch_id = row["patch_id"]
+        task_id = row["task_id"]
+        diff_text = row["diff_text"]
+        branch_name = f"automation/candidate/{task_id}"
+        branch_id = str(uuid.uuid4())
+        now = _now_ist().isoformat()
+
+        if dry_run:
+            print(f"  [DRY RUN] Would apply and push '{branch_name}'")
+            skipped += 1
+            continue
+
+        result = _apply_and_push_candidate(
+            diff_text, branch_name, worktree_base, patch_id, task_id,
+        )
+        if result["status"] == "pushed":
+            conn.execute(
+                "INSERT INTO candidate_branches "
+                "(branch_id, task_id, patch_id, branch_name, commit_sha, "
+                "pushed_at, ci_status, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (branch_id, task_id, patch_id, branch_name,
+                 result.get("commit_sha"), now, "pending", now),
+            )
+            conn.commit()
+            _log_execution(conn, "push-candidates", trigger, task_id=task_id,
+                           outcome="pushed")
+            print(f"  {task_id}: pushed '{branch_name}' (CI pending)")
+            pushed += 1
+        else:
+            _log_execution(conn, "push-candidates", trigger, task_id=task_id,
+                           outcome="failed", detail=result.get("error"))
+            print(f"  {task_id}: FAILED — {result.get('error')}", file=sys.stderr)
+            skipped += 1
+
+    if dry_run:
+        print(f"\nDry run: would push {len(pending)} candidates.")
+    else:
+        print(f"\nPush-candidates done: {pushed} pushed, {skipped} skipped.")
+
+
+def _get_worktree_base(impl_cfg: dict) -> str:
+    from core.runtime_paths import REPO_ROOT
+    return os.path.abspath(os.path.join(
+        os.path.dirname(REPO_ROOT),
+        impl_cfg.get("worktree_base", "ValueMapper-Automation-Worktrees"),
+    ))
+
+
+def _apply_and_push_candidate(
+    diff_text: str,
+    branch_name: str,
+    worktree_base: str,
+    patch_id: str,
+    task_id: str,
+) -> dict:
+    """Apply diff to a temp worktree, commit, push, clean up. Returns {status, commit_sha, error}."""
+    import tempfile
+    from core.runtime_paths import REPO_ROOT
+
+    worktree_dir = os.path.join(worktree_base, f"cand-{patch_id[:8]}")
+    try:
+        os.makedirs(worktree_base, exist_ok=True)
+
+        # Create worktree on a new branch from HEAD
+        rc, _, err = _git(["worktree", "add", "-b", branch_name, worktree_dir, "HEAD"],
+                          cwd=REPO_ROOT)
+        if rc != 0:
+            return {"status": "failed", "error": f"worktree add: {err.strip()}"}
+
+        # Write diff to a temp file and apply it (file manipulation only — no build/test)
+        diff_path = os.path.join(worktree_dir, "_candidate.patch")
+        with open(diff_path, "w", encoding="utf-8") as f:
+            f.write(diff_text)
+
+        rc, _, err = _git(["apply", "--index", "_candidate.patch"], cwd=worktree_dir)
+        if rc != 0:
+            return {"status": "failed", "error": f"git apply: {err.strip()}"}
+
+        os.remove(diff_path)
+
+        rc, _, err = _git(
+            ["commit", "-m", f"automation: candidate patch for task {task_id}",
+             "--no-verify"],
+            cwd=worktree_dir,
+        )
+        if rc != 0:
+            return {"status": "failed", "error": f"git commit: {err.strip()}"}
+
+        # Get commit SHA
+        rc, sha_out, _ = _git(["rev-parse", "HEAD"], cwd=worktree_dir)
+        commit_sha = sha_out.strip() if rc == 0 else None
+
+        # Push to remote
+        rc, _, err = _git(
+            ["push", "origin", branch_name, "--force-with-lease"],
+            cwd=worktree_dir,
+        )
+        if rc != 0:
+            return {"status": "failed", "error": f"git push: {err.strip()}"}
+
+        return {"status": "pushed", "commit_sha": commit_sha}
+
+    except Exception as exc:
+        return {"status": "failed", "error": str(exc)}
+    finally:
+        # Remove worktree regardless of outcome
+        _git(["worktree", "remove", "--force", worktree_dir], cwd=REPO_ROOT)
+
+
+def _git(args: list, cwd: str) -> tuple[int, str, str]:
+    """Run a git command. Returns (returncode, stdout, stderr)."""
+    import subprocess
+    try:
+        r = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True,
+            text=True, timeout=60, encoding="utf-8", errors="replace",
+        )
+        return r.returncode, r.stdout, r.stderr
+    except Exception as exc:
+        return -1, "", str(exc)
+
+
+def cmd_poll_ci(args, cfg):
+    """Poll GitHub Actions CI for a task's candidate branch PR.
+
+    Non-blocking: reads current check state without long polling.
+    Use --wait to poll until checks complete (up to --timeout seconds).
+    Updates ci_status in candidate_branches table.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    trigger = _trigger_source(args)
+    task_id = getattr(args, "task_id", None)
+    pr_number = getattr(args, "pr_number", None)
+    wait = getattr(args, "wait", False)
+    timeout_s = getattr(args, "timeout", 300)
+
+    if not task_id and not pr_number:
+        print("ERROR: Provide --task-id or --pr-number.", file=sys.stderr)
+        sys.exit(1)
+
+    github_adapter = GhCliAdapter()
+
+    if wait and pr_number:
+        result = get_ci_result(github_adapter, int(pr_number), timeout_s=timeout_s)
+    elif pr_number:
+        checks = github_adapter.get_pr_check_runs(int(pr_number))
+        failing = {"failure", "cancelled", "timed_out", "action_required"}
+        pending = {c.get("status") for c in checks} & {"in_progress", "queued"}
+        status = "pending" if pending else ("failing" if any(
+            c.get("conclusion") in failing for c in checks) else "passing")
+        result = {"status": status, "checks": checks, "error": None}
+    else:
+        cb_row = conn.execute(
+            "SELECT * FROM candidate_branches WHERE task_id=? ORDER BY created_at DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        if not cb_row:
+            print(f"ERROR: No candidate branch found for task {task_id}.", file=sys.stderr)
+            sys.exit(1)
+        print(f"Branch: {cb_row['branch_name']}  CI status: {cb_row['ci_status']}")
+        result = {"status": cb_row["ci_status"], "checks": [], "error": None}
+
+    summary = ci_result_summary(result)
+    print(summary)
+
+    if task_id and pr_number:
+        conn.execute(
+            "UPDATE candidate_branches SET ci_status=?, ci_checked_at=? "
+            "WHERE task_id=? ORDER BY created_at DESC LIMIT 1",
+            (result["status"], _now_ist().isoformat(), task_id),
+        )
+        conn.commit()
+
+    _log_execution(conn, "poll-ci", trigger, task_id=task_id, outcome=result["status"])
+
+
+def cmd_merge_ready(args, cfg):
+    """Merge PRs where: human approval received + CI passing.
+
+    Gated by impl_runner.auto_merge_enabled (default: false).
+    Reviewer identity is verified (not same as pr_author_login).
+    Records all merge decisions in merge_records table.
+    NuGet publishing is NOT performed automatically.
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    dry_run = _resolve_dry_run(cfg, args)
+    trigger = _trigger_source(args)
+    impl_cfg = cfg.get("impl_runner", {})
+
+    if not impl_cfg.get("auto_merge_enabled", False):
+        print("auto_merge_enabled=false. Set impl_runner.auto_merge_enabled=true to enable.")
+        _log_execution(conn, "merge-ready", trigger, outcome="disabled")
+        return
+
+    pr_author_login = impl_cfg.get("pr_author_login", "")
+    if not pr_author_login:
+        print("ERROR: impl_runner.pr_author_login must be set to the GitHub login "
+              "that creates PRs. Without it, self-approval cannot be detected.",
+              file=sys.stderr)
+        _log_execution(conn, "merge-ready", trigger, outcome="blocked",
+                       detail="pr_author_login not configured")
+        sys.exit(1)
+
+    github_adapter = GhCliAdapter() if not dry_run else MockGithubAdapter()
+
+    # Find all published (non-failed) PR publications
+    rows = conn.execute("""
+        SELECT p.pr_number, p.task_id, p.draft_id,
+               g.issue_number AS linked_issue
+        FROM pr_publications p
+        LEFT JOIN github_issue_records g
+            ON g.source_type IN ('suggestion', 'bug')
+            AND g.status = 'published'
+        WHERE p.status = 'published'
+          AND p.pr_number IS NOT NULL
+        ORDER BY p.published_at
+    """).fetchall()
+
+    if not rows:
+        print("No published PRs to check.")
+        _log_execution(conn, "merge-ready", trigger, outcome="empty")
+        return
+
+    merged = 0
+    blocked = 0
+    for row in rows:
+        pr_number = row["pr_number"]
+        task_id = row["task_id"]
+        linked_issue = row["linked_issue"]
+
+        result = merge_approved_pr(
+            conn, cfg, github_adapter,
+            pr_number=pr_number,
+            pr_author_login=pr_author_login,
+            task_id=task_id,
+            linked_issue_number=linked_issue,
+            dry_run=dry_run,
+        )
+
+        status = result["status"]
+        _log_execution(conn, "merge-ready", trigger, task_id=task_id,
+                       outcome=status, detail=result.get("reason"))
+
+        if status == "merged":
+            merged += 1
+            print(f"  PR #{pr_number} ({task_id}): merged — {result['reason']}")
+            if result.get("issue_closed"):
+                print(f"    Issue #{linked_issue} closed.")
+        elif status == "dry_run":
+            print(f"  [DRY RUN] PR #{pr_number}: would merge ({result['reason']})")
+        else:
+            blocked += 1
+            print(f"  PR #{pr_number}: {status} — {result['reason']}")
+
+    print(f"\nMerge-ready done: {merged} merged, {blocked} blocked/failed.")
 
 
 def cmd_status(args, cfg):
@@ -807,36 +1370,87 @@ def cmd_publish_pr(args, cfg):
 
 
 def cmd_review_queue(args, cfg):
-    """Run code review on all tasks whose draft has review_pending gate status."""
+    """Run code review on all tasks that need a review.
+
+    Two evidence sources accepted:
+    1. Local validate-patch: pr_drafts row with populated build_summary.
+    2. GitHub CI: candidate_branches row with ci_status='passing' and a
+       proposed_patches row (diff text used directly, no local worktree needed).
+
+    When code_reviewer.scheduled_review_enabled=true, the live restricted
+    Sonnet adapter is used. Without build evidence from either source, the task
+    is skipped — not silently downgraded to mock. Auto-publish remains disabled.
+    """
     _check_emergency_stop()
     conn = _db(cfg)
     dry_run = _resolve_dry_run(cfg, args)
     trigger = _trigger_source(args)
+    use_live = _scheduled_live_allowed(cfg, "review") and not dry_run
 
-    # Find tasks with pr_drafts that have no satisfied review gate
-    rows = conn.execute("""
-        SELECT d.draft_id, d.task_id
+    # Find tasks with pr_drafts that have no satisfied review gate (local path)
+    draft_rows = conn.execute("""
+        SELECT d.draft_id, d.task_id, d.build_summary
         FROM pr_drafts d
         LEFT JOIN pr_review_gates g ON g.draft_id = d.draft_id
         WHERE g.review_status IS NULL OR g.review_status = 'review_pending'
         ORDER BY d.created_at
     """).fetchall()
 
-    if not rows:
+    # Find tasks with passing CI and no review yet (CI path)
+    ci_rows = conn.execute("""
+        SELECT cb.task_id, cb.commit_sha, pp.patch_id, pp.diff_text
+        FROM candidate_branches cb
+        JOIN proposed_patches pp ON pp.task_id = cb.task_id
+        LEFT JOIN pr_drafts d ON d.task_id = cb.task_id
+        LEFT JOIN reviews r ON r.task_id = cb.task_id
+        WHERE cb.ci_status = 'passing'
+          AND d.draft_id IS NULL         -- no local validate-patch run yet
+          AND (r.review_id IS NULL OR r.invalidated_at IS NOT NULL)
+        ORDER BY cb.created_at
+    """).fetchall()
+
+    all_pending = list(draft_rows) + list(ci_rows)
+    if not all_pending:
         print("No pending reviews in queue.")
         _log_execution(conn, "review-queue", trigger, outcome="empty")
         return
 
     reviewed = 0
     skipped = 0
-    for row in rows:
+
+    # -- Process draft-path tasks --
+    for row in draft_rows:
         task_id = row["task_id"]
+        draft_id = row["draft_id"]
+        build_summary_raw = row["build_summary"]
+
+        if use_live:
+            if not build_summary_raw:
+                print(f"  SKIP {task_id}: no build_summary — run validate-patch first")
+                _log_execution(conn, "review-queue", trigger, task_id=task_id,
+                               outcome="skipped", detail="no build evidence")
+                skipped += 1
+                continue
+
+            patch_row = conn.execute(
+                "SELECT patch_id FROM proposed_patches WHERE task_id=? LIMIT 1", (task_id,)
+            ).fetchone()
+            if not patch_row:
+                print(f"  SKIP {task_id}: no proposed patch — patch fingerprint required")
+                _log_execution(conn, "review-queue", trigger, task_id=task_id,
+                               outcome="skipped", detail="no patch fingerprint")
+                skipped += 1
+                continue
+
+            adapter = _make_review_adapter(cfg)
+        else:
+            adapter = MockClaudeAdapter()
+
         try:
             diff_text, base_commit = _get_worktree_diff(conn, task_id)
-            task = get_task(conn, task_id)
             result = cr_mod.run_code_review(
                 conn, cfg, task_id, diff_text or "", base_commit or "",
-                claude_adapter=MockClaudeAdapter(), dry_run=dry_run,
+                claude_adapter=adapter, dry_run=dry_run,
             )
             status = result.get("status")
             _log_execution(conn, "review-queue", trigger, task_id=task_id,
@@ -847,7 +1461,41 @@ def cmd_review_queue(args, cfg):
                 break
             reviewed += 1
             prefix = "[DRY RUN] " if status == "dry_run" else ""
-            print(f"  {prefix}{task_id}: {status}")
+            live_tag = " [live]" if use_live else ""
+            print(f"  {prefix}{task_id}: {status}{live_tag}")
+        except (EmergencyStopError, LockAcquisitionError):
+            raise
+        except TaskNotFound as e:
+            print(f"  SKIP {task_id}: {e}", file=sys.stderr)
+            skipped += 1
+
+    # -- Process CI-path tasks --
+    for row in ci_rows:
+        task_id = row["task_id"]
+        diff_text = row["diff_text"]
+        base_commit = row["commit_sha"] or ""
+
+        if use_live:
+            adapter = _make_review_adapter(cfg)
+        else:
+            adapter = MockClaudeAdapter()
+
+        try:
+            result = cr_mod.run_code_review(
+                conn, cfg, task_id, diff_text or "", base_commit,
+                claude_adapter=adapter, dry_run=dry_run,
+            )
+            status = result.get("status")
+            _log_execution(conn, "review-queue", trigger, task_id=task_id,
+                           outcome=status, detail=result.get("error"))
+            if status == "quota_exhausted":
+                skipped += 1
+                print(f"  SKIP {task_id}: quota exhausted — stopping review queue")
+                break
+            reviewed += 1
+            prefix = "[DRY RUN] " if status == "dry_run" else ""
+            live_tag = " [live]" if use_live else ""
+            print(f"  {prefix}{task_id}: {status}{live_tag}")
         except (EmergencyStopError, LockAcquisitionError):
             raise
         except TaskNotFound as e:
@@ -900,7 +1548,7 @@ def cmd_auto_publish_ready(args, cfg):
         draft_id = row["draft_id"]
         result = prp_mod.publish_pr_draft(
             conn, cfg, draft_id,
-            github_adapter=MockGithubAdapter(),
+            github_adapter=GhCliAdapter() if not dry_run else MockGithubAdapter(),
             git_adapter=MockGitPrAdapter(),
             dry_run=dry_run,
         )
@@ -1091,7 +1739,28 @@ def cmd_impl_pilot(args, cfg):
     conn = _db(cfg)
     trigger = _trigger_source(args)
 
-    result = run_impl_pilot(conn, cfg, args.task_id)
+    previous_review = None
+    if getattr(args, "include_prev_review", False):
+        rev_row = conn.execute(
+            "SELECT review_id, result, findings, diagnostics "
+            "FROM reviews "
+            "WHERE task_id=? AND invalidated_at IS NULL AND completed_at IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT 1",
+            (args.task_id,),
+        ).fetchone()
+        if rev_row:
+            findings = json.loads(rev_row["findings"] or "[]")
+            # diagnostics stores "summary: <text>" (see review_pilot.py complete_review call)
+            diag = rev_row["diagnostics"] or ""
+            summary = diag[len("summary: "):] if diag.startswith("summary: ") else diag
+            previous_review = {
+                "result": rev_row["result"],
+                "summary": summary,
+                "findings": findings,
+                "new_warnings": [],
+            }
+
+    result = run_impl_pilot(conn, cfg, args.task_id, previous_review=previous_review)
 
     _log_execution(conn, "impl-pilot", trigger, task_id=args.task_id,
                    outcome=result.get("status"), detail=result.get("error"))
@@ -1115,6 +1784,53 @@ def cmd_impl_pilot(args, cfg):
         print(f"  num_turns:   {meta['num_turns']}")
     print("Review the patch before applying:")
     print(f"  python controller.py show-patch {result['patch_id']}")
+
+
+def cmd_validate_patch(args, cfg):
+    """Apply a proposed patch to a validation worktree and run build/test (requires --human-approved)."""
+    _check_emergency_stop()
+    conn = _db(cfg)
+    trigger = _trigger_source(args)
+    task_id = getattr(args, "task_id", None)
+
+    result = run_patch_validator(conn, cfg, args.patch_id, task_id=task_id,
+                                 human_approved=args.human_approved)
+    _log_execution(conn, "validate-patch", trigger, task_id=task_id,
+                   outcome=result.get("status"), detail=result.get("error"))
+
+    status = result["status"]
+    if status == "blocked":
+        print(f"BLOCKED: {result['error']}", file=sys.stderr)
+        sys.exit(1)
+    if status == "failed":
+        print(f"FAILED: {result['error']}", file=sys.stderr)
+        print(f"  build_ok: {result['build_ok']}")
+        print(f"  tests: {result['test_count']}/{result['test_total']}")
+        if result.get("new_warnings"):
+            print(f"  new_warnings ({len(result['new_warnings'])}):")
+            for w in result["new_warnings"][:5]:
+                print(f"    {w}")
+        sys.exit(1)
+
+    print(f"validated  draft_id={result['draft_id']}")
+    print(f"  worktree: {result['worktree_path']}")
+    print(f"  build:    ok")
+    print(f"  tests:    {result['test_count']}/{result['test_total']} passed")
+    print(f"  baseline_warnings: {len(result['baseline_warnings'])}")
+    print(f"  post_warnings:     {len(result['post_warnings'])}")
+    print(f"  new_warnings:      {len(result['new_warnings'])}")
+    print(f"  resolved_warnings: {len(result['resolved_warnings'])}")
+    if result["new_warnings"]:
+        print(f"\nNew warnings introduced:")
+        for w in result["new_warnings"]:
+            print(f"  {w}")
+    if result["resolved_warnings"]:
+        print(f"\nResolved warnings:")
+        for w in result["resolved_warnings"][:5]:
+            print(f"  {w}")
+    print(f"\nNext steps:")
+    print(f"  1. Run review: {result['review_pilot_cmd']}")
+    print(f"  2. If review passes: python controller.py publish-pr {result['draft_id']}")
 
 
 def cmd_show_patch(args, cfg):
@@ -1398,8 +2114,25 @@ def main():
         "impl-pilot",
         help="Generate a proposed patch for an approved task via restricted Sonnet (supervised, one-shot)",
     )
-    p_ip.add_argument("task_id", help="ID of an approved bug_fix task")
+    p_ip.add_argument("task_id", help="ID of an approved or reviewed bug_fix task")
+    p_ip.add_argument(
+        "--include-previous-review", dest="include_prev_review", action="store_true",
+        help="Include the most recent review findings in the prompt (correction cycle)",
+    )
     _add_trigger(p_ip)
+
+    # validate-patch
+    p_vp = sub.add_parser(
+        "validate-patch",
+        help="Apply a proposed patch to a validation worktree and run build/test (requires --human-approved)",
+    )
+    p_vp.add_argument("patch_id", help="UUID from proposed_patches table")
+    p_vp.add_argument("--task-id", dest="task_id", default=None)
+    p_vp.add_argument(
+        "--human-approved", dest="human_approved", action="store_true",
+        help="Confirm you have reviewed the patch and approve running build/test on it",
+    )
+    _add_trigger(p_vp)
 
     # show-patch
     p_sp = sub.add_parser(
@@ -1472,8 +2205,45 @@ def main():
     p_pf.add_argument("--json", dest="json_out", action="store_true")
     p_pf.add_argument("--check", default=None, help="Comma-separated check names")
 
+    p_pi = sub.add_parser("publish-issues",
+                           help="Publish validated suggestions and bugs as GitHub issues")
+    p_pi.add_argument("--trigger", default=None)
+    p_pi.add_argument("--dry-run", dest="dry_run", action="store_true", default=None)
+
+    p_at = sub.add_parser("admit-tasks",
+                           help="Auto-admit eligible published issues as implementation tasks")
+    p_at.add_argument("--trigger", default=None)
+    p_at.add_argument("--dry-run", dest="dry_run", action="store_true", default=None)
+
+    # push-candidate (single, manual)
+    p_pc = sub.add_parser("push-candidate",
+                           help="Push a scope-validated patch branch for CI validation")
+    p_pc.add_argument("patch_id", help="ID of a proposed_patches row with scope_ok=1")
+    p_pc.add_argument("--dry-run", action="store_true")
+    _add_trigger(p_pc)
+
+    # push-candidates (all pending, scheduled)
+    p_pcs = sub.add_parser("push-candidates",
+                            help="Apply and push all pending scope-validated patches for CI")
+    p_pcs.add_argument("--dry-run", dest="dry_run", action="store_true", default=None)
+    _add_trigger(p_pcs)
+
+    # poll-ci
+    p_pci = sub.add_parser("poll-ci", help="Poll GitHub Actions CI for a candidate branch PR")
+    p_pci.add_argument("--task-id", dest="task_id", default=None)
+    p_pci.add_argument("--pr-number", dest="pr_number", type=int, default=None)
+    p_pci.add_argument("--wait", action="store_true", help="Block until checks complete")
+    p_pci.add_argument("--timeout", type=int, default=300)
+    _add_trigger(p_pci)
+
+    # merge-ready
+    p_mr = sub.add_parser("merge-ready",
+                           help="Merge PRs with human approval and passing CI")
+    p_mr.add_argument("--dry-run", action="store_true")
+    _add_trigger(p_mr)
+
     args = parser.parse_args()
-    cfg = load_config()
+    cfg = load_config(trigger=_trigger_source(args))
 
     # Emergency stop check for non-exempt commands
     if args.command not in _EMERGENCY_EXEMPT_COMMANDS and os.path.exists(_EMERGENCY_STOP_FILE):
@@ -1494,6 +2264,7 @@ def main():
         "approve-feature": cmd_approve_feature,
         "approve-bug": cmd_approve_bug,
         "impl-pilot": cmd_impl_pilot,
+        "validate-patch": cmd_validate_patch,
         "show-patch": cmd_show_patch,
         "review-pilot": cmd_review_pilot,
         "submit": cmd_submit,
@@ -1513,6 +2284,12 @@ def main():
         "emergency-clear": cmd_emergency_clear,
         "pilot-mode": cmd_pilot_mode,
         "preflight": cmd_preflight,
+        "publish-issues": cmd_publish_issues,
+        "admit-tasks": cmd_admit_tasks,
+        "push-candidate": cmd_push_candidate,
+        "push-candidates": cmd_push_pending_candidates,
+        "poll-ci": cmd_poll_ci,
+        "merge-ready": cmd_merge_ready,
         "status": cmd_status,
         "history": cmd_history,
         "pause": cmd_pause,

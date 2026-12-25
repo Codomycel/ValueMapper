@@ -57,6 +57,8 @@ registered until `install.ps1` is run with `dry_run=false` in `config.json`.
 | 9.5 | Monitoring: `report` command, emergency stop mechanism |
 | 9.6 | Documentation (this file) |
 | 9.7 | Preflight checks, live activation preparation |
+| 9.8.x | Scheduling integration, issue publishing, task admission, CI polling, PR merger |
+| 9.9 | End-to-end pipeline integration, 695 tests |
 
 ---
 
@@ -244,7 +246,7 @@ All commands: `python .automation/controller.py <command> [options]`
 
 | Command | Description |
 |---------|-------------|
-| `schedule-list [--json]` | Show the 6 task spec definitions |
+| `schedule-list [--json]` | Show the 10 task spec definitions |
 | `schedule-install [--output-dir DIR]` | Write XML files only (never registers tasks while dry_run=true) |
 | `schedule-remove` | Show removal instructions |
 
@@ -527,9 +529,65 @@ python controller.py auto-publish-ready
 
 ---
 
+## 10. Complete Pipeline Flow
+
+The full automated pipeline. The only manual step is GitHub PR approval.
+
+```
+Daily schedule (IST):
+
+01:30  scan-bugs          Deterministic scan → bug_reports in DB
+02:00  run-queue          Sonnet generates patch diff → proposed_patches (not applied)
+02:05  push-candidates    Applies diff + pushes to automation/candidate/* branch for CI
+02:30  review-queue       Sonnet reviews diff → review result stored (waits for CI)
+02:45  auto-publish-ready Creates GitHub PR (disabled by default)
+03:00  merge-ready        Checks for human approval + CI passing → merges if ready
+07:00  suggest            Haiku generates feature suggestions → DB
+07:30  publish-issues     Creates GitHub issues from bugs + suggestions (fingerprint dedup)
+07:45  admit-tasks        Policy-based admission → approved tasks (ready for run-queue)
+
+Manual-only steps:
+  validate-patch  Apply patch to worktree + run dotnet build/test (requires human approval)
+  push-candidate  Push candidate branch for GitHub Actions CI (requires push_candidates_enabled)
+  publish-pr      Publish PR draft to GitHub (requires dry_run=false)
+  merge-ready     Can also be run manually to check/merge a specific PR
+
+Human step (GitHub UI):
+  → Approve PR → merge-ready detects approval + CI pass → merges → closes issue
+```
+
+**Capability gates (all disabled by default):**
+
+| Gate | Config key | Enables |
+|------|-----------|---------|
+| Haiku suggestions | `feature_suggester.scheduled_live_enabled` | Scheduled suggest |
+| Sonnet impl | `impl_runner.scheduled_impl_enabled` | Scheduled run-queue (patch gen) |
+| Sonnet review | `code_reviewer.scheduled_review_enabled` | Scheduled review-queue |
+| Issue publishing | `github_publisher.publish_suggestions_enabled` / `publish_bugs_enabled` | publish-issues |
+| Task admission | `task_admitter.auto_admit_enabled` | admit-tasks |
+| Candidate push | `impl_runner.push_candidates_enabled` | push-candidate (CI trigger) |
+| Auto merge | `impl_runner.auto_merge_enabled` | merge-ready (live merges) |
+| Auto publish | `auto_publish_enabled` | auto-publish-ready |
+
+**New manual commands (Prompt 2):**
+
+```powershell
+# Push scope-validated patch branch for GitHub Actions CI
+python controller.py push-candidate <patch_id> [--dry-run]
+
+# Poll CI status for a candidate branch PR
+python controller.py poll-ci --task-id <task_id>
+python controller.py poll-ci --pr-number <N> --wait --timeout 600
+
+# Merge approved PRs (checks approval + CI before merging)
+python controller.py merge-ready [--dry-run]
+```
+
+---
+
 ## 10. Scheduling
 
-Six tasks are defined. All share the same quotas, locks, approval gates, and
+Ten tasks are defined. All share the same quotas, locks, approval gates, and
 circuit breaker as manual commands. `StartWhenAvailable=false` and
 `MultipleInstancesPolicy=IgnoreNew` prevent missed-run bursts and overlapping runs.
 
@@ -537,10 +595,14 @@ circuit breaker as manual commands. `StartWhenAvailable=false` and
 |------|----------|-------------------|
 | `Automation-ScanBugs` | 01:30 | `scan-bugs --trigger scheduled` |
 | `Automation-RunQueue` | 02:00 | `run-queue --trigger scheduled` |
-| `Automation-ReviewQueue` | 02:15 | `review-queue --trigger scheduled` |
-| `Automation-AutoPublish` | 02:30 | `auto-publish-ready --trigger scheduled` |
+| `Automation-PushCandidates` | 02:05 | `push-candidates --trigger scheduled` |
+| `Automation-ReviewQueue` | 02:30 | `review-queue --trigger scheduled` |
+| `Automation-AutoPublish` | 02:45 | `auto-publish-ready --trigger scheduled` |
+| `Automation-MergeReady` | 03:00 | `merge-ready --trigger scheduled` |
 | `Automation-Suggest` | 07:00 | `suggest --trigger scheduled` |
 | `Automation-Report` | 07:05 | `report --trigger scheduled` |
+| `Automation-PublishIssues` | 07:30 | `publish-issues --trigger scheduled` |
+| `Automation-AdmitTasks` | 07:45 | `admit-tasks --trigger scheduled` |
 
 **Write XML files** (safe — never registers tasks):
 ```powershell
@@ -556,6 +618,158 @@ python controller.py schedule-install
 **Remove tasks:**
 ```powershell
 .automation\uninstall.ps1
+```
+
+**Pause all scheduled tasks** (runs but exits immediately):
+```powershell
+python controller.py pause
+# Resume:
+python controller.py resume
+```
+
+**Emergency stop** (halts all in-flight runs immediately):
+```powershell
+python controller.py emergency-stop
+# Clear stop:
+python controller.py emergency-clear
+```
+
+### Scheduled live adapter gating
+
+Text-generation operations (suggestions, patch generation, code review text) require
+only the per-capability flag. `isolation_verified` gates code-execution operations
+(validate-patch, auto-publish-ready) where generated code actually runs in a worktree.
+
+| Scheduled command | Gate | Live adapter | Output |
+|-------------------|------|--------------|--------|
+| `suggest` | `feature_suggester.scheduled_live_enabled` | Restricted Haiku | Text stored in DB |
+| `run-queue` | `impl_runner.scheduled_impl_enabled` | Restricted Sonnet | Diff stored, not applied |
+| `review-queue` | `code_reviewer.scheduled_review_enabled` | Restricted Sonnet | Review text stored |
+| `scan-bugs` | — (deterministic, no AI) | None | — |
+| `auto-publish-ready` | `auto_publish_enabled=true` + `dry_run=false` | None (gh CLI) | PR created |
+| `validate-patch` | `isolation_verified=true` (manual command) | None (dotnet) | Patch applied in worktree |
+
+All capability flags default to `false` and must be set explicitly.
+`isolation_verified` and `auto_publish_enabled` remain `false` by default.
+
+**Enable scheduled suggestion** (text-only Haiku call, no code runs):
+```powershell
+# Edit config.json:
+# "feature_suggester": { "scheduled_live_enabled": true }
+```
+
+**Enable scheduled implementation** (Sonnet generates patch text; patch is stored,
+not applied — human must review and run validate-patch):
+```powershell
+# Edit config.json:
+# "impl_runner": { "scheduled_impl_enabled": true }
+```
+
+**Enable scheduled code review** (Sonnet reviews diff text; requires build_summary
+from a previous validate-patch run):
+```powershell
+# Edit config.json:
+# "code_reviewer": { "scheduled_review_enabled": true }
+```
+
+### Remaining blockers before activating scheduled live calls
+
+`isolation_verified` does **not** need to change to enable text-generation calls.
+The following are the actual prerequisites:
+
+| # | Capability | Blocker | Required action |
+|---|------------|---------|-----------------|
+| 1 | `suggest` | No approved suggestion task | Approve a suggestion from the DB |
+| 2 | `suggest` | Quota: 0 daily sessions | Leave `max_daily_sessions ≥ 1` |
+| 3 | `publish-issues` | `publish_suggestions_enabled=false` | Set `github_publisher.publish_suggestions_enabled=true` |
+| 4 | `publish-issues` | `publish_bugs_enabled=false` | Set `github_publisher.publish_bugs_enabled=true` |
+| 5 | `admit-tasks` | `auto_admit_enabled=false` | Set `task_admitter.auto_admit_enabled=true` |
+| 6 | `admit-tasks` | No published issues yet | Run `publish-issues` first |
+| 7 | `run-queue` | No approved impl task | Run `admit-tasks` or `approve` a task manually |
+| 8 | `review-queue` | No PR draft with `build_summary` | Run `validate-patch` on a task first |
+| 9 | `review-queue` | No `proposed_patches` row | Generate a patch via `impl-pilot` first |
+| 10 | All | `dry_run=true` | Patches and reviews work in dry-run; actual DB+GitHub writes need `dry_run=false` |
+| 11 | Auto-publish | `auto_publish_enabled=false` | Intentional — do not enable without explicit approval |
+| 12 | Validate-patch | `isolation_verified=false` | Intentional — gates worktree code execution only |
+
+**Testing allowance note:** `testing_allowance` in config.json applies only to
+`trigger=manual` commands (guarded by `manual_only: true`). Scheduled commands
+never receive temporary quota bumps.
+
+---
+
+## 10b. Automatic Issue Creation and Task Admission
+
+### Pipeline
+
+```
+scan-bugs / suggest
+    ↓
+publish-issues       ← creates GitHub issues (gated by github_publisher flags)
+    ↓
+admit-tasks          ← creates approved tasks from eligible issues (gated by task_admitter)
+    ↓
+run-queue            ← generates patch via restricted Sonnet (gated by scheduled_impl_enabled)
+    ↓
+[human: validate-patch]   ← applies patch to worktree, runs build+tests
+    ↓
+review-queue         ← AI code review (gated by scheduled_review_enabled)
+    ↓
+[human: publish-pr]  ← final PR approval
+```
+
+Only `validate-patch` and `publish-pr` require human interaction.
+
+### Issue creation (`publish-issues`)
+
+- Publishes approved suggestions and pending-approval bugs as GitHub issues.
+- Uses fingerprint markers (`<!-- automation-fingerprint:... -->`) in issue bodies for
+  deduplication across runs. An existing issue with the same fingerprint is recorded as
+  `duplicate` and skipped — no second issue is created.
+- GitHub credentials remain in the calling process environment. They are never passed to
+  Claude execution. `GhCliAdapter` calls `gh` CLI directly.
+- Excludes raw prompts, internal task IDs, and credentials from issue bodies.
+- Gated per type: `github_publisher.publish_suggestions_enabled` and
+  `github_publisher.publish_bugs_enabled` (both default `false`).
+
+**Manual run:**
+```powershell
+python controller.py publish-issues
+```
+
+**Enable:**
+```json
+"github_publisher": { "publish_suggestions_enabled": true, "publish_bugs_enabled": true }
+```
+
+### Task admission (`admit-tasks`)
+
+- Reads published issues from `github_issue_records` and creates auto-approved tasks.
+- Policy decisions are deterministic — no Claude calls.
+- All admission and rejection decisions are logged in `task_admission_records` for audit.
+
+**Admission policy:**
+
+| Condition | Decision |
+|-----------|----------|
+| Bug: `classification` is `noise` or `false_positive` | Reject |
+| Bug: `severity` is `critical` or `high` | Admit as `bug_fix`, `risk_level=high` |
+| Bug: `severity` is `medium` | Admit as `bug_fix`, `risk_level=low` |
+| Bug: `severity` is `low` or `info` | Reject |
+| Bug: status not `pending_approval`/`approved` | Skip |
+| Suggestion: references protected files (`.csproj`, `.sln`, etc.) | Reject |
+| Suggestion: `risk_level=high` and `admit_high_risk_features=false` | Reject |
+| Suggestion: eligible | Admit as `feature`, auto-approved |
+| Task already exists (DuplicateTask) | Skip |
+
+**Manual run:**
+```powershell
+python controller.py admit-tasks
+```
+
+**Enable:**
+```json
+"task_admitter": { "auto_admit_enabled": true }
 ```
 
 ---
@@ -757,13 +971,41 @@ has Claude active.
 
 **`isolation_verified` flag:**
 
-This flag must be set to `true` in `config.json` to allow live Claude calls.
+This flag gates code-execution operations (validate-patch, auto-publish). It
+does NOT need to be `true` for text-generation AI calls (suggest, impl, review).
 Run preflight before changing it:
 ```powershell
 python controller.py preflight
 ```
 Preflight reports checks but **cannot verify** isolation is established — only
 document what to review. The final verification is a human responsibility.
+
+### PR Author Identity and Self-Approval Prevention
+
+GitHub does not permit a user to approve their own PR. If the automation creates
+PRs authenticated as your personal GitHub account (via `gh auth login`), you
+cannot approve them yourself.
+
+**Options:**
+
+1. **Separate bot account** (recommended): Create a GitHub App or dedicated account
+   for the automation. Configure `gh` CLI with that account in the automation process.
+   Set `impl_runner.pr_author_login` to the bot's login.
+
+2. **Team reviewer**: If PRs are created with your personal account, a team member
+   approves them. No config change needed beyond setting `pr_author_login` to your
+   own login so self-approval is detected and blocked.
+
+The `merge-ready` command verifies `reviewer.login != pr_author_login`. Always
+set `impl_runner.pr_author_login` to the GitHub login that creates PRs (the
+currently authenticated `gh` account).
+
+**GitHub Actions CI validation:**
+
+The file `.github/workflows/validate-candidate.yml` runs on `automation/candidate/**`
+branches. It has `permissions: contents: read` only — no publish credentials or
+NuGet push steps. Generated code executes in GitHub's isolated Ubuntu environment,
+not on the credential-bearing Windows controller machine.
 
 ---
 
@@ -801,7 +1043,7 @@ Complete these steps in order before setting `isolation_verified=true` or
 
 - [ ] 6. Confirm no gitattributes filters run on ValueMapper source files.
 
-- [ ] 7. Run the full test suite (must pass all 451 tests):
+- [ ] 7. Run the full test suite (must pass all 695+ tests):
   ```powershell
   python -m pytest .automation/tests/ -q
   ```
@@ -827,14 +1069,46 @@ Complete these steps in order before setting `isolation_verified=true` or
 - [ ] 12. Set `dry_run=false` in `config.json` only after all above steps
   are complete and a publication process without `ANTHROPIC_API_KEY` is ready.
 
-- [ ] 13. Register scheduled tasks (write XMLs, then install):
+- [ ] 13. Run `validate-patch` on the first approved patch and confirm build passes.
+  Worktree is preserved and `build_summary` is populated on the PR draft.
+
+- [ ] 14. Register scheduled tasks (write XMLs, then install):
   ```powershell
   python controller.py schedule-install
   .automation\install.ps1
   ```
 
-- [ ] 14. Monitor the first scheduled run:
+- [ ] 15. Enable scheduled text-generation capabilities one at a time in `config.json`
+  (see "Remaining blockers" table in Scheduling section). Start with `suggest`.
+  Note: `isolation_verified` does not need to be `true` for text-generation calls.
+
+- [ ] 16. Monitor the first scheduled run:
   ```powershell
   python controller.py report
   python controller.py history --limit 10
   ```
+
+**Exact activation commands (after all checks pass):**
+
+```powershell
+# 1. Enable scheduled suggestion
+# Edit config.json: "feature_suggester": { "scheduled_live_enabled": true }
+
+# 2. Install Task Scheduler tasks
+.automation\install.ps1
+
+# 3. Verify tasks are registered
+Get-ScheduledTask -TaskPath "\Automation\" | Select-Object TaskName, State
+
+# 4. Force-run a task to test (safe — exits if paused or dry_run=true):
+Start-ScheduledTask -TaskName "\Automation\Automation-Suggest"
+
+# 5. Pause all scheduled runs without unregistering:
+python controller.py pause
+
+# 6. Resume:
+python controller.py resume
+
+# 7. Unregister all tasks:
+.automation\uninstall.ps1
+```

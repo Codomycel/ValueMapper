@@ -76,6 +76,8 @@ class SubprocessClaudeAdapter:
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
             )
             return ClaudeResult(
@@ -86,6 +88,9 @@ class SubprocessClaudeAdapter:
         except subprocess.TimeoutExpired:
             return ClaudeResult(stdout="", returncode=1,
                                 error_msg=f"Claude invocation timed out after {timeout}s")
+        except UnicodeEncodeError as e:
+            return ClaudeResult(stdout="", returncode=1,
+                                error_msg=f"Prompt encoding error: {e}")
 
 
 def resolve_claude_executable() -> str | None:
@@ -107,7 +112,10 @@ def _pilot_env() -> dict:
 def verify_pilot_cli(exe: str) -> None:
     """Fail closed unless this CLI build documents every flag the pilot relies on."""
     try:
-        proc = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(
+            [exe, "--help"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise PilotRestrictionError(f"Cannot read Claude CLI help: {e}")
     text = proc.stdout + proc.stderr
@@ -124,7 +132,8 @@ def verify_subscription_auth(exe: str) -> dict:
     try:
         proc = subprocess.run(
             [exe, "auth", "status", "--json"],
-            capture_output=True, text=True, timeout=30, env=_pilot_env(),
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30, env=_pilot_env(),
         )
         data = json.loads(proc.stdout)
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
@@ -187,11 +196,15 @@ class PilotClaudeAdapter:
         try:
             proc = subprocess.run(
                 cmd, input=prompt, capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
                 timeout=timeout, cwd=workdir, env=_pilot_env(),
             )
         except subprocess.TimeoutExpired:
             return ClaudeResult(stdout="", returncode=1,
                                 error_msg=f"Pilot invocation timed out after {timeout}s")
+        except UnicodeEncodeError as e:
+            return ClaudeResult(stdout="", returncode=1,
+                                error_msg=f"Prompt encoding error (stdin cp1252→utf-8): {e}")
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
