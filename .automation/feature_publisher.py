@@ -20,6 +20,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 
+from core.emergency import EmergencyStopError, check_emergency_stop
 from core.github_adapter import GhCliAdapter, GithubAdapterError, MockGithubAdapter, make_fingerprint_marker
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
@@ -115,6 +116,7 @@ def publish_suggestion(
 
         # Step 3: Neither fingerprint nor title found — safe to create a new issue
         body = _build_issue_body(suggestion, fingerprint)
+        check_emergency_stop()  # re-check before GitHub issue creation
         try:
             issue = github_adapter.create_issue(title, body)
         except GithubAdapterError as e:

@@ -4,7 +4,7 @@ import unittest.mock
 import pytest
 
 import core.context_builder as cb_mod
-from core.db import get_connection, init_schema, init_schema_v2
+from core.db import get_connection, init_schema, init_schema_v2, init_schema_v8
 from core.claude_adapter import MockClaudeAdapter, ClaudeNotInstalledError
 from core.github_adapter import MockGithubAdapter
 from core.state import set_paused
@@ -71,6 +71,7 @@ def db_conn(cfg):
     conn = get_connection(cfg["db_path"])
     init_schema(conn)
     init_schema_v2(conn)
+    init_schema_v8(conn)
     yield conn
     conn.close()
 

@@ -3,6 +3,9 @@ Automation controller CLI for ValueMapper.
 
 Usage:
   python controller.py suggest [--trigger manual|scheduled]
+  python controller.py suggest --pilot-suggest-once   (one live Haiku call; global dry_run stays true)
+  python controller.py show-patch <patch_id> [--no-diff]
+  python controller.py review-pilot <task_id> --patch-id <patch_id> [--test-count N] [--warning W ...]
   python controller.py scan-bugs [--trigger manual|scheduled]
   python controller.py suggestions [--status STATUS] [--json]
   python controller.py bugs [--status STATUS] [--json]
@@ -28,6 +31,7 @@ The --dry-run flag and AUTOMATION_DRY_RUN env var can enable dry-run, but
 cannot disable it when config.dry_run is true.
 """
 import argparse
+import copy
 import json
 import os
 import subprocess
@@ -39,14 +43,16 @@ sys.path.insert(0, _HERE)
 
 from core.db import (
     get_connection, init_schema, init_schema_v2, init_schema_v3,
-    init_schema_v4, init_schema_v5, init_schema_v6, init_schema_v7,
-    recover_incomplete_attempts,
+    init_schema_v4, init_schema_v5, init_schema_v6, init_schema_v7, init_schema_v8,
+    init_schema_v9, recover_incomplete_attempts,
 )
+from core.impl_pilot import run_impl_pilot
+from core.review_pilot import run_review_pilot
 from core import circuit_breaker as cb_mod
 from core import state as state_mod
 from core.lock import ControllerLock, LockAcquisitionError
 from core.logger import StructuredLogger
-from core.quota import _now_ist, check_quota, reserve_slot, get_quota_status, QuotaExceeded
+from core.quota import _now_ist, check_quota, reserve_slot, get_quota_status, QuotaExceeded, ist_date_str
 from core.task import (
     submit_task, get_task, approve_task, update_task_status,
     count_attempts, get_last_attempt, create_attempt, close_attempt,
@@ -54,9 +60,11 @@ from core.task import (
 )
 from core import suggestion_store, bug_store as bug_store_mod, scope_guard
 from core.bug_store import BugNotFound, BugNotApproved, approve_bug, list_bugs, get_pr_draft
-from core.github_adapter import MockGithubAdapter
+from core.github_adapter import GhCliAdapter, MockGithubAdapter
 from core.git_pr_adapter import MockGitPrAdapter
 from core.claude_adapter import MockClaudeAdapter
+from core import claude_adapter as claude_mod
+from core import runtime_paths
 import feature_suggester as fs_mod
 import bug_detector as bd_mod
 import feature_publisher as fp_mod
@@ -66,9 +74,13 @@ import code_reviewer as cr_mod
 import pr_publisher as prp_mod
 import scheduler as sched_mod
 import preflight as pf_mod
+from core.emergency import (
+    EMERGENCY_STOP_FILE as _EMERGENCY_STOP_FILE,
+    EmergencyStopError,
+    check_emergency_stop as _check_emergency_stop,
+)
 
 _DEFAULT_CONFIG = os.path.join(_HERE, "config.json")
-_EMERGENCY_STOP_FILE = os.path.join(_HERE, "runtime", "EMERGENCY_STOP")
 
 # Commands that remain accessible during emergency stop
 _EMERGENCY_EXEMPT_COMMANDS = frozenset({
@@ -80,6 +92,11 @@ _EMERGENCY_EXEMPT_COMMANDS = frozenset({
 def load_config(path: str = _DEFAULT_CONFIG) -> dict:
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
+    for key in ("db_path", "lock_path", "log_dir"):
+        cfg[key] = runtime_paths.resolve_runtime_path(cfg[key])
+    schedules = cfg.get("scheduling", {})
+    if "schedules_dir" in schedules:
+        schedules["schedules_dir"] = runtime_paths.resolve_runtime_path(schedules["schedules_dir"])
     # Pilot mode: cap daily_impl at 1 across every entry point.
     # Deactivate explicitly with: python controller.py pilot-mode off
     if cfg.get("pilot_mode", True):
@@ -92,23 +109,6 @@ def _resolve_policy(cfg: dict) -> dict:
     return cfg["policies"]
 
 
-class EmergencyStopError(RuntimeError):
-    """Raised when the emergency sentinel file is present."""
-
-
-def _check_emergency_stop() -> None:
-    """Raise EmergencyStopError if the emergency sentinel exists.
-
-    Called before: AI calls, retries, builds, commits, pushes, PR publication.
-    Not called for: status, report, history, emergency-clear, preflight.
-    """
-    if os.path.exists(_EMERGENCY_STOP_FILE):
-        raise EmergencyStopError(
-            "Emergency stop is active. Run 'python controller.py emergency-clear' "
-            "then 'python controller.py resume' to restart automation."
-        )
-
-
 def _db(cfg: dict) -> object:
     conn = get_connection(cfg["db_path"])
     init_schema(conn)
@@ -118,6 +118,8 @@ def _db(cfg: dict) -> object:
     init_schema_v5(conn)
     init_schema_v6(conn)
     init_schema_v7(conn)
+    init_schema_v8(conn)
+    init_schema_v9(conn)
     recover_incomplete_attempts(conn)
     return conn
 
@@ -205,11 +207,112 @@ def _queue_approved_tasks(conn) -> list:
 
 # ── Command handlers ──────────────────────────────────────────────────────────
 
+def _pilot_config(cfg: dict) -> dict:
+    """Copy of cfg with live suggestion overrides. The original cfg (global dry_run) is untouched."""
+    pilot = copy.deepcopy(cfg)
+    pilot["dry_run"] = False
+    fs_cfg = pilot.setdefault("feature_suggester", {})
+    fs_cfg["model"] = claude_mod.PILOT_MODEL
+    fs_cfg["max_turns"] = claude_mod.PILOT_MAX_TURNS
+    fs_cfg["max_context_chars"] = min(
+        fs_cfg.get("max_context_chars", claude_mod.PILOT_MAX_CONTEXT_CHARS),
+        claude_mod.PILOT_MAX_CONTEXT_CHARS,
+    )
+    return pilot
+
+
+def _run_pilot_suggest(conn, cfg: dict, trigger: str) -> None:
+    if os.environ.get("AUTOMATION_DRY_RUN", "").lower() in ("1", "true", "yes"):
+        print("ERROR: AUTOMATION_DRY_RUN is set; refusing live pilot", file=sys.stderr)
+        sys.exit(1)
+
+    exe = claude_mod.resolve_claude_executable()
+    if exe is None:
+        print("ERROR: Claude CLI not found on PATH or at %USERPROFILE%\\.local\\bin\\claude.exe. "
+              "No quota slot was consumed.", file=sys.stderr)
+        sys.exit(1)
+    try:
+        claude_mod.verify_pilot_cli(exe)
+        auth = claude_mod.verify_subscription_auth(exe)
+    except claude_mod.PilotRestrictionError as e:
+        print(f"ERROR: {e}. No quota slot was consumed.", file=sys.stderr)
+        sys.exit(1)
+
+    adapter = claude_mod.PilotClaudeAdapter(exe)
+    result = fs_mod.run_daily_suggestion(
+        conn, _pilot_config(cfg),
+        claude_adapter=adapter,
+        github_adapter=GhCliAdapter(),
+    )
+    _log_execution(conn, "suggest-pilot", trigger, outcome=result.get("status"),
+                   detail=result.get("error"))
+
+    report = {
+        "status": result.get("status"),
+        "model": claude_mod.PILOT_MODEL,
+        "max_turns": claude_mod.PILOT_MAX_TURNS,
+        "max_context_chars": claude_mod.PILOT_MAX_CONTEXT_CHARS,
+        "ai_calls": adapter.calls,
+        "auth": auth,
+        "meta": adapter.last_meta,
+        "suggestions_saved": result.get("suggestions_saved", 0),
+        "error": result.get("error"),
+        "remaining_daily_suggestion_sessions": max(
+            0, cfg.get("feature_suggester", {}).get("max_daily_sessions", 1)
+            - conn.execute(
+                "SELECT COUNT(*) FROM quota_log WHERE date_ist=? "
+                "AND counter_type IN ('daily_analysis','weekly_analysis')",
+                (ist_date_str(),),
+            ).fetchone()[0]
+        ),
+    }
+    if result.get("status") == "succeeded" and report["suggestions_saved"]:
+        row = conn.execute(
+            "SELECT title, category, priority, complexity, problem, status "
+            "FROM suggestions ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        report["suggestion"] = dict(row) if row else None
+    print(json.dumps(report, indent=2, default=str))
+    if result.get("status") not in ("succeeded", "skipped", "dry_run"):
+        sys.exit(1)
+
+
+def cmd_runtime_migrate(args, cfg):
+    canonical_db = cfg["db_path"]
+    rel_db = os.path.relpath(canonical_db, runtime_paths.REPO_ROOT)
+    rel_logs = os.path.relpath(cfg["log_dir"], runtime_paths.REPO_ROOT)
+    legacy_db = os.path.join(runtime_paths.AUTOMATION_DIR, rel_db)
+    legacy_logs = os.path.join(runtime_paths.AUTOMATION_DIR, rel_logs)
+    backup_dir = os.path.join(os.path.dirname(canonical_db), "backups")
+
+    plan = runtime_paths.plan_legacy_migration(canonical_db, legacy_db)
+    plan["legacy_logs"] = legacy_logs
+    plan["canonical_logs"] = cfg["log_dir"]
+    if not args.apply or plan["action"] != "migrate":
+        print(json.dumps(plan, indent=2))
+        if plan["action"] == "conflict":
+            print("ERROR: both databases hold state; nothing changed. Merge manually.", file=sys.stderr)
+            sys.exit(1)
+        if args.apply and plan["action"] != "migrate":
+            print("Nothing to migrate.")
+        return
+    try:
+        outcome = runtime_paths.apply_legacy_migration(
+            plan, legacy_logs, cfg["log_dir"], backup_dir,
+        )
+    except runtime_paths.MigrationConflict as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps({"plan": plan, "result": outcome}, indent=2))
+
+
 def cmd_suggest(args, cfg):
     _check_emergency_stop()
     conn = _db(cfg)
-    dry_run = _resolve_dry_run(cfg, args)
     trigger = _trigger_source(args)
+    if getattr(args, "pilot_suggest_once", False):
+        _run_pilot_suggest(conn, cfg, trigger)
+        return
     result = fs_mod.run_daily_suggestion(
         conn, cfg,
         claude_adapter=MockClaudeAdapter(),
@@ -972,6 +1075,152 @@ def cmd_emergency_clear(args, cfg):
         print("No emergency stop was active.")
 
 
+def cmd_impl_pilot(args, cfg):
+    """Generate a proposed patch for an approved task via restricted Sonnet.
+
+    This is a supervised, single-use pilot command. It:
+    - Makes exactly one live Sonnet inference call with all tools disabled.
+    - Consumes one daily_impl quota slot.
+    - Validates the generated diff against scope and risk policy.
+    - Saves the patch to proposed_patches for human review.
+    - Sets task status to patch_proposed.
+    - Does NOT apply, commit, or push the patch.
+    - Requires isolation_verified=false and dry_run=true (global flags unchanged).
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    trigger = _trigger_source(args)
+
+    result = run_impl_pilot(conn, cfg, args.task_id)
+
+    _log_execution(conn, "impl-pilot", trigger, task_id=args.task_id,
+                   outcome=result.get("status"), detail=result.get("error"))
+
+    status = result["status"]
+    if status in ("blocked", "quota_exhausted"):
+        print(f"ERROR: {result.get('error')}", file=sys.stderr)
+        sys.exit(1)
+    if status == "failed":
+        print(f"FAILED: {result.get('error')}", file=sys.stderr)
+        sys.exit(1)
+
+    # patch_generated
+    print(f"patch_generated  patch_id={result['patch_id']}")
+    print(f"  scope_ok:    {result['scope_ok']}")
+    print(f"  risk_level:  {result['risk_level']}")
+    meta = result.get("meta") or {}
+    if meta.get("total_cost_usd") is not None:
+        print(f"  cost_usd:    {meta['total_cost_usd']}")
+    if meta.get("num_turns") is not None:
+        print(f"  num_turns:   {meta['num_turns']}")
+    print("Review the patch before applying:")
+    print(f"  python controller.py show-patch {result['patch_id']}")
+
+
+def cmd_show_patch(args, cfg):
+    """Display a proposed patch from the proposed_patches table (read-only)."""
+    conn = _db(cfg)
+    row = conn.execute(
+        "SELECT patch_id, task_id, scope_ok, risk_level, scope_violations, "
+        "scope_protected, meta_json, created_at, diff_text "
+        "FROM proposed_patches WHERE patch_id=?",
+        (args.patch_id,),
+    ).fetchone()
+    if row is None:
+        print(f"ERROR: Patch not found: {args.patch_id}", file=sys.stderr)
+        sys.exit(1)
+
+    row = dict(row)
+    print(f"patch_id:    {row['patch_id']}")
+    print(f"task_id:     {row['task_id']}")
+    print(f"created_at:  {row['created_at']}")
+    print(f"risk_level:  {row['risk_level']}")
+    print(f"scope_ok:    {bool(row['scope_ok'])}")
+
+    violations = json.loads(row["scope_violations"] or "[]")
+    if violations:
+        print(f"scope_violations: {violations}")
+
+    protected = json.loads(row["scope_protected"] or "[]")
+    if protected:
+        print(f"scope_protected:  {protected}")
+
+    meta = json.loads(row["meta_json"] or "{}")
+    if meta.get("total_cost_usd") is not None:
+        print(f"cost_usd:    {meta['total_cost_usd']}")
+
+    # Check whether a review exists for this patch
+    task_id = row["task_id"]
+    review_rows = conn.execute(
+        "SELECT review_id, result, completed_at FROM reviews "
+        "WHERE task_id=? AND invalidated_at IS NULL ORDER BY created_at DESC LIMIT 1",
+        (task_id,),
+    ).fetchall()
+    if review_rows:
+        r = dict(review_rows[0])
+        print(f"review:      {r['result'] or 'pending'} (id={r['review_id']})")
+
+    if not args.no_diff:
+        print("\n--- diff ---")
+        print(row["diff_text"])
+
+
+def cmd_review_pilot(args, cfg):
+    """Run a supervised AI code review for a proposed patch via restricted Sonnet.
+
+    This is a supervised, single-use pilot command. It:
+    - Makes exactly one live Sonnet inference call with all tools disabled.
+    - Consumes one daily_review quota slot.
+    - Applies a compiler-evidence warning gate: new CS warnings block PR readiness
+      independently of the AI review result.
+    - Saves the review record via review_store.
+    - Sets task status to reviewed.
+    - Does NOT apply, commit, push, or publish anything.
+    - Bypasses isolation_verified gate (intentional for manual one-shot use).
+    """
+    _check_emergency_stop()
+    conn = _db(cfg)
+    trigger = _trigger_source(args)
+
+    # Build compiler evidence from CLI args
+    warnings = args.warnings or []
+    compiler_evidence = {
+        "build_ok": not args.build_failed,
+        "test_count": args.test_count,
+        "warnings": warnings,
+    }
+
+    result = run_review_pilot(conn, cfg, args.task_id, args.patch_id, compiler_evidence)
+
+    _log_execution(conn, "review-pilot", trigger, task_id=args.task_id,
+                   outcome=result.get("status"), detail=result.get("error"))
+
+    status = result["status"]
+    if status in ("blocked", "quota_exhausted"):
+        print(f"ERROR: {result.get('error')}", file=sys.stderr)
+        sys.exit(1)
+    if status == "failed":
+        print(f"FAILED: {result.get('error')}", file=sys.stderr)
+        sys.exit(1)
+
+    # reviewed
+    print(f"reviewed  review_id={result['review_id']}")
+    print(f"  ai_result:        {result['ai_result']}")
+    print(f"  warnings_blocked: {result['warnings_blocked']}")
+    print(f"  pr_ready:         {result['pr_ready']}")
+    print(f"  gate:             {result['gate']}")
+    if result.get("summary"):
+        print(f"  summary:          {result['summary'][:200]}")
+    findings = result.get("findings") or []
+    if findings:
+        print(f"  findings ({len(findings)}):")
+        for f in findings:
+            print(f"    [{f['severity']}] {f['file']}:{f['line']} — {f['description'][:120]}")
+    if result["warnings_blocked"]:
+        print("\nWARNING: PR readiness blocked by new compiler warnings.")
+        print("  Resolve CS warnings before this patch can be published.")
+
+
 def cmd_pilot_mode(args, cfg):
     """Display or update pilot mode setting (dry_run mode: display only)."""
     action = getattr(args, "action", "status")
@@ -1055,6 +1304,14 @@ def main():
     # suggest
     p_suggest = sub.add_parser("suggest", help="Run daily feature suggestion session")
     _add_trigger(p_suggest)
+    p_migrate = sub.add_parser("runtime-migrate",
+                               help="Plan (default) or apply migration of legacy runtime state")
+    p_migrate.add_argument("--apply", action="store_true",
+                           help="Back up and copy legacy state into the canonical runtime path")
+    p_suggest.add_argument(
+        "--pilot-suggest-once", dest="pilot_suggest_once", action="store_true",
+        help="One live Haiku suggestion with tools/MCP disabled; global dry_run stays true",
+    )
 
     # scan-bugs
     p_scan = sub.add_parser("scan-bugs", help="Run deterministic bug scan")
@@ -1136,6 +1393,39 @@ def main():
     p_hist.add_argument("--limit", type=int, default=20)
     p_hist.add_argument("--json", dest="json_out", action="store_true")
 
+    # impl-pilot
+    p_ip = sub.add_parser(
+        "impl-pilot",
+        help="Generate a proposed patch for an approved task via restricted Sonnet (supervised, one-shot)",
+    )
+    p_ip.add_argument("task_id", help="ID of an approved bug_fix task")
+    _add_trigger(p_ip)
+
+    # show-patch
+    p_sp = sub.add_parser(
+        "show-patch",
+        help="Display a proposed patch (read-only)",
+    )
+    p_sp.add_argument("patch_id", help="UUID from proposed_patches table")
+    p_sp.add_argument("--no-diff", dest="no_diff", action="store_true",
+                      help="Omit the diff text (show metadata only)")
+
+    # review-pilot
+    p_rp = sub.add_parser(
+        "review-pilot",
+        help="Run a supervised AI code review for a proposed patch via restricted Sonnet (supervised, one-shot)",
+    )
+    p_rp.add_argument("task_id", help="ID of a patch_proposed task")
+    p_rp.add_argument("--patch-id", dest="patch_id", required=True,
+                      help="ID of the proposed patch from proposed_patches table")
+    p_rp.add_argument("--test-count", dest="test_count", type=int, default=25,
+                      help="Number of passing tests (default: 25)")
+    p_rp.add_argument("--build-failed", dest="build_failed", action="store_true",
+                      help="Pass if the build failed (default: build succeeded)")
+    p_rp.add_argument("--warning", dest="warnings", action="append", metavar="WARNING",
+                      help="New compiler warning introduced by the patch (repeatable)")
+    _add_trigger(p_rp)
+
     # pause / resume / reset-circuit-breaker (existing)
     sub.add_parser("pause")
     sub.add_parser("resume")
@@ -1194,6 +1484,7 @@ def main():
         sys.exit(1)
 
     dispatch = {
+        "runtime-migrate": cmd_runtime_migrate,
         "suggest": cmd_suggest,
         "scan-bugs": cmd_scan_bugs,
         "suggestions": cmd_suggestions,
@@ -1202,6 +1493,9 @@ def main():
         "publish-suggestion": cmd_publish_suggestion,
         "approve-feature": cmd_approve_feature,
         "approve-bug": cmd_approve_bug,
+        "impl-pilot": cmd_impl_pilot,
+        "show-patch": cmd_show_patch,
+        "review-pilot": cmd_review_pilot,
         "submit": cmd_submit,
         "approve": cmd_approve,
         "run": cmd_run,

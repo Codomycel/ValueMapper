@@ -172,9 +172,9 @@ File: `.automation/config.json`
 | `dry_run` | bool | `true` | When true, suppresses all GitHub writes and git commits |
 | `pilot_mode` | bool | `true` | Caps `max_daily_impl_tasks` to 1; use `pilot-mode off` to lift |
 | `auto_publish_enabled` | bool | `false` | Enables `auto-publish-ready` command; must be explicitly activated |
-| `db_path` | string | — | SQLite database file path |
-| `lock_path` | string | — | Controller lock file path |
-| `log_dir` | string | — | Log directory |
+| `db_path` | string | — | SQLite database file path; relative values resolve against the repository root |
+| `lock_path` | string | — | Controller lock file path; relative values resolve against the repository root |
+| `log_dir` | string | — | Log directory; relative values resolve against the repository root |
 | `policies.max_daily_impl_tasks` | int | 3 | Maximum implementation runs per day (IST) |
 | `policies.max_daily_feature_suggestions` | int | 1 | Daily suggestion sessions |
 | `policies.max_daily_ai_reviews` | int | 1 | Daily code review sessions |
@@ -289,6 +289,87 @@ All commands: `python .automation/controller.py <command> [options]`
    python controller.py publish-pr <draft_id>
 ```
 
+### 7-runtime. Canonical runtime state
+
+Runtime paths are resolved against the repository root (the directory containing `.automation/`),
+not the current working directory. `python controller.py suggest` run from the repository root,
+from `.automation/`, or from a scheduled task reads and writes the same database, lock and logs:
+
+```
+db_path   -> <repo>/.automation/runtime/state.db
+lock_path -> <repo>/.automation/runtime/controller.lock
+log_dir   -> <repo>/.automation/runtime/logs
+```
+
+Earlier runs started from `.automation/` and wrote to `.automation/.automation/runtime/`. To move
+that state into the canonical location:
+
+```
+python controller.py runtime-migrate            # plan only (default); prints both locations and row counts
+python controller.py runtime-migrate --apply    # back up, then copy
+```
+
+- If only the legacy database holds state, `--apply` backs it up to `<repo>/.automation/runtime/backups/`, copies it into the canonical path, and copies log files that do not already exist there.
+- If both databases hold state, the command stops and changes nothing. Merge manually.
+- The legacy files are never deleted. Canonical log files are never overwritten.
+
+### Suggestion outcomes
+
+Each suggestion session records an `outcome` in `suggestion_sessions`, together with
+`response_chars`, `suggestions_parsed` and `suggestions_skipped`:
+
+| Outcome | Meaning |
+|---|---|
+| `persisted` | At least one new suggestion was stored as `pending_approval` |
+| `duplicate` | The model proposed suggestions, but all matched existing titles or fingerprints |
+| `no_suggestion` | The model returned an empty array; no credible suggestion was found |
+| `validation_failed` | The response was not a valid suggestion array |
+| `invocation_failed` | The CLI returned a non-zero exit or the call failed |
+| `rate_limited` | The CLI reported a rate limit |
+
+Raw model responses and token or cost metadata are not stored. Only the response length is kept.
+
+Every attempted live inference consumes the single daily analysis session, including outcomes that
+store nothing. Dry-run and blocked attempts before inference do not consume it. Quota is never reset
+or retried automatically.
+
+### Suggestion context
+
+The context is assembled in this order, under an 8,000-character budget: `CLAUDE.md`, the module map,
+changed ValueMapper files (automation files are excluded), recent commits, and known issues. Sections
+are added until the budget is reached, so later sections may be dropped. The known-issues file is
+the first to be cut when the budget is tight.
+
+---
+
+### 7a. Live suggestion pilot (single manual call)
+
+`suggest --pilot-suggest-once` performs exactly one live Haiku call to generate one feature
+suggestion, stored as `pending_approval`. Global `dry_run` stays `true` in `config.json`; the
+override applies only to this invocation.
+
+```
+python controller.py suggest --pilot-suggest-once
+```
+
+Restrictions enforced before and during the call:
+
+- Claude executable: PATH first, then `%USERPROFILE%\.local\bin\claude.exe`. The absolute path is used for auth and inference.
+- The CLI's `--help` must document every restriction flag; otherwise the pilot refuses before any quota is consumed.
+- `claude auth status --json` must show a `claude.ai` login on a `pro`/`max`/`team` subscription, not expired. API-key auth is refused. `ANTHROPIC_API_KEY`, `GH_TOKEN` and `GITHUB_TOKEN` are removed from the child environment.
+- Model `haiku`; one invocation, no retries; `--tools ""`, `--disallowedTools "mcp__*"`, `--safe-mode` (disables CLAUDE.md auto-loading, hooks, skills and MCP servers), `--restricted` (ignores user/project/local settings), `--strict-mcp-config` with an empty MCP config, `--disable-slash-commands`, `--no-session-persistence`, `--permission-prompts none`, `--max-budget-usd 0.50`.
+- `--bare` is deliberately not used: its help text states that Anthropic auth is limited to `ANTHROPIC_API_KEY` or `apiKeyHelper`, so a Team/OAuth login would not work with it.
+- Hook and context-loading suppression is verified by flag presence in `--help` and by argv tests. Runtime suppression has not been observed, because that requires a live call.
+- One invocation does not guarantee exactly one internal model request. The CLI may retry or fall back internally; the pilot only guarantees one call from the controller, and rejects any response that reports more than one turn.
+- Prompt sent on stdin; working directory is an empty temporary directory outside the repository.
+- Repository context capped at 8,000 characters. Response must be a single turn; a multi-turn or non-JSON response is rejected.
+- Quota (daily suggestion session), duplicate detection (DB and GitHub `ai-suggested` issues, read-only), emergency stop and circuit breaker checks all apply as in `suggest`.
+- `--max-turns` is not passed: this CLI build does not document it. The single-turn limit is enforced by disabled tools plus the `num_turns` check on the response.
+
+The command prints a JSON report: status, model, `ai_calls`, auth summary (no account identifiers),
+token usage and duration from the CLI envelope, the stored suggestion, and remaining daily quota.
+Nothing is published; use `approve-suggestion` and `publish-suggestion` afterwards.
+
 ---
 
 ## 8. Bug Fix Approval Workflow
@@ -312,6 +393,102 @@ All commands: `python .automation/controller.py <command> [options]`
 6. Publish draft PR:
    python controller.py publish-pr <draft_id>
 ```
+
+---
+
+## 8a. Supervised Implementation Pilot (Phase 9.8)
+
+The supervised pilot provides a manually-triggered, single-use path for AI-assisted
+patch generation and code review. All safety flags remain unchanged (`dry_run=true`,
+`isolation_verified=false`, `pilot_mode=true`, `auto_publish_enabled=false`).
+
+### Workflow
+
+```
+approved task
+    │
+    ▼  impl-pilot (one Sonnet call, no tools)
+patch_proposed  ──  proposed_patches row  ──  show-patch to inspect
+    │
+    ▼  review-pilot (one Sonnet call, no tools)
+reviewed        ──  reviews row  ──  gate: review_changes_required or review_passed
+                                     warning gate overrides AI result
+```
+
+### Step 1 — Generate a proposed patch
+
+```powershell
+# Requires the task to be in 'approved' status
+python controller.py impl-pilot <task_id>
+```
+
+Consumes one `daily_impl` quota slot. Saves diff to `proposed_patches` table;
+sets task status to `patch_proposed`. Never applies the patch.
+
+### Step 2 — Inspect the patch
+
+```powershell
+python controller.py show-patch <patch_id>
+# To view only metadata without the diff:
+python controller.py show-patch <patch_id> --no-diff
+```
+
+Read-only. Shows `scope_ok`, `risk_level`, `scope_violations`, cost metadata,
+and any linked review result.
+
+### Step 3 — Run supervised code review
+
+```powershell
+# Pass each new compiler warning with --warning (repeatable)
+python controller.py review-pilot <task_id> \
+  --patch-id <patch_id> \
+  --test-count 25 \
+  --warning "CS8604 line 137: Possible null reference argument for parameter 'method'" \
+  --warning "CS8604 line 169: Possible null reference argument for parameter 'method'" \
+  --warning "CS8604 line 183: Possible null reference argument for parameter 'method'"
+```
+
+Consumes one `daily_review` quota slot. Stores review record; sets task status to
+`reviewed`. Updates the PR review gate if a draft exists.
+
+### Warning gate
+
+**New compiler warnings block PR readiness independently of the AI review result.**
+If any `--warning` values are passed, `pr_ready=False` and `gate=review_changes_required`
+regardless of whether the AI says `passed`.
+
+### Verified live execution (2026-12-25)
+
+| Field | Value |
+|-------|-------|
+| Task | `02d9c79cdb2c5847` — Fix CS8625/CS8600 nullable annotations |
+| Patch | `b4cd47ae-c913-4eb0-a665-ff316f72c2a9` |
+| Patch scope_ok | true |
+| Build | succeeded |
+| Tests | 25/25 passing |
+| New warnings | 3 × CS8604 at lines 137, 169, 183 |
+| `ai_result` | `changes_required` |
+| `warnings_blocked` | `True` |
+| `pr_ready` | `False` |
+| `gate` | `review_changes_required` |
+
+**Next step**: resolve the 3 CS8604 warnings before this patch can be published.
+The warnings are downstream effects of promoting `PropertyInfo src = null` to
+`PropertyInfo? src = null` — the nullable local is passed to `Expression.Call` which
+expects a non-nullable `MethodInfo`. A null guard or cast at lines 137, 169, 183 is required.
+
+### Limitations
+
+- `isolation_verified=false` — the worktree isolation architecture is documented but
+  not yet enabled. The pilot command bypasses this gate intentionally.
+- `dry_run=true` — no git commits, pushes, or GitHub writes are performed.
+- One invocation per command; zero retries. If the AI call fails, the quota slot is
+  consumed and the operator must investigate before re-running.
+- SQLite I/O errors after quota reservation are reported as `failed` without
+  automatically retrying; the operator must check `show-patch` and re-run if the
+  review record was not persisted.
+- A `review_changes_required` gate blocks `publish-pr` at both pre-lock and
+  inside-lock checks in `pr_publisher.py`.
 
 ---
 

@@ -29,19 +29,27 @@ def _git_cmd(args: list[str], cwd: str | None = None, check: bool = True) -> sub
 
 
 def _resolve_worktree_base(cfg: dict) -> str:
-    """Resolve worktree_base to an absolute path and verify it's outside the repo."""
+    """Resolve worktree_base to an absolute real path and verify it's outside the repo.
+
+    Uses os.path.realpath() to follow symlinks and Windows directory junctions so a
+    junction pointing inside the repo is rejected even if the configured path looks external.
+    """
     base = cfg.get("impl_runner", {}).get("worktree_base", "../automation-worktrees")
     if os.path.isabs(base):
         abs_base = os.path.normpath(base)
     else:
         abs_base = os.path.normpath(os.path.join(_REPO_ROOT, base))
 
-    repo_norm = os.path.normcase(_REPO_ROOT) + os.sep
-    base_norm = os.path.normcase(abs_base)
-    if base_norm.startswith(repo_norm) or base_norm == os.path.normcase(_REPO_ROOT):
+    # Resolve symlinks and Windows junctions before comparing against repo root
+    real_base = os.path.realpath(abs_base)
+    real_repo = os.path.realpath(_REPO_ROOT)
+
+    repo_norm = os.path.normcase(real_repo) + os.sep
+    base_norm = os.path.normcase(real_base)
+    if base_norm.startswith(repo_norm) or base_norm == os.path.normcase(real_repo):
         raise WorktreeError(
-            f"worktree_base '{abs_base}' must be outside the repository root '{_REPO_ROOT}'. "
-            "Set a path like '../automation-worktrees' in config."
+            f"worktree_base '{abs_base}' resolves inside the repository root '{real_repo}'. "
+            "Set a path like '../ValueMapper-Automation-Worktrees' in config."
         )
     return abs_base
 

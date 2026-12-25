@@ -64,7 +64,7 @@ def test_worktree_base_inside_repo_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(wm_mod, "_REPO_ROOT", str(tmp_path))
     inside_path = str(tmp_path / "subdir" / "worktrees")
     cfg_bad = {"impl_runner": {"worktree_base": inside_path}}
-    with pytest.raises(WorktreeError, match="outside the repository root"):
+    with pytest.raises(WorktreeError, match="resolves inside the repository root"):
         _resolve_worktree_base(cfg_bad)
 
 
