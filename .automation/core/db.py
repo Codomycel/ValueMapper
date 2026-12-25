@@ -302,6 +302,70 @@ def init_schema_v9(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+_SCHEMA_V10 = """
+CREATE TABLE IF NOT EXISTS github_issue_records (
+    record_id    TEXT PRIMARY KEY,
+    source_type  TEXT NOT NULL,
+    source_id    TEXT NOT NULL,
+    fingerprint  TEXT NOT NULL,
+    issue_number INTEGER,
+    issue_url    TEXT,
+    repo         TEXT NOT NULL DEFAULT 'Codomycel/ValueMapper',
+    status       TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_admission_records (
+    record_id    TEXT PRIMARY KEY,
+    source_type  TEXT NOT NULL,
+    source_id    TEXT NOT NULL,
+    task_id      TEXT,
+    decision     TEXT NOT NULL,
+    reason       TEXT,
+    created_at   TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v10(conn: sqlite3.Connection) -> None:
+    """Idempotent. Adds github_issue_records and task_admission_records tables."""
+    conn.executescript(_SCHEMA_V10)
+    conn.commit()
+
+
+_SCHEMA_V11 = """
+CREATE TABLE IF NOT EXISTS candidate_branches (
+    branch_id     TEXT PRIMARY KEY,
+    task_id       TEXT NOT NULL REFERENCES tasks(task_id),
+    patch_id      TEXT NOT NULL,
+    branch_name   TEXT NOT NULL,
+    commit_sha    TEXT,
+    pushed_at     TEXT,
+    ci_status     TEXT NOT NULL DEFAULT 'pending',
+    ci_checked_at TEXT,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS merge_records (
+    merge_id       TEXT PRIMARY KEY,
+    task_id        TEXT NOT NULL,
+    pr_number      INTEGER NOT NULL,
+    reviewer_login TEXT NOT NULL,
+    merge_sha      TEXT,
+    linked_issue   INTEGER,
+    issue_closed   INTEGER NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL,
+    created_at     TEXT NOT NULL
+);
+"""
+
+
+def init_schema_v11(conn: sqlite3.Connection) -> None:
+    """Idempotent. Adds candidate_branches and merge_records tables."""
+    conn.executescript(_SCHEMA_V11)
+    conn.commit()
+
+
 def recover_incomplete_attempts(conn: sqlite3.Connection) -> int:
     """Mark attempts that never completed as 'interrupted'. Returns count updated."""
     cur = conn.execute(

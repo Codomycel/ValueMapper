@@ -198,6 +198,47 @@ class GhCliAdapter:
         except (GithubAdapterError, KeyError, json.JSONDecodeError):
             return None
 
+    def get_pr_reviews(self, pr_number: int) -> list:
+        """Return list of review dicts {state, author: {login}, submittedAt} for a PR."""
+        raw = self._gh("pr", "view", str(pr_number), "--json", "reviews")
+        data = json.loads(raw)
+        return data.get("reviews", [])
+
+    def get_pr_check_runs(self, pr_number: int) -> list:
+        """Return list of {name, status, conclusion} for a PR's checks."""
+        raw = self._gh("pr", "checks", str(pr_number),
+                       "--json", "name,status,conclusion")
+        return json.loads(raw or "[]")
+
+    def merge_pr(self, pr_number: int, merge_method: str = "merge") -> dict:
+        """Merge a PR. merge_method must be 'merge', 'squash', or 'rebase'."""
+        if merge_method not in ("merge", "squash", "rebase"):
+            raise GithubAdapterError(f"Invalid merge_method: {merge_method!r}")
+        raw = self._gh("pr", "merge", str(pr_number),
+                       f"--{merge_method}", "--auto",
+                       "--json", "number,title,state")
+        return json.loads(raw)
+
+    def close_issue(self, issue_number: int, comment: str = "") -> bool:
+        """Close a GitHub issue. Posts comment first if provided."""
+        if comment:
+            self._gh("issue", "comment", str(issue_number), "--body", comment)
+        self._gh("issue", "close", str(issue_number))
+        return True
+
+    def push_branch(self, branch_name: str, remote: str = "origin") -> str:
+        """Push a local branch to remote. Refuses protected branches."""
+        if branch_name in ("main", "master"):
+            raise GithubAdapterError(f"Cannot push to protected branch '{branch_name}'")
+        import subprocess as _sp
+        proc = _sp.run(
+            ["git", "push", remote, branch_name, "--force-with-lease"],
+            capture_output=True, text=True, timeout=60,
+        )
+        if proc.returncode != 0:
+            raise GithubAdapterError(f"git push failed: {proc.stderr.strip()}")
+        return branch_name
+
 
 class MockGithubAdapter:
     """Injectable mock for tests — never calls gh CLI.
@@ -206,6 +247,8 @@ class MockGithubAdapter:
     existing_bodies: dict[int, str] mapping issue_number → body text for pre-seeding.
     existing_prs: list[dict] with keys 'pr' (GithubPR) and 'body' (str) for pre-seeded PRs.
     remote_main_sha: str | None — simulated remote HEAD for stale-branch checks.
+    reviews: dict[int, list] — pre-seeded PR reviews keyed by pr_number.
+    check_runs: dict[int, list] — pre-seeded check runs keyed by pr_number.
     """
 
     def __init__(
@@ -214,9 +257,16 @@ class MockGithubAdapter:
         existing_bodies: dict = None,
         existing_prs: list = None,
         remote_main_sha: str | None = None,
+        reviews: dict = None,
+        check_runs: dict = None,
     ):
         self._issues = list(existing_issues or [])
         self._bodies: dict[int, str] = dict(existing_bodies or {})
+        self._reviews: dict[int, list] = dict(reviews or {})
+        self._check_runs: dict[int, list] = dict(check_runs or {})
+        self._merged_prs: list[int] = []
+        self._closed_issues: list[int] = []
+        self._pushed_branches: list[str] = []
         self._prs: list[dict] = list(existing_prs or [])  # each: {"pr": GithubPR, "body": str}
         self._remote_main_sha = remote_main_sha
         self.created = []
@@ -305,6 +355,28 @@ class MockGithubAdapter:
 
     def get_remote_main_sha(self, base_branch: str = "main") -> str | None:
         return self._remote_main_sha
+
+    def get_pr_reviews(self, pr_number: int) -> list:
+        return list(self._reviews.get(pr_number, []))
+
+    def get_pr_check_runs(self, pr_number: int) -> list:
+        return list(self._check_runs.get(pr_number, []))
+
+    def merge_pr(self, pr_number: int, merge_method: str = "merge") -> dict:
+        if merge_method not in ("merge", "squash", "rebase"):
+            raise GithubAdapterError(f"Invalid merge_method: {merge_method!r}")
+        self._merged_prs.append(pr_number)
+        return {"number": pr_number, "title": "mock", "state": "merged"}
+
+    def close_issue(self, issue_number: int, comment: str = "") -> bool:
+        self._closed_issues.append(issue_number)
+        return True
+
+    def push_branch(self, branch_name: str, remote: str = "origin") -> str:
+        if branch_name in ("main", "master"):
+            raise GithubAdapterError(f"Cannot push protected branch '{branch_name}'")
+        self._pushed_branches.append(branch_name)
+        return branch_name
 
 
 def _norm(title: str) -> str:

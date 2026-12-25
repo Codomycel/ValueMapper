@@ -20,46 +20,76 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 # IST 02:15 = UTC 20:45  |  IST 02:30 = UTC 21:00              |  IST 07:05 = UTC 01:35
 
 SCHEDULE_SPECS: list[dict] = [
+    # ── Night batch (IST 01:30–03:00) ─────────────────────────────────────────
     {
         "name": "Automation-ScanBugs",
         "description": "Daily deterministic bug detection scan at IST 01:30",
         "args": ["scan-bugs", "--trigger", "scheduled"],
-        "utc_time": "20:00:00",        # previous calendar day in UTC
-        "day_offset": -1,              # T-1 day in UTC = IST 01:30 same day
+        "utc_time": "20:00:00",   # IST 01:30 = UTC 20:00 previous day
+        "day_offset": -1,
     },
     {
         "name": "Automation-RunQueue",
-        "description": "Daily approved implementation queue at IST 02:00",
+        "description": "Generate patches for approved tasks at IST 02:00",
         "args": ["run-queue", "--trigger", "scheduled"],
-        "utc_time": "20:30:00",
+        "utc_time": "20:30:00",   # IST 02:00 = UTC 20:30 previous day
+        "day_offset": -1,
+    },
+    {
+        "name": "Automation-PushCandidates",
+        "description": "Apply and push scope-validated patches to GitHub for CI at IST 02:05",
+        "args": ["push-candidates", "--trigger", "scheduled"],
+        "utc_time": "20:35:00",   # IST 02:05 = UTC 20:35 previous day
         "day_offset": -1,
     },
     {
         "name": "Automation-ReviewQueue",
-        "description": "High-risk code reviews after implementation at IST 02:15",
+        "description": "High-risk AI code reviews after CI completes at IST 02:30",
         "args": ["review-queue", "--trigger", "scheduled"],
-        "utc_time": "20:45:00",
+        "utc_time": "21:00:00",   # IST 02:30 = UTC 21:00 previous day (25 min CI window)
         "day_offset": -1,
     },
     {
         "name": "Automation-AutoPublish",
-        "description": "Auto-publish eligible drafts at IST 02:30 (disabled by default)",
+        "description": "Create GitHub PRs for reviewed drafts at IST 02:45",
         "args": ["auto-publish-ready", "--trigger", "scheduled"],
-        "utc_time": "21:00:00",
+        "utc_time": "21:15:00",   # IST 02:45 = UTC 21:15 previous day
         "day_offset": -1,
     },
     {
+        "name": "Automation-MergeReady",
+        "description": "Merge PRs with human approval and passing CI at IST 03:00",
+        "args": ["merge-ready", "--trigger", "scheduled"],
+        "utc_time": "21:30:00",   # IST 03:00 = UTC 21:30 previous day
+        "day_offset": -1,
+    },
+    # ── Morning batch (IST 07:00–07:45) ───────────────────────────────────────
+    {
         "name": "Automation-Suggest",
-        "description": "Daily feature suggestion session at IST 07:00",
+        "description": "Daily Haiku feature suggestion session at IST 07:00",
         "args": ["suggest", "--trigger", "scheduled"],
-        "utc_time": "01:30:00",
+        "utc_time": "01:30:00",   # IST 07:00 = UTC 01:30
         "day_offset": 0,
     },
     {
         "name": "Automation-Report",
         "description": "Daily execution summary at IST 07:05",
         "args": ["report", "--trigger", "scheduled"],
-        "utc_time": "01:35:00",
+        "utc_time": "01:35:00",   # IST 07:05 = UTC 01:35
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-PublishIssues",
+        "description": "Publish validated suggestions and bugs as GitHub issues at IST 07:30",
+        "args": ["publish-issues", "--trigger", "scheduled"],
+        "utc_time": "02:00:00",   # IST 07:30 = UTC 02:00
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-AdmitTasks",
+        "description": "Admit eligible published issues as approved tasks at IST 07:45",
+        "args": ["admit-tasks", "--trigger", "scheduled"],
+        "utc_time": "02:15:00",   # IST 07:45 = UTC 02:15
         "day_offset": 0,
     },
 ]
