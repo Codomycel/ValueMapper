@@ -188,7 +188,7 @@ def test_run_queue_routes_to_impl_pilot_when_live(db_conn):
 
     captured = {}
 
-    def fake_run_impl_pilot(conn, cfg, task_id):
+    def fake_run_impl_pilot(conn, cfg, task_id, previous_review=None):
         captured["task_id"] = task_id
         return {"status": "patch_generated", "patch_id": "p-001"}
 
