@@ -276,4 +276,11 @@ namespace UnitTestXUnitNet6
         public int Id { get; set; }
         public List<string> Values { get; set; }
     }
+
+    public class WriteOnlySource
+    {
+        public string Name { get; set; }
+        private string _secret;
+        public string Secret { set { _secret = value; } }
+    }
 }
