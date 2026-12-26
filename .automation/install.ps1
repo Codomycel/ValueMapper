@@ -1,4 +1,4 @@
-# install.ps1 — Register automation scheduled tasks with Windows Task Scheduler.
+# install.ps1 -- Register automation scheduled tasks with Windows Task Scheduler.
 #
 # SAFETY: This script respects config.json dry_run. If dry_run=true the tasks
 # are NOT registered. The environment variable alone does not override config.
@@ -6,7 +6,7 @@
 # Usage: .\install.ps1 [-SchedulesDir <path>] [-ConfigPath <path>]
 #
 # IMPORTANT: Do not run this script until live activation is confirmed.
-# See .automation/README.md — Live Activation Checklist.
+# See .automation/README.md -- Live Activation Checklist.
 
 param(
     [string]$SchedulesDir = "$PSScriptRoot\schedules",
@@ -16,10 +16,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-# Read config dry_run (authoritative — env var does not override)
+# Read config dry_run (authoritative -- env var does not override)
 $cfg = Get-Content $ConfigPath | ConvertFrom-Json
 if ($cfg.dry_run -eq $true) {
-    Write-Warning "config.json dry_run=true — scheduled tasks will NOT be registered."
+    Write-Warning "config.json dry_run=true -- scheduled tasks will NOT be registered."
     Write-Host "To generate XML files only, run: python scheduler.py --write-xmls"
     exit 0
 }
