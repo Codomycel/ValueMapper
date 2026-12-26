@@ -468,11 +468,11 @@ namespace ValueMapperUtility
 
                 var srcParamDict = Expression.Parameter(typeof(TSource), "s");
                 var srcPropExprDict = Expression.Property(srcParamDict, srcProp);
-                var dictGetterBody = Expression.Call(
-                    null,
-                    dictCopyMethod,
-                    Expression.Convert(srcPropExprDict,
-                        typeof(IDictionary<,>).MakeGenericType(dictArgs[0], dictArgs[1])));
+                var iDictType = typeof(IDictionary<,>).MakeGenericType(dictArgs[0], dictArgs[1]);
+                Expression dictCastExpr = iDictType.IsAssignableFrom(srcProp.PropertyType)
+                    ? (Expression)Expression.Convert(srcPropExprDict, iDictType)
+                    : Expression.TypeAs(srcPropExprDict, iDictType);
+                var dictGetterBody = Expression.Call(null, dictCopyMethod, dictCastExpr);
                 var dictGetterExpr = Expression.Lambda<Func<TSource, object>>(
                     Expression.Convert(dictGetterBody, typeof(object)), srcParamDict);
                 var dictGetter = dictGetterExpr.Compile();

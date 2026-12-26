@@ -841,5 +841,33 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void Map_DictionaryFromIReadOnlyDict_ShouldNotThrow()
+        {
+            // Regression for #49: Expression.Convert on a source property whose type is not IDictionary<K,V>
+            // (e.g. IReadOnlyDictionary) threw InvalidCastException. After fix, TypeAs returns null safely.
+            var source = new IReadOnlyDictSourceObject
+            {
+                Id = 1,
+                Labels = new Dictionary<string, string> { ["env"] = "prod" }
+            };
+
+            var ex = Record.Exception(() => ValueMapper.Map<IReadOnlyDictSourceObject, DictDestObject>(source));
+            Assert.Null(ex);
+        }
+
+        [Fact]
+        public void Map_DictionaryFromIReadOnlyDict_NullSource_ReturnsNullDest()
+        {
+            // Regression for #49: null IReadOnlyDictionary source should produce null dest dictionary
+            var source = new IReadOnlyDictSourceObject { Id = 2, Labels = null };
+
+            var dest = ValueMapper.Map<IReadOnlyDictSourceObject, DictDestObject>(source);
+
+            Assert.NotNull(dest);
+            Assert.Equal(2, dest.Id);
+            Assert.Null(dest.Labels);
+        }
     }
 }
