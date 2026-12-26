@@ -751,9 +751,6 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void GetMap_ConcurrentClearAndMap_NeverReturnsStaleMap()
         {
-            // Verifies that StaticMapper.GetMap() rebuilds atomically:
-            // no thread should ever execute with a null/stale mapping action
-            // while another thread is rebuilding after Clear().
             var errors = new ConcurrentBag<string>();
             int iterations = 200;
 
@@ -840,6 +837,74 @@ namespace UnitTestXUnitNet6
             Assert.Equal("Hi", dest.Name);
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
+        }
+
+        [Fact]
+        public void Map_DeepNestedObject_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new DeepSourceObject
+            {
+                Id = 7,
+                Name = "DeepTest",
+                Child = new DeepSourceChild
+                {
+                    ChildId = 77,
+                    Description = "ChildDesc",
+                    Metadata = null,
+                    Tags = new List<string> { "a", "b" },
+                    GrandChild = new DeepSourceGrandChild
+                    {
+                        GrandChildId = 777,
+                        IsActive = true,
+                        CreatedDate = new DateTime(2024, 1, 1)
+                    }
+                }
+            };
+
+            var dest = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
+
+            Assert.Equal(7, dest.Id);
+            Assert.Equal("DeepTest", dest.Name);
+            Assert.NotNull(dest.Child);
+            Assert.Equal(77, dest.Child.ChildId);
+            Assert.Equal("ChildDesc", dest.Child.Description);
+            Assert.NotNull(dest.Child.GrandChild);
+            Assert.Equal(777, dest.Child.GrandChild.GrandChildId);
+            Assert.True(dest.Child.GrandChild.IsActive);
+            Assert.Equal(new DateTime(2024, 1, 1), dest.Child.GrandChild.CreatedDate);
+        }
+
+        [Fact]
+        public void Map_NumericConversions_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new Source { Name = "42", Age = 100, City = "NYC" };
+            var dest = ValueMapper.Map<Source, Destination>(source);
+
+            Assert.Equal("42", dest.Name);
+            Assert.Equal(100, dest.Age);
+        }
+
+        [Fact]
+        public void Map_NestedPropertyWithNoDefaultCtor_DoesNotCrashMapping()
+        {
+            // Regression for #62: IsComplexType did not check for a parameterless constructor.
+            // MakeGenericMethod with a type missing new() threw ArgumentException, crashing
+            // the entire mapping for all properties, not just the unmappable nested property.
+            var source = new ParentWithNoDefaultCtorChild
+            {
+                Id = 7,
+                Title = "Test",
+                Child = new NoDefaultCtorChild(42) { Name = "child" }
+            };
+
+            // Must not throw — primitive properties should still be mapped
+            var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
+
+            Assert.NotNull(dest);
+            Assert.Equal(7, dest.Id);
+            Assert.Equal("Test", dest.Title);
+            // Child is skipped (no default ctor), not a crash
+            Assert.Null(dest.Child);
         }
     }
 }

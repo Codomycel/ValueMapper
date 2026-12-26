@@ -228,4 +228,26 @@ namespace UnitTestXUnitNet6
         public List<List<string>> NestedTags { get; set; }
         public DeepDestinationGrandChild GrandChild { get; set; }
     }
+
+    // Models for testing complex property types without a parameterless constructor
+    public class NoDefaultCtorChild
+    {
+        public NoDefaultCtorChild(int id) { Id = id; }
+        public int Id { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class ParentWithNoDefaultCtorChild
+    {
+        public int Id { get; set; }
+        public string Title { get; set; }
+        public NoDefaultCtorChild Child { get; set; }
+    }
+
+    public class ParentWithNoDefaultCtorChildDst
+    {
+        public int Id { get; set; }
+        public string Title { get; set; }
+        public NoDefaultCtorChild Child { get; set; }
+    }
 } 
