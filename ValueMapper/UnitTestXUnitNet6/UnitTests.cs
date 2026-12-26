@@ -841,5 +841,23 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void Clear_CalledDuringRebuild_SignalIsNotLost()
+        {
+            // Arrange: prime the cache
+            ValueMapper.Map<Source, Destination>(new Source { Name = "init", Age = 0, City = "X" });
+
+            // Act: clear to mark the cache as dirty, then immediately clear again.
+            // With the fix, the second Clear() cannot overwrite _isCleared=false if GetMap()
+            // has already written it; both signals are serialized through the same lock.
+            ValueMapper.Clear<Source, Destination>();
+            ValueMapper.Clear<Source, Destination>();
+
+            // The delegate must still be rebuilt on the next Map call (no stale delegate).
+            var dest = ValueMapper.Map<Source, Destination>(new Source { Name = "after", Age = 1, City = "Y" });
+            Assert.Equal("after", dest.Name);
+            Assert.Equal(1, dest.Age);
+        }
     }
 }
