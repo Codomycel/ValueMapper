@@ -20,7 +20,7 @@ namespace ValueMapperUtility
     internal static class StaticMapper<TSource, TDestination> where TDestination : new()
     {
         // Static field to hold the mapping function - not readonly so it can be updated
-        public static Action<TSource, TDestination, ISet<string>> Map;
+        public static Action<TSource, TDestination, ISet<string>?> Map;
 
         // Flag to track if this mapper has been cleared
         private static volatile bool _isCleared = false;
@@ -38,7 +38,7 @@ namespace ValueMapperUtility
         }
 
         // Gets the map, rebuilding it if it has been cleared
-        public static Action<TSource, TDestination, ISet<string>> GetMap()
+        public static Action<TSource, TDestination, ISet<string>?> GetMap()
         {
             if (_isCleared)
             {
@@ -58,7 +58,7 @@ namespace ValueMapperUtility
     internal static class Converter<TSource, TDest>
     {
         // Static field to hold the conversion function
-        public static readonly Func<TSource, TDest> Convert;
+        public static readonly Func<TSource, TDest>? Convert;
 
         // Static constructor runs exactly once per type pair
         static Converter()
@@ -119,7 +119,7 @@ namespace ValueMapperUtility
         /// <summary>
         /// Maps a single source object to a new destination object
         /// </summary>
-        public static TDestination Map<TSource, TDestination>(TSource source, ISet<string> ignoredProperties = null)
+        public static TDestination Map<TSource, TDestination>(TSource source, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
@@ -141,7 +141,7 @@ namespace ValueMapperUtility
         /// <summary>
         /// Maps a collection of source objects to a list of destination objects
         /// </summary>
-        public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, ISet<string> ignoredProperties = null)
+        public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
             if (list == null) throw new ArgumentNullException(nameof(list));
@@ -215,7 +215,7 @@ namespace ValueMapperUtility
         }
 
         // This method is internal and called by StaticMapper's static constructor
-        internal static Action<TSource, TDestination, ISet<string>> BuildMap<TSource, TDestination>()
+        internal static Action<TSource, TDestination, ISet<string>?> BuildMap<TSource, TDestination>()
         {
             var srcProps = GetTypeProperties(typeof(TSource))
                               .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
@@ -231,7 +231,7 @@ namespace ValueMapperUtility
                     continue;
 
                 // Determine source property
-                PropertyInfo src = null;
+                PropertyInfo? src = null;
                 var attrDst = dst.GetCustomAttribute<ValueMapperMappingAttribute>(true);
                 if (attrDst != null)
                 {
@@ -268,7 +268,7 @@ namespace ValueMapperUtility
                     var setterExpr = Expression.Lambda<Action<TDestination, object>>(
                         Expression.Call(
                             dstParam,
-                            dst.GetSetMethod(true),
+                            dst.GetSetMethod(true)!,
                             Expression.Convert(valParam, dstType)
                         ),
                         dstParam,
@@ -336,7 +336,7 @@ namespace ValueMapperUtility
                 // Compile setter
                 var parDst = Expression.Parameter(typeof(TDestination), "d");
                 var parVal = Expression.Parameter(dstType, "v");
-                var setterCall = Expression.Call(parDst, dst.GetSetMethod(true), parVal);
+                var setterCall = Expression.Call(parDst, dst.GetSetMethod(true)!, parVal);
 
                 // Get or create the conversion function
                 var isNullable = !IsNonNullable(dstType);
@@ -390,7 +390,7 @@ namespace ValueMapperUtility
                 // Create a copy delegate
                 var copyMethod = typeof(ValueMapper).GetMethod(
                     nameof(CopyList),
-                    BindingFlags.NonPublic | BindingFlags.Static)
+                    BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(elementType);
 
                 // Create a getter that clones the source collection
@@ -415,7 +415,7 @@ namespace ValueMapperUtility
                 var setterExpr = Expression.Lambda<Action<TDestination, object>>(
                     Expression.Call(
                         dstParam,
-                        dstProp.GetSetMethod(true),
+                        dstProp.GetSetMethod(true)!,
                         Expression.Convert(valueParam, dstType)
                     ),
                     dstParam, valueParam
@@ -442,7 +442,7 @@ namespace ValueMapperUtility
             var setterExprDirect = Expression.Lambda<Action<TDestination, object>>(
                 Expression.Call(
                     dstParamDirect,
-                    dstProp.GetSetMethod(true),
+                    dstProp.GetSetMethod(true)!,
                     Expression.Convert(valueParamDirect, dstType)
                 ),
                 dstParamDirect, valueParamDirect
@@ -549,7 +549,7 @@ namespace ValueMapperUtility
                     return;
 
                 var setter = (Action<TDestination, T>)mapping.Setter;
-                setter(dest, value);
+                setter(dest, value!);
             }
             catch (ArgumentException)
             {
@@ -579,7 +579,7 @@ namespace ValueMapperUtility
                     return;
 
                 var setter = (Action<TDestination, object>)mapping.Setter;
-                setter(dest, value);
+                setter(dest, value!);
             }
             catch (ArgumentException)
             {
@@ -642,10 +642,10 @@ namespace ValueMapperUtility
                 var getterMethod = typeof(ValueMapper).GetMethod(nameof(CreateConvertingGetter),
                     BindingFlags.NonPublic | BindingFlags.Static);
 
-                var genericGetterMethod = getterMethod.MakeGenericMethod(
+                var genericGetterMethod = getterMethod!.MakeGenericMethod(
                     typeof(TSource), srcType, dstType);
 
-                getter = (Delegate)genericGetterMethod.Invoke(null, new object[] { getterTyped, converter });
+                getter = (Delegate)genericGetterMethod.Invoke(null, new object[] { getterTyped, converter })!;
 
                 // Create the setter
                 var setterExpr = Expression.Lambda(
@@ -671,7 +671,7 @@ namespace ValueMapperUtility
         }
 
         // Builds a converter between two types using static generic caching
-        internal static Func<TSource, TDest> BuildConverter<TSource, TDest>()
+        internal static Func<TSource, TDest>? BuildConverter<TSource, TDest>()
         {
             Type srcType = typeof(TSource);
             Type dstType = typeof(TDest);
@@ -679,11 +679,11 @@ namespace ValueMapperUtility
             // Identity converter for same types
             if (srcType == dstType)
             {
-                return x => (TDest)(object)x;
+                return x => ((TDest)(object)x!)!;
             }
 
             // Handle nullable destination types
-            Type dstNullable = Nullable.GetUnderlyingType(dstType);
+            Type? dstNullable = Nullable.GetUnderlyingType(dstType);
             if (dstNullable != null)
             {
                 // Create an appropriate nullable wrapper
@@ -696,7 +696,7 @@ namespace ValueMapperUtility
                 // String to enum conversion
                 return (TSource source) =>
                 {
-                    string value = source as string;
+                    string? value = source as string;
                     if (string.IsNullOrEmpty(value))
                         return (TDest)Enum.ToObject(dstType, 0);
                     return (TDest)Enum.Parse(dstType, value, true);
@@ -708,7 +708,7 @@ namespace ValueMapperUtility
                 return (TSource source) =>
                 {
                     if (source == null)
-                        return default;
+                        return default!;
                     return (TDest)Enum.ToObject(dstType, source);
                 };
             }
@@ -718,8 +718,8 @@ namespace ValueMapperUtility
                 return (TSource source) =>
                 {
                     if (source == null)
-                        return default;
-                    return (TDest)(object)source.ToString();
+                        return default!;
+                    return (TDest)(object)source.ToString()!;
                 };
             }
             else if ((IsNumeric(srcType) || srcType == typeof(string)) &&
@@ -736,7 +736,7 @@ namespace ValueMapperUtility
             }
             catch
             {
-                return default;
+                return default!;
             }
         }
 
@@ -748,8 +748,8 @@ namespace ValueMapperUtility
                 nameof(BuildNullableConverterInternal),
                 BindingFlags.NonPublic | BindingFlags.Static);
 
-            var genericMethod = method.MakeGenericMethod(typeof(TSource), underlyingType);
-            return (Func<TSource, TDest>)genericMethod.Invoke(null, null);
+            var genericMethod = method!.MakeGenericMethod(typeof(TSource), underlyingType);
+            return (Func<TSource, TDest>)genericMethod.Invoke(null, null)!;
         }
 
         // Helper for building nullable converters
@@ -759,11 +759,11 @@ namespace ValueMapperUtility
             // Get a converter to the underlying type
             var innerConverter = Converter<TSource, TDest>.Convert;
 
-            return x => x == null ? (TDest?)null : innerConverter(x);
+            return x => x == null ? (TDest?)null : innerConverter!(x);
         }
 
         // Builds a numeric or string converter
-        private static Func<TSource, TDest> BuildNumericOrStringConverter<TSource, TDest>()
+        private static Func<TSource, TDest>? BuildNumericOrStringConverter<TSource, TDest>()
         {
             Type srcType = typeof(TSource);
             Type dstType = typeof(TDest);
@@ -773,19 +773,19 @@ namespace ValueMapperUtility
             var method = typeof(Convert).GetMethod(methodName, new[] { srcType });
 
             if (method == null)
-                return default;
+                return null;
 
             return (TSource source) =>
             {
                 try
                 {
                     if (source == null)
-                        return default;
-                    return (TDest)method.Invoke(null, new object[] { source });
+                        return default!;
+                    return (TDest)method.Invoke(null, new object[] { source })!;
                 }
                 catch
                 {
-                    return default;
+                    return default!;
                 }
             };
         }
@@ -800,12 +800,12 @@ namespace ValueMapperUtility
                 try
                 {
                     if (source == null)
-                        return default;
+                        return default!;
                     return (TDest)Convert.ChangeType(source, dstType);
                 }
                 catch
                 {
-                    return default;
+                    return default!;
                 }
             };
         }
@@ -818,12 +818,12 @@ namespace ValueMapperUtility
                 nameof(GetGenericConverter),
                 BindingFlags.NonPublic | BindingFlags.Static);
 
-            var genericMethod = method.MakeGenericMethod(srcType, dstType);
-            return (Delegate)genericMethod.Invoke(null, null);
+            var genericMethod = method!.MakeGenericMethod(srcType, dstType);
+            return (Delegate)genericMethod.Invoke(null, null)!;
         }
 
         // Helper to get a converter from the static generic cache
-        private static Func<TSource, TDest> GetGenericConverter<TSource, TDest>()
+        private static Func<TSource, TDest>? GetGenericConverter<TSource, TDest>()
         {
             return Converter<TSource, TDest>.Convert;
         }
@@ -864,7 +864,7 @@ namespace ValueMapperUtility
         private static Type GetElementType(Type collectionType)
         {
             if (collectionType.IsArray)
-                return collectionType.GetElementType();
+                return collectionType.GetElementType()!;
 
             if (collectionType.IsGenericType)
                 return collectionType.GetGenericArguments()[0];
@@ -932,7 +932,7 @@ namespace ValueMapperUtility
 
             if (mapMethod == null)
             {
-                return new MappingEntry<TSource, TDestination>(name, null, null, dstType, true);
+                return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
             }
 
             // Create getter that performs deep mapping
@@ -942,14 +942,14 @@ namespace ValueMapperUtility
                 {
                     var sourceValue = srcProp.GetValue(source);
                     if (sourceValue == null)
-                        return null;
+                        return null!;
 
                     // Use reflection to call the generic Map method
-                    return mapMethod.Invoke(null, new object[] { sourceValue, null });
+                    return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
                 }
                 catch
                 {
-                    return null;
+                    return null!;
                 }
             };
 
@@ -959,7 +959,7 @@ namespace ValueMapperUtility
             var setterExpr = Expression.Lambda<Action<TDestination, object>>(
                 Expression.Call(
                     dstParam,
-                    dstProp.GetSetMethod(true),
+                    dstProp.GetSetMethod(true)!,
                     Expression.Convert(valueParam, dstType)
                 ),
                 dstParam, valueParam
