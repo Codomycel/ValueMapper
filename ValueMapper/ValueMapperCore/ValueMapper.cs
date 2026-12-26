@@ -149,6 +149,25 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
+        /// Attempts to map a source object to a destination object without throwing.
+        /// Returns true and sets destination on success; returns false and sets destination to default on failure.
+        /// </summary>
+        public static bool TryMap<TSource, TDestination>(TSource source, out TDestination destination, ISet<string> ignoredProperties = null)
+            where TDestination : new()
+        {
+            try
+            {
+                destination = Map<TSource, TDestination>(source, ignoredProperties);
+                return true;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                destination = default;
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Maps a collection of source objects to a list of destination objects
         /// </summary>
         public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, ISet<string>? ignoredProperties = null)
