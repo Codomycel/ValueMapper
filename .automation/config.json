@@ -115,7 +115,7 @@
     "max_context_chars": 8000,
     "git_lookback_days": 30,
     "github_repo": "Codomycel/ValueMapper",
-    "issue_label": "ai-suggested",
+    "issue_label": "enhancement",
     "excluded_path_prefixes": ["bin/", "obj/", ".automation/", "docs/"],
     "excluded_extensions": [".generated.cs", ".nupkg", ".dll"]
   }
