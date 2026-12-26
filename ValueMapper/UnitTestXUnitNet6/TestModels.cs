@@ -296,4 +296,19 @@ namespace UnitTestXUnitNet6
         public int Id { get; set; }
         public string[] Tags { get; set; }
     }
+
+    // Models for testing nullable destination property mapping (bug #66)
+    public class NullableSourceObject
+    {
+        public int Score { get; set; }
+        public int? OptionalScore { get; set; }
+        public string Label { get; set; }
+    }
+
+    public class NullableDestinationObject
+    {
+        public int? Score { get; set; }
+        public int? OptionalScore { get; set; }
+        public int? ParsedLabel { get; set; }
+    }
 }

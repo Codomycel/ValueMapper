@@ -750,6 +750,15 @@ namespace ValueMapperUtility
             TSource source,
             TDestination dest)
         {
+            // Nullable<T>: TypeCode.Object but getter is typed Func<TSrc,T?> not Func<TSrc,object>.
+            // Generic delegates are invariant so the cast in InvokeMappingObject would fail.
+            // Use DynamicInvoke which works regardless of the concrete delegate type.
+            if (Nullable.GetUnderlyingType(mapping.DestType) != null)
+            {
+                InvokeMappingNullable(mapping, source, dest);
+                return;
+            }
+
             // For enums and complex types, use the object-based mapping
             if (mapping.DestType.IsEnum || Type.GetTypeCode(mapping.DestType) == TypeCode.Object)
             {
@@ -870,6 +879,27 @@ namespace ValueMapperUtility
             {
                 // Silently fail on other conversion errors
             }
+        }
+
+        // Nullable<T> mapping: DynamicInvoke works with any delegate type, bypassing invariance issues.
+        private static void InvokeMappingNullable<TSource, TDestination>(
+            in MappingEntry<TSource, TDestination> mapping,
+            TSource source,
+            TDestination dest)
+        {
+            try
+            {
+                var value = mapping.Getter.DynamicInvoke(source);
+                if (value == null && !mapping.IsNullable)
+                    return;
+                mapping.Setter.DynamicInvoke(dest, value);
+            }
+            catch (System.Reflection.TargetInvocationException tie) when (tie.InnerException is ArgumentException)
+            {
+                throw tie.InnerException;
+            }
+            catch (ArgumentException) { throw; }
+            catch { }
         }
 
         // Creates a strongly-typed property mapping
