@@ -168,6 +168,19 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
+        /// Maps source properties onto an existing destination instance without constructing a new one.
+        /// Returns the same destination reference for fluent chaining.
+        /// </summary>
+        public static TDestination MapToExisting<TSource, TDestination>(TSource source, TDestination destination, ISet<string> ignoredProperties = null)
+            where TDestination : new()
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            StaticMapper<TSource, TDestination>.GetMap()(source, destination, ignoredProperties);
+            return destination;
+        }
+
+        /// <summary>
         /// Maps a collection of source objects to a list of destination objects
         /// </summary>
         public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, ISet<string>? ignoredProperties = null)
