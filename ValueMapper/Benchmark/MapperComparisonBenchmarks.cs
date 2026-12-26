@@ -4,7 +4,6 @@ using System.Linq;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using ValueMapperUtility;
-using AutoMapper;
 using Mapster;
 
 
@@ -13,10 +12,9 @@ namespace Benchmark
     [MemoryDiagnoser]
     public class MapperComparisonBenchmarks
     {
-        private TestSource _testObject;
-        private List<TestSource> _testCollection;
-        private IMapper _autoMapper;
-        private TestMapperImpl _mapperlyMapper;
+        private TestSource _testObject = null!;
+        private List<TestSource> _testCollection = null!;
+        private TestMapperImpl _mapperlyMapper = null!;
 
         [GlobalSetup]
         public void Setup()
@@ -45,13 +43,6 @@ namespace Benchmark
                     Flags = new[] { $"Flag{i}_1", $"Flag{i}_2" }
                 })
                 .ToList();
-
-            // Configure AutoMapper
-            var config = new MapperConfiguration(cfg =>
-            {
-                cfg.CreateMap<TestSource, TestDestination>();
-            });
-            _autoMapper = config.CreateMapper();
 
             // Configure Mapperly-like mapper manually
             _mapperlyMapper = new TestMapperImpl();
@@ -82,12 +73,6 @@ namespace Benchmark
         }
 
         [Benchmark]
-        public TestDestination AutoMapper()
-        {
-            return _autoMapper.Map<TestDestination>(_testObject);
-        }
-
-        [Benchmark]
         public TestDestination Mapster()
         {
             return _testObject.Adapt<TestDestination>();
@@ -103,12 +88,6 @@ namespace Benchmark
         public List<TestDestination> ValueMapperCollection()
         {
             return ValueMapperUtility.ValueMapper.MapList<TestSource, TestDestination>(_testCollection);
-        }
-
-        [Benchmark]
-        public List<TestDestination> AutoMapperCollection()
-        {
-            return _autoMapper.Map<List<TestDestination>>(_testCollection);
         }
 
         [Benchmark]
@@ -132,17 +111,6 @@ namespace Benchmark
         }
 
         [Benchmark]
-        public void AutoMapperWarmup()
-        {
-            var config = new MapperConfiguration(cfg =>
-            {
-                cfg.CreateMap<TestSource, TestDestination>();
-            });
-            var mapper = config.CreateMapper();
-            var result = mapper.Map<TestDestination>(_testObject);
-        }
-
-        [Benchmark]
         public void MapsterWarmup()
         {
             // Reset Mapster config
@@ -155,23 +123,23 @@ namespace Benchmark
         public class TestSource
         {
             public int Id { get; set; }
-            public string Name { get; set; }
-            public string Description { get; set; }
+            public string Name { get; set; } = string.Empty;
+            public string Description { get; set; } = string.Empty;
             public DateTime CreatedDate { get; set; }
             public bool IsActive { get; set; }
             public decimal Value { get; set; }
-            public string[] Flags { get; set; }
+            public string[] Flags { get; set; } = Array.Empty<string>();
         }
 
         public class TestDestination
         {
             public int Id { get; set; }
-            public string Name { get; set; }
-            public string Description { get; set; }
+            public string Name { get; set; } = string.Empty;
+            public string Description { get; set; } = string.Empty;
             public DateTime CreatedDate { get; set; }
             public bool IsActive { get; set; }
             public decimal Value { get; set; }
-            public string[] Flags { get; set; }
+            public string[] Flags { get; set; } = Array.Empty<string>();
         }
 
         // Interface for mapper (would use Mapperly in real implementation)
