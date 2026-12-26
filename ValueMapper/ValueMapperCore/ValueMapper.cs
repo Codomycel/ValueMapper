@@ -217,6 +217,25 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
+        /// Maps source items and appends them to an existing destination list.
+        /// Existing items in the destination list are preserved.
+        /// </summary>
+        public static void MapToExistingList<TSource, TDestination>(IEnumerable<TSource> source, List<TDestination> destination, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+
+            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            foreach (var item in source)
+            {
+                var dest = new TDestination();
+                mapFunc(item, dest, ignoredProperties);
+                destination.Add(dest);
+            }
+        }
+
+        /// <summary>
         /// Pre-warms the mapping cache for a specific TSource/TDestination pair
         /// </summary>
         public static void PreWarmMapping<TSource, TDestination>()

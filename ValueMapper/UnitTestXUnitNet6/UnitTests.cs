@@ -883,5 +883,68 @@ namespace UnitTestXUnitNet6
             Assert.Equal("42", dest.Name);
             Assert.Equal(100, dest.Age);
         }
+
+        [Fact]
+        public void MapToExistingList_AppendsToEmptyList()
+        {
+            var sources = new List<Source>
+            {
+                new Source { Name = "Alice", Age = 25, City = "Paris" },
+                new Source { Name = "Bob", Age = 30, City = "London" }
+            };
+            var destination = new List<Destination>();
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination);
+
+            Assert.Equal(2, destination.Count);
+            Assert.Equal("Alice", destination[0].Name);
+            Assert.Equal(25, destination[0].Age);
+            Assert.Equal("Bob", destination[1].Name);
+            Assert.Equal(30, destination[1].Age);
+        }
+
+        [Fact]
+        public void MapToExistingList_AppendsToExistingList()
+        {
+            var preExisting = new Destination { Name = "Pre", Age = 1, City = "X" };
+            var destination = new List<Destination> { preExisting };
+            var sources = new List<Source> { new Source { Name = "Alice", Age = 25, City = "Paris" } };
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination);
+
+            Assert.Equal(2, destination.Count);
+            Assert.Same(preExisting, destination[0]);
+            Assert.Equal("Alice", destination[1].Name);
+        }
+
+        [Fact]
+        public void MapToExistingList_NullSource_Throws()
+        {
+            var destination = new List<Destination>();
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExistingList<Source, Destination>(null!, destination));
+        }
+
+        [Fact]
+        public void MapToExistingList_NullDestination_Throws()
+        {
+            var sources = new List<Source> { new Source { Name = "X", Age = 1, City = "Y" } };
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExistingList<Source, Destination>(sources, null!));
+        }
+
+        [Fact]
+        public void MapToExistingList_IgnoredProperties_Applied()
+        {
+            var sources = new List<Source> { new Source { Name = "Alice", Age = 25, City = "Paris" } };
+            var destination = new List<Destination>();
+            var ignored = new HashSet<string> { "Age" };
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination, ignored);
+
+            Assert.Equal(1, destination.Count);
+            Assert.Equal("Alice", destination[0].Name);
+            Assert.Equal(0, destination[0].Age);
+        }
     }
 }
