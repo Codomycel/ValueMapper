@@ -1,6 +1,9 @@
 using ValueMapperUtility;
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace UnitTestXUnitNet6
 {
@@ -743,6 +746,54 @@ namespace UnitTestXUnitNet6
             // Destination must be unaffected
             Assert.Equal("original", destination.Child.Metadata["key"]);
             Assert.False(destination.Child.Metadata.ContainsKey("extra"));
+        }
+
+        [Fact]
+        public void GetMap_ConcurrentClearAndMap_NeverReturnsStaleMap()
+        {
+            // Verifies that StaticMapper.GetMap() rebuilds atomically:
+            // no thread should ever execute with a null/stale mapping action
+            // while another thread is rebuilding after Clear().
+            var errors = new ConcurrentBag<string>();
+            int iterations = 200;
+
+            var source = new Source { Name = "ConcurrentTest", Age = 42, City = "X" };
+
+            Action mapAndVerify = () =>
+            {
+                for (int i = 0; i < iterations; i++)
+                {
+                    try
+                    {
+                        var dest = ValueMapper.Map<Source, Destination>(source);
+                        if (dest.Name != "ConcurrentTest")
+                            errors.Add($"Stale map: Name={dest.Name}");
+                        if (dest.Age != 42)
+                            errors.Add($"Stale map: Age={dest.Age}");
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"Exception: {ex.Message}");
+                    }
+                }
+            };
+
+            Action clearRepeatedly = () =>
+            {
+                for (int i = 0; i < iterations; i++)
+                {
+                    ValueMapper.Clear<Source, Destination>();
+                    Thread.SpinWait(10);
+                }
+            };
+
+            var t1 = Task.Run(mapAndVerify);
+            var t2 = Task.Run(mapAndVerify);
+            var t3 = Task.Run(clearRepeatedly);
+
+            Task.WaitAll(t1, t2, t3);
+
+            Assert.Empty(errors);
         }
     }
 }
