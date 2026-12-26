@@ -1665,6 +1665,37 @@ namespace UnitTestXUnitNet6
             Assert.Equal(ts.ToString(), dest.Duration);
             Assert.Equal("y", dest.Name);
         }
+
+        [Fact]
+        public void Map_NumericTypeConversion_UsesCompiledDelegate()
+        {
+            var source = new NumericConversionSource
+            {
+                IntValue    = 42,
+                DoubleValue = 3.14,
+                LongValue   = 1_000_000L
+            };
+
+            var dest = ValueMapper.Map<NumericConversionSource, NumericConversionDest>(source);
+
+            Assert.Equal(42L,  dest.IntValue);
+            Assert.Equal("3.14", dest.DoubleValue);
+            Assert.Equal(1_000_000, dest.LongValue);
+        }
+    }
+
+    public class NumericConversionSource
+    {
+        public int    IntValue    { get; set; }
+        public double DoubleValue { get; set; }
+        public long   LongValue   { get; set; }
+    }
+
+    public class NumericConversionDest
+    {
+        public long   IntValue    { get; set; }
+        public string DoubleValue { get; set; }
+        public int    LongValue   { get; set; }
     }
 
     public class SourceWithIndexer
