@@ -841,5 +841,50 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void Map_NonGenericCollectionToListDest_ShouldNotThrow()
+        {
+            // Source property is typed as IEnumerable (non-generic), which is NOT
+            // assignable to IEnumerable<string>. The fix uses TypeAs so the cast
+            // degrades gracefully to null instead of throwing InvalidCastException.
+            var src = new NonGenericCollSource
+            {
+                Tags = new List<string> { "a", "b" }  // runtime type works; declared type doesn't
+            };
+
+            // Must not throw
+            var dest = ValueMapper.Map<NonGenericCollSource, StringListDest>(src);
+            Assert.NotNull(dest);
+            // Tags is empty list (safe degradation), not an exception
+            Assert.NotNull(dest.Tags);
+        }
+
+        [Fact]
+        public void Map_ICollectionToListDest_ShouldCopyItems()
+        {
+            // ICollection<string> IS IEnumerable<string>: direct cast path remains intact.
+            var src = new ICollectionSource { Tags = new List<string> { "x", "y", "z" } };
+            var dest = ValueMapper.Map<ICollectionSource, StringListDest>(src);
+            Assert.NotNull(dest.Tags);
+            Assert.Equal(3, dest.Tags.Count);
+            Assert.Equal("x", dest.Tags[0]);
+        }
+    }
+
+    // Test models for issue #32
+    public class NonGenericCollSource
+    {
+        public System.Collections.IEnumerable Tags { get; set; }
+    }
+
+    public class ICollectionSource
+    {
+        public ICollection<string> Tags { get; set; }
+    }
+
+    public class StringListDest
+    {
+        public List<string> Tags { get; set; }
     }
 }
