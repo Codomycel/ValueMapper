@@ -426,11 +426,16 @@ namespace ValueMapperUtility
                 var srcParam = Expression.Parameter(typeof(TSource), "s");
                 var srcPropExpr = Expression.Property(srcParam, srcProp);
 
-                var getterBody = Expression.Call(
-                    null,
-                    copyMethod,
-                    Expression.Convert(srcPropExpr, typeof(IEnumerable<>).MakeGenericType(elementType))
-                );
+                var iEnumerableT = typeof(IEnumerable<>).MakeGenericType(elementType);
+                // Use a direct cast only when the declared source type already implements
+                // IEnumerable<TElement>; otherwise use TypeAs (safe cast → null on failure)
+                // so that incompatible runtime types degrade to a null destination list
+                // instead of throwing InvalidCastException.
+                Expression castExpr = iEnumerableT.IsAssignableFrom(srcProp.PropertyType)
+                    ? (Expression)Expression.Convert(srcPropExpr, iEnumerableT)
+                    : Expression.TypeAs(srcPropExpr, iEnumerableT);
+
+                var getterBody = Expression.Call(null, copyMethod, castExpr);
 
                 var getterExpr = Expression.Lambda<Func<TSource, object>>(
                     Expression.Convert(getterBody, typeof(object)),
