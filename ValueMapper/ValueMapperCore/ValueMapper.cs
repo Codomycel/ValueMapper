@@ -121,6 +121,18 @@ namespace ValueMapperUtility
         private const int PARALLEL_THRESHOLD = 200;
         private const int MAX_DEGREE_OF_PARALLELISM = 8;
 
+        // Circular-reference / depth guard. ThreadStatic so concurrent mappings
+        // on different threads never share depth state.
+        [ThreadStatic]
+        private static int _mappingDepth;
+
+        /// <summary>
+        /// Maximum recursion depth for deep (nested-object) mapping before the nested
+        /// property is mapped to null. Prevents StackOverflowException on cyclic graphs.
+        /// Default is 32. Set before calling Map to adjust for deeply nested models.
+        /// </summary>
+        public static int MaxMappingDepth { get; set; } = 32;
+
         /// <summary>
         /// Fast-path for mapping objects of the same type - zero overhead
         /// </summary>
@@ -1005,7 +1017,7 @@ namespace ValueMapperUtility
                 return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
             }
 
-            // Create getter that performs deep mapping
+            // Create getter that performs deep mapping with depth guard
             Func<TSource, object> getter = source =>
             {
                 try
@@ -1014,8 +1026,19 @@ namespace ValueMapperUtility
                     if (sourceValue == null)
                         return null!;
 
-                    // Use reflection to call the generic Map method
-                    return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                    // Guard against cyclic references / excessive recursion.
+                    if (_mappingDepth >= MaxMappingDepth)
+                        return null!;
+
+                    _mappingDepth++;
+                    try
+                    {
+                        return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                    }
+                    finally
+                    {
+                        _mappingDepth--;
+                    }
                 }
                 catch
                 {
