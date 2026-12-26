@@ -895,7 +895,7 @@ namespace UnitTestXUnitNet6
                 Child = new NoDefaultCtorChild(42) { Name = "child" }
             };
 
-            // Must not throw â€” primitive properties should still be mapped
+            // Must not throw Ã¢â‚¬â€ primitive properties should still be mapped
             var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
 
             Assert.NotNull(dest);
@@ -1005,7 +1005,7 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void ClearCaches_ShouldInvalidateCompiledDelegates()
         {
-            // Prime the compiled delegate cache for Sourceâ†’Destination
+            // Prime the compiled delegate cache for SourceÃ¢â€ â€™Destination
             var before = ValueMapper.Map<Source, Destination>(
                 new Source { Name = "original", Age = 10, City = "A" });
             Assert.Equal("original", before.Name);
@@ -1109,6 +1109,75 @@ namespace UnitTestXUnitNet6
             Assert.Equal(10, dest.Age);
             Assert.Equal("Tokyo", dest.City);
         }
+
+        [Fact]
+        public void Map_CyclicObjectGraph_ShouldNotStackOverflow()
+        {
+            var root = new CyclicNode { Name = "root" };
+            root.Child = root; // direct self-reference cycle
+
+            var ex = Record.Exception(() => ValueMapper.Map<CyclicNode, CyclicNodeDto>(root));
+            Assert.Null(ex); // must not throw
+        }
+
+        [Fact]
+        public void Map_CyclicObjectGraph_RootPropertiesMapped()
+        {
+            var root = new CyclicNode { Name = "root" };
+            root.Child = root;
+
+            var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(root);
+            Assert.Equal("root", dest.Name); // root properties always map
+        }
+
+        [Fact]
+        public void Map_DeepChain_ExceedsDefaultDepthLimit_OuterPropertiesStillMapped()
+        {
+            // Build a 40-node chain (exceeds default MaxMappingDepth of 32)
+            CyclicNode head = null;
+            for (int i = 39; i >= 0; i--)
+                head = new CyclicNode { Name = $"n{i}", Child = head };
+
+            var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(head);
+            Assert.Equal("n0", dest.Name);  // root always maps
+            Assert.NotNull(dest.Child);     // first child maps
+        }
+
+        [Fact]
+        public void Map_MaxMappingDepth_IsConfigurable()
+        {
+            int saved = ValueMapper.MaxMappingDepth;
+            try
+            {
+                ValueMapper.MaxMappingDepth = 2;
+                var n2 = new CyclicNode { Name = "d2", Child = null };
+                var n1 = new CyclicNode { Name = "d1", Child = n2 };
+                var n0 = new CyclicNode { Name = "d0", Child = n1 };
+
+                var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(n0);
+                Assert.Equal("d0", dest.Name);
+                Assert.NotNull(dest.Child);        // depth 1 â€” within limit
+                Assert.NotNull(dest.Child.Child);  // depth 2 â€” within limit
+                // depth 3 would exceed MaxMappingDepth=2; Child.Child.Child should be null
+                Assert.Null(dest.Child.Child.Child);
+            }
+            finally
+            {
+                ValueMapper.MaxMappingDepth = saved;
+            }
+        }
+    }
+
+    public class CyclicNode
+    {
+        public string Name { get; set; }
+        public CyclicNode Child { get; set; }
+    }
+
+    public class CyclicNodeDto
+    {
+        public string Name { get; set; }
+        public CyclicNodeDto Child { get; set; }
     }
 
     // Test models for issue #32
