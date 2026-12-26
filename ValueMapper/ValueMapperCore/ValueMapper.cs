@@ -20,7 +20,7 @@ namespace ValueMapperUtility
     internal static class StaticMapper<TSource, TDestination> where TDestination : new()
     {
         // Static field to hold the mapping function - not readonly so it can be updated
-        public static Action<TSource, TDestination, ISet<string>?> Map;
+        public static volatile Action<TSource, TDestination, ISet<string>?> Map;
 
         // Flag to track if this mapper has been cleared by Clear<TSrc,TDst>()
         private static volatile bool _isCleared = false;
