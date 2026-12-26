@@ -508,28 +508,45 @@ namespace ValueMapperUtility
             // For List<T> types, we need to create a new list and copy items
             if (dstType.IsGenericType && dstType.GetGenericTypeDefinition() == typeof(List<>))
             {
-                var elementType = dstType.GetGenericArguments()[0];
+                var dstElemType = dstType.GetGenericArguments()[0];
 
-                // Create a copy delegate
-                var copyMethod = typeof(ValueMapper).GetMethod(
-                    nameof(CopyList),
-                    BindingFlags.NonPublic | BindingFlags.Static)!
-                    .MakeGenericMethod(elementType);
+                // Determine the source element type (if extractable)
+                Type srcElemType = null;
+                if (srcType.IsArray)
+                    srcElemType = srcType.GetElementType();
+                else if (srcType.IsGenericType)
+                    srcElemType = srcType.GetGenericArguments()[0];
 
-                // Create a getter that clones the source collection
                 var srcParam = Expression.Parameter(typeof(TSource), "s");
                 var srcPropExpr = Expression.Property(srcParam, srcProp);
 
-                var iEnumerableT = typeof(IEnumerable<>).MakeGenericType(elementType);
-                // Use a direct cast only when the declared source type already implements
-                // IEnumerable<TElement>; otherwise use TypeAs (safe cast Ã¢â€ â€™ null on failure)
-                // so that incompatible runtime types degrade to a null destination list
-                // instead of throwing InvalidCastException.
-                Expression castExpr = iEnumerableT.IsAssignableFrom(srcProp.PropertyType)
-                    ? (Expression)Expression.Convert(srcPropExpr, iEnumerableT)
-                    : Expression.TypeAs(srcPropExpr, iEnumerableT);
+                MethodInfo copyMethod;
+                Expression copyCallArg;
 
-                var getterBody = Expression.Call(null, copyMethod, castExpr);
+                if (srcElemType != null && srcElemType != dstElemType)
+                {
+                    // Element types differ: use converting copy that applies the per-element converter
+                    copyMethod = typeof(ValueMapper)
+                        .GetMethod(nameof(CopyListWithConvert), BindingFlags.NonPublic | BindingFlags.Static)!
+                        .MakeGenericMethod(srcElemType, dstElemType);
+                    var iEnumerableSrc = typeof(IEnumerable<>).MakeGenericType(srcElemType);
+                    copyCallArg = iEnumerableSrc.IsAssignableFrom(srcProp.PropertyType)
+                        ? (Expression)Expression.Convert(srcPropExpr, iEnumerableSrc)
+                        : Expression.TypeAs(srcPropExpr, iEnumerableSrc);
+                }
+                else
+                {
+                    // Same element type (or unknown src element type): direct copy
+                    copyMethod = typeof(ValueMapper)
+                        .GetMethod(nameof(CopyList), BindingFlags.NonPublic | BindingFlags.Static)!
+                        .MakeGenericMethod(dstElemType);
+                    var iEnumerableDst = typeof(IEnumerable<>).MakeGenericType(dstElemType);
+                    copyCallArg = iEnumerableDst.IsAssignableFrom(srcProp.PropertyType)
+                        ? (Expression)Expression.Convert(srcPropExpr, iEnumerableDst)
+                        : Expression.TypeAs(srcPropExpr, iEnumerableDst);
+                }
+
+                var getterBody = Expression.Call(null, copyMethod, copyCallArg);
 
                 var getterExpr = Expression.Lambda<Func<TSource, object>>(
                     Expression.Convert(getterBody, typeof(object)),
@@ -620,6 +637,18 @@ namespace ValueMapperUtility
             if (source == null)
                 return null;
             return new List<T>(source);
+        }
+
+        // Helper method to copy a list while converting each element via the static Converter cache
+        private static List<TDst> CopyListWithConvert<TSrc, TDst>(IEnumerable<TSrc> source)
+        {
+            if (source == null) return new List<TDst>();
+            var convert = Converter<TSrc, TDst>.Convert;
+            if (convert == null) return new List<TDst>();
+            var result = new List<TDst>();
+            foreach (var item in source)
+                result.Add(convert(item));
+            return result;
         }
 
         // Helper method to copy a dictionary, always creating a new instance
