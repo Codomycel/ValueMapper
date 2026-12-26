@@ -895,7 +895,7 @@ namespace UnitTestXUnitNet6
                 Child = new NoDefaultCtorChild(42) { Name = "child" }
             };
 
-            // Must not throw ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â primitive properties should still be mapped
+            // Must not throw ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â primitive properties should still be mapped
             var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
 
             Assert.NotNull(dest);
@@ -1005,7 +1005,7 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void ClearCaches_ShouldInvalidateCompiledDelegates()
         {
-            // Prime the compiled delegate cache for SourceÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢Destination
+            // Prime the compiled delegate cache for SourceÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢Destination
             var before = ValueMapper.Map<Source, Destination>(
                 new Source { Name = "original", Age = 10, City = "A" });
             Assert.Equal("original", before.Name);
@@ -1156,8 +1156,8 @@ namespace UnitTestXUnitNet6
 
                 var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(n0);
                 Assert.Equal("d0", dest.Name);
-                Assert.NotNull(dest.Child);        // depth 1 Ã¢â‚¬â€ within limit
-                Assert.NotNull(dest.Child.Child);  // depth 2 Ã¢â‚¬â€ within limit
+                Assert.NotNull(dest.Child);        // depth 1 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within limit
+                Assert.NotNull(dest.Child.Child);  // depth 2 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within limit
                 // depth 3 would exceed MaxMappingDepth=2; Child.Child.Child should be null
                 Assert.Null(dest.Child.Child.Child);
             }
@@ -1181,6 +1181,69 @@ namespace UnitTestXUnitNet6
             var src = new SourceWithIndexer { Name = "Bob" };
             var dest = ValueMapper.Map<SourceWithIndexer, DestWithoutIndexer>(src, null);
             Assert.Equal("Bob", dest.Name);
+        }
+
+        [Fact]
+        public void MapToExistingList_AppendsToEmptyList()
+        {
+            var sources = new List<Source>
+            {
+                new Source { Name = "Alice", Age = 25, City = "Paris" },
+                new Source { Name = "Bob", Age = 30, City = "London" }
+            };
+            var destination = new List<Destination>();
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination);
+
+            Assert.Equal(2, destination.Count);
+            Assert.Equal("Alice", destination[0].Name);
+            Assert.Equal(25, destination[0].Age);
+            Assert.Equal("Bob", destination[1].Name);
+            Assert.Equal(30, destination[1].Age);
+        }
+
+        [Fact]
+        public void MapToExistingList_AppendsToExistingList()
+        {
+            var preExisting = new Destination { Name = "Pre", Age = 1, City = "X" };
+            var destination = new List<Destination> { preExisting };
+            var sources = new List<Source> { new Source { Name = "Alice", Age = 25, City = "Paris" } };
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination);
+
+            Assert.Equal(2, destination.Count);
+            Assert.Same(preExisting, destination[0]);
+            Assert.Equal("Alice", destination[1].Name);
+        }
+
+        [Fact]
+        public void MapToExistingList_NullSource_Throws()
+        {
+            var destination = new List<Destination>();
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExistingList<Source, Destination>(null!, destination));
+        }
+
+        [Fact]
+        public void MapToExistingList_NullDestination_Throws()
+        {
+            var sources = new List<Source> { new Source { Name = "X", Age = 1, City = "Y" } };
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExistingList<Source, Destination>(sources, null!));
+        }
+
+        [Fact]
+        public void MapToExistingList_IgnoredProperties_Applied()
+        {
+            var sources = new List<Source> { new Source { Name = "Alice", Age = 25, City = "Paris" } };
+            var destination = new List<Destination>();
+            var ignored = new HashSet<string> { "Age" };
+
+            ValueMapper.MapToExistingList<Source, Destination>(sources, destination, ignored);
+
+            Assert.Equal(1, destination.Count);
+            Assert.Equal("Alice", destination[0].Name);
+            Assert.Equal(0, destination[0].Age);
         }
     }
 
