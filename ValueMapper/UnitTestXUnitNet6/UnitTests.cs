@@ -795,5 +795,51 @@ namespace UnitTestXUnitNet6
 
             Assert.Empty(errors);
         }
+
+        [Fact]
+        public void TryMap_ValidSource_ReturnsTrueAndMappedDestination()
+        {
+            var success = ValueMapper.TryMap<Source, Destination>(
+                new Source { Name = "Test", Age = 7, City = "Oslo" },
+                out var dest);
+
+            Assert.True(success);
+            Assert.NotNull(dest);
+            Assert.Equal("Test", dest.Name);
+            Assert.Equal(7, dest.Age);
+        }
+
+        [Fact]
+        public void TryMap_NullSource_ReturnsFalseAndDefault()
+        {
+            var success = ValueMapper.TryMap<Source, Destination>(null, out var dest);
+
+            Assert.False(success);
+            Assert.Null(dest);
+        }
+
+        [Fact]
+        public void TryMap_InvalidEnumValue_ReturnsFalse()
+        {
+            var src = new Source { EnumValue = "NotAValidEnum" };
+            var success = ValueMapper.TryMap<Source, Destination>(src, out var dest);
+
+            Assert.False(success);
+            Assert.Null(dest);
+        }
+
+        [Fact]
+        public void TryMap_WithIgnoredProperties_MapsRemainingCorrectly()
+        {
+            var src = new Source { Name = "Hi", Age = 3, City = "Rome" };
+            var ignored = new HashSet<string> { "Age" };
+
+            var success = ValueMapper.TryMap<Source, Destination>(src, out var dest, ignored);
+
+            Assert.True(success);
+            Assert.Equal("Hi", dest.Name);
+            Assert.Equal(0, dest.Age);
+            Assert.Equal("Rome", dest.City);
+        }
     }
 }
