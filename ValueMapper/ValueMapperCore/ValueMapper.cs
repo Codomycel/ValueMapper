@@ -34,10 +34,15 @@ namespace ValueMapperUtility
             Map = ValueMapper.BuildMap<TSource, TDestination>();
         }
 
-        // Called by ValueMapper.Clear to mark this mapper as cleared
+        // Called by ValueMapper.Clear to mark this mapper as cleared.
+        // Acquires _syncRoot so that the flag write cannot fall inside GetMap()'s
+        // rebuild window (between Map= assignment and _isCleared=false reset).
         public static void MarkCleared()
         {
-            _isCleared = true;
+            lock (_syncRoot)
+            {
+                _isCleared = true;
+            }
         }
 
         // Gets the map, rebuilding it atomically if it has been cleared.
