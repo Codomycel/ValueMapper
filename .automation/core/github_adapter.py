@@ -6,10 +6,8 @@ Repository model:
   uses this repo because branches live here until a PR is opened.
 - _ALLOWED_REPO: alias for _UPSTREAM_REPO; retained for existing call sites.
 
-Prerequisite: the 'ai-suggested' label must exist on _UPSTREAM_REPO before issue
-publishing can succeed. Create it with:
-  gh label create "ai-suggested" --repo Codomycel/ValueMapper --color "0075ca" \
-    --description "AI-generated suggestion"
+Issues are labelled with the built-in 'enhancement' label, which is present on all
+GitHub repositories by default. No label pre-creation is required.
 """
 import json
 import re
@@ -21,7 +19,7 @@ _UPSTREAM_REPO = "Codomycel/ValueMapper"
 _FORK_REPO = "Jeevanandanj/ValueMapper"
 _FORK_OWNER = _FORK_REPO.split("/")[0]
 _ALLOWED_REPO = _UPSTREAM_REPO  # backward-compat alias
-_ALLOWED_LABEL = "ai-suggested"
+_ALLOWED_LABEL = "enhancement"
 _FINGERPRINT_PREFIX = "<!-- automation-fingerprint:"
 _FINGERPRINT_SUFFIX = " -->"
 _TASK_MARKER_PREFIX = "<!-- automation-task-id:"
