@@ -149,6 +149,17 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
+        /// Maps a single source object to a new destination object, then invokes afterMap on the result.
+        /// </summary>
+        public static TDestination Map<TSource, TDestination>(TSource source, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            var dest = Map<TSource, TDestination>(source, ignoredProperties);
+            afterMap?.Invoke(source, dest);
+            return dest;
+        }
+
+        /// <summary>
         /// Attempts to map a source object to a destination object without throwing.
         /// Returns true and sets destination on success; returns false and sets destination to default on failure.
         /// </summary>
@@ -213,6 +224,22 @@ namespace ValueMapperUtility
                 });
 
             result.AddRange(destinations);
+            return result;
+        }
+
+        /// <summary>
+        /// Maps a collection of source objects, invoking afterMap on each destination object after automatic mapping.
+        /// </summary>
+        public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            if (list == null) throw new ArgumentNullException(nameof(list));
+            if (afterMap == null) throw new ArgumentNullException(nameof(afterMap));
+
+            var array = list as TSource[] ?? list.ToArray();
+            var result = MapList<TSource, TDestination>(array, ignoredProperties);
+            for (int i = 0; i < array.Length; i++)
+                afterMap(array[i], result[i]);
             return result;
         }
 
@@ -845,19 +872,24 @@ namespace ValueMapperUtility
             if (method == null)
                 return null;
 
-            return (TSource source) =>
+            // Compile a typed delegate to avoid per-call MethodInfo.Invoke overhead.
+            var param = Expression.Parameter(typeof(TSource), "s");
+            var callExpr = Expression.Convert(Expression.Call(null, method, param), typeof(TDest));
+            var defaultDest = Expression.Default(typeof(TDest));
+            var tryCatch = Expression.TryCatch(callExpr, Expression.Catch(typeof(Exception), defaultDest));
+
+            if (typeof(TSource).IsValueType)
             {
-                try
-                {
-                    if (source == null)
-                        return default!;
-                    return (TDest)method.Invoke(null, new object[] { source })!;
-                }
-                catch
-                {
-                    return default!;
-                }
-            };
+                return Expression.Lambda<Func<TSource, TDest>>(tryCatch, param).Compile();
+            }
+            else
+            {
+                var body = Expression.Condition(
+                    Expression.ReferenceEqual(param, Expression.Constant(null, typeof(TSource))),
+                    defaultDest,
+                    tryCatch);
+                return Expression.Lambda<Func<TSource, TDest>>(body, param).Compile();
+            }
         }
 
         // Builds a general converter using Convert.ChangeType
@@ -1005,23 +1037,31 @@ namespace ValueMapperUtility
                 return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
             }
 
-            // Create getter that performs deep mapping
-            Func<TSource, object> getter = source =>
-            {
-                try
-                {
-                    var sourceValue = srcProp.GetValue(source);
-                    if (sourceValue == null)
-                        return null!;
+            // Compile a delegate that reads the source property and calls Map<srcType,dstType>
+            // using Expression trees so there is no per-call MethodInfo.Invoke overhead.
+            var nullObj = Expression.Constant(null, typeof(object));
+            var mapCallExpr = Expression.Convert(
+                Expression.Call(null, mapMethod,
+                    srcPropExpr,
+                    Expression.Constant(null, typeof(ISet<string>))),
+                typeof(object));
 
-                    // Use reflection to call the generic Map method
-                    return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
-                }
-                catch
-                {
-                    return null!;
-                }
-            };
+            Expression getterBody;
+            if (srcType.IsValueType)
+            {
+                getterBody = Expression.TryCatch(
+                    mapCallExpr,
+                    Expression.Catch(typeof(Exception), nullObj));
+            }
+            else
+            {
+                getterBody = Expression.Condition(
+                    Expression.ReferenceEqual(srcPropExpr, Expression.Constant(null, srcType)),
+                    nullObj,
+                    Expression.TryCatch(mapCallExpr, Expression.Catch(typeof(Exception), nullObj)));
+            }
+
+            var getter = Expression.Lambda<Func<TSource, object>>(getterBody, srcParam).Compile();
 
             // Create setter for the destination property
             var dstParam = Expression.Parameter(typeof(TDestination), "d");

@@ -751,9 +751,6 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void GetMap_ConcurrentClearAndMap_NeverReturnsStaleMap()
         {
-            // Verifies that StaticMapper.GetMap() rebuilds atomically:
-            // no thread should ever execute with a null/stale mapping action
-            // while another thread is rebuilding after Clear().
             var errors = new ConcurrentBag<string>();
             int iterations = 200;
 
@@ -840,6 +837,110 @@ namespace UnitTestXUnitNet6
             Assert.Equal("Hi", dest.Name);
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
+        }
+
+        [Fact]
+        public void Map_DeepNestedObject_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new DeepSourceObject
+            {
+                Id = 7,
+                Name = "DeepTest",
+                Child = new DeepSourceChild
+                {
+                    ChildId = 77,
+                    Description = "ChildDesc",
+                    Metadata = null,
+                    Tags = new List<string> { "a", "b" },
+                    GrandChild = new DeepSourceGrandChild
+                    {
+                        GrandChildId = 777,
+                        IsActive = true,
+                        CreatedDate = new DateTime(2024, 1, 1)
+                    }
+                }
+            };
+
+            var dest = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
+
+            Assert.Equal(7, dest.Id);
+            Assert.Equal("DeepTest", dest.Name);
+            Assert.NotNull(dest.Child);
+            Assert.Equal(77, dest.Child.ChildId);
+            Assert.Equal("ChildDesc", dest.Child.Description);
+            Assert.NotNull(dest.Child.GrandChild);
+            Assert.Equal(777, dest.Child.GrandChild.GrandChildId);
+            Assert.True(dest.Child.GrandChild.IsActive);
+            Assert.Equal(new DateTime(2024, 1, 1), dest.Child.GrandChild.CreatedDate);
+        }
+
+        [Fact]
+        public void Map_NumericConversions_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new Source { Name = "42", Age = 100, City = "NYC" };
+            var dest = ValueMapper.Map<Source, Destination>(source);
+
+            Assert.Equal("42", dest.Name);
+            Assert.Equal(100, dest.Age);
+        }
+
+        [Fact]
+        public void Map_WithAfterMap_CallbackReceivesSourceAndDestination()
+        {
+            // Verifies that afterMap is invoked after automatic mapping with correct src and dst
+            var source = new Source { Name = "Alice", Age = 30, City = "Oslo" };
+            string captured = null;
+
+            var dest = ValueMapper.Map<Source, Destination>(source,
+                (src, dst) => { captured = $"{src.Name}/{dst.Age}"; });
+
+            Assert.Equal("Alice", dest.Name);
+            Assert.Equal(30, dest.Age);
+            Assert.Equal("Alice/30", captured);
+        }
+
+        [Fact]
+        public void Map_WithAfterMap_CanOverrideDestinationProperty()
+        {
+            // afterMap should be able to set a computed value after automatic mapping
+            var source = new Source { Name = "Bob", Age = 25, City = "NYC" };
+
+            var dest = ValueMapper.Map<Source, Destination>(source,
+                (src, dst) => { dst.City = src.City.ToUpperInvariant(); });
+
+            Assert.Equal("Bob", dest.Name);
+            Assert.Equal("NYC", dest.City);
+        }
+
+        [Fact]
+        public void MapList_WithAfterMap_InvokesCallbackForEachItem()
+        {
+            // afterMap must be called once per item in the same order as the source list
+            var sources = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                new Source { Name = "B", Age = 2, City = "Y" },
+                new Source { Name = "C", Age = 3, City = "Z" },
+            };
+            var afterMapCount = 0;
+
+            var dests = ValueMapper.MapList<Source, Destination>(sources,
+                (src, dst) => { afterMapCount++; dst.City = src.City + "!"; });
+
+            Assert.Equal(3, afterMapCount);
+            Assert.Equal("X!", dests[0].City);
+            Assert.Equal("Y!", dests[1].City);
+            Assert.Equal("Z!", dests[2].City);
+        }
+
+        [Fact]
+        public void MapList_WithAfterMap_NullAfterMap_ThrowsArgumentNullException()
+        {
+            var sources = new List<Source> { new Source { Name = "X" } };
+            Action<Source, Destination> nullCallback = null;
+
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(sources, nullCallback));
         }
     }
 }
