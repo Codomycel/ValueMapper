@@ -653,6 +653,34 @@ namespace ValueMapperUtility
                 return new MappingEntry<TSource, TDestination>(name, dictGetter, dictSetter, dstType, true);
             }
 
+            // For array types, copy elements into a new array instance
+            if (dstType.IsArray)
+            {
+                var dstElemType = dstType.GetElementType()!;
+                var arrayCopyMethod = typeof(ValueMapper)
+                    .GetMethod(nameof(CopyArray), BindingFlags.NonPublic | BindingFlags.Static)!
+                    .MakeGenericMethod(dstElemType);
+
+                var srcParamArr = Expression.Parameter(typeof(TSource), "s");
+                var srcPropExprArr = Expression.Property(srcParamArr, srcProp);
+                var iEnumerableArr = typeof(IEnumerable<>).MakeGenericType(dstElemType);
+                Expression arrayCastExpr = iEnumerableArr.IsAssignableFrom(srcProp.PropertyType)
+                    ? (Expression)Expression.Convert(srcPropExprArr, iEnumerableArr)
+                    : Expression.TypeAs(srcPropExprArr, iEnumerableArr);
+                var arrayGetterBody = Expression.Call(null, arrayCopyMethod, arrayCastExpr);
+                var arrayGetter = Expression.Lambda<Func<TSource, object>>(
+                    Expression.Convert(arrayGetterBody, typeof(object)), srcParamArr).Compile();
+
+                var dstParamArr = Expression.Parameter(typeof(TDestination), "d");
+                var valParamArr = Expression.Parameter(typeof(object), "v");
+                var arraySetter = Expression.Lambda<Action<TDestination, object>>(
+                    Expression.Call(dstParamArr, dstProp.GetSetMethod(true)!,
+                        Expression.Convert(valParamArr, dstType)),
+                    dstParamArr, valParamArr).Compile();
+
+                return new MappingEntry<TSource, TDestination>(name, arrayGetter, arraySetter, dstType, true);
+            }
+
             // For other collection types, copy the reference
             var srcParamDirect = Expression.Parameter(typeof(TSource), "s");
             var srcPropExprDirect = Expression.Property(srcParamDirect, srcProp);
@@ -698,6 +726,13 @@ namespace ValueMapperUtility
             foreach (var item in source)
                 result.Add(convert(item));
             return result;
+        }
+
+        // Helper method to copy an array into a new array instance
+        private static T[] CopyArray<T>(IEnumerable<T> source)
+        {
+            if (source == null) return null;
+            return new List<T>(source).ToArray();
         }
 
         // Helper method to copy a dictionary, always creating a new instance
