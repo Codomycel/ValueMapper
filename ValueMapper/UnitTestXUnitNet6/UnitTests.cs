@@ -841,5 +841,32 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void Map_SourceWithIndexer_DoesNotThrow()
+        {
+            var src = new SourceWithIndexer { Name = "Alice" };
+            var dest = ValueMapper.Map<SourceWithIndexer, DestWithoutIndexer>(src, null);
+            Assert.NotNull(dest);
+        }
+
+        [Fact]
+        public void Map_SourceWithIndexer_MapsRegularPropertiesCorrectly()
+        {
+            var src = new SourceWithIndexer { Name = "Bob" };
+            var dest = ValueMapper.Map<SourceWithIndexer, DestWithoutIndexer>(src, null);
+            Assert.Equal("Bob", dest.Name);
+        }
+    }
+
+    public class SourceWithIndexer
+    {
+        public string Name { get; set; }
+        public string this[int index] { get { return Name; } set { Name = value; } }
+    }
+
+    public class DestWithoutIndexer
+    {
+        public string Name { get; set; }
     }
 }

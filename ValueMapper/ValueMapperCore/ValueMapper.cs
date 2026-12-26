@@ -899,7 +899,10 @@ namespace ValueMapperUtility
         }
 
         private static PropertyInfo[] GetTypeProperties(Type t)
-            => _propertyCache.GetOrAdd(t, _ => t.GetProperties(BindingFlags.Public | BindingFlags.Instance));
+            => _propertyCache.GetOrAdd(t, _ => t
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.GetIndexParameters().Length == 0)
+                .ToArray());
 
         private static HashSet<string> GetTypeIgnored(Type t)
             => _typeIgnoredCache.GetOrAdd(t, _ => new HashSet<string>(
