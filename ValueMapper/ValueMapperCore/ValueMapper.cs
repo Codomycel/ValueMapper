@@ -22,8 +22,12 @@ namespace ValueMapperUtility
         // Static field to hold the mapping function - not readonly so it can be updated
         public static Action<TSource, TDestination, ISet<string>?> Map;
 
-        // Flag to track if this mapper has been cleared
+        // Flag to track if this mapper has been cleared by Clear<TSrc,TDst>()
         private static volatile bool _isCleared = false;
+
+        // Version of ValueMapper._globalCacheVersion at which Map was last built.
+        // Compared against the global counter to detect ClearCaches() invalidations.
+        private static volatile int _builtVersion;
 
         // Lock for double-checked rebuilds
         private static readonly object _syncRoot = new object();
@@ -32,6 +36,7 @@ namespace ValueMapperUtility
         static StaticMapper()
         {
             Map = ValueMapper.BuildMap<TSource, TDestination>();
+            _builtVersion = Volatile.Read(ref ValueMapper._globalCacheVersion);
         }
 
         // Called by ValueMapper.Clear to mark this mapper as cleared
@@ -40,19 +45,20 @@ namespace ValueMapperUtility
             _isCleared = true;
         }
 
-        // Gets the map, rebuilding it atomically if it has been cleared.
-        // Double-checked locking: the volatile read is safe; the lock prevents
-        // two threads from both rebuilding and assigning concurrently.
+        // Gets the map, rebuilding if Clear<TSrc,TDst>() or ClearCaches() was called.
+        // Double-checked locking: volatile reads are safe; the lock prevents concurrent rebuilds.
         public static Action<TSource, TDestination, ISet<string>?> GetMap()
         {
-            if (_isCleared)
+            if (_isCleared || _builtVersion != Volatile.Read(ref ValueMapper._globalCacheVersion))
             {
                 lock (_syncRoot)
                 {
-                    if (_isCleared)
+                    int currentVersion = Volatile.Read(ref ValueMapper._globalCacheVersion);
+                    if (_isCleared || _builtVersion != currentVersion)
                     {
                         Map = ValueMapper.BuildMap<TSource, TDestination>();
                         _isCleared = false;
+                        _builtVersion = currentVersion;
                     }
                 }
             }
@@ -100,6 +106,11 @@ namespace ValueMapperUtility
                 IsNullable = isNullable;
             }
         }
+
+        // Global cache-version counter. Incremented by ClearCaches() so that every
+        // StaticMapper<TSrc,TDst>.GetMap() can detect the invalidation without a
+        // shared registry of all type pairs.
+        internal static int _globalCacheVersion = 0;
 
         // Property and ignored properties cache
         private static readonly ConcurrentDictionary<Type, PropertyInfo[]> _propertyCache = new ConcurrentDictionary<Type, PropertyInfo[]>();
@@ -241,6 +252,9 @@ namespace ValueMapperUtility
         {
             _propertyCache.Clear();
             _typeIgnoredCache.Clear();
+            // Signal all StaticMapper<TSrc,TDst> instances to rebuild their compiled
+            // delegates on next use, without needing a registry of all type pairs.
+            Interlocked.Increment(ref _globalCacheVersion);
         }
 
         // This method is internal and called by StaticMapper's static constructor
