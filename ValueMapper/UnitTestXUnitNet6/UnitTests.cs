@@ -906,5 +906,34 @@ namespace UnitTestXUnitNet6
             // Child is skipped (no default ctor), not a crash
             Assert.Null(dest.Child);
         }
+
+        [Fact]
+        public void Map_SameType_EmptyIgnoredProperties_UsesFastPath()
+        {
+            var src = new Destination { Name = "Alice", Age = 25, City = "Paris" };
+            var dst = ValueMapper.Map<Destination, Destination>(src, new HashSet<string>());
+            // Empty ignored set should use the fast-path (same reference), consistent with null
+            Assert.Same(src, dst);
+        }
+
+        [Fact]
+        public void Map_SameType_NullIgnoredProperties_UsesFastPath()
+        {
+            var src = new Destination { Name = "Alice", Age = 25, City = "Paris" };
+            var dst = ValueMapper.Map<Destination, Destination>(src, null);
+            Assert.Same(src, dst);
+        }
+
+        [Fact]
+        public void MapList_SameType_EmptyIgnoredProperties_UsesFastPath()
+        {
+            var items = new List<Destination>
+            {
+                new Destination { Name = "Alice", Age = 25, City = "Paris" }
+            };
+            var result = ValueMapper.MapList<Destination, Destination>(items, new HashSet<string>());
+            // Elements should be the same references (fast-path)
+            Assert.Same(items[0], result[0]);
+        }
     }
 }

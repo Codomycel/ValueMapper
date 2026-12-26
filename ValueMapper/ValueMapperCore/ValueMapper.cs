@@ -135,7 +135,7 @@ namespace ValueMapperUtility
             if (source == null) throw new ArgumentNullException(nameof(source));
 
             // Fast path for identical types when semantics allow
-            if (typeof(TSource) == typeof(TDestination) && ignoredProperties == null)
+            if (typeof(TSource) == typeof(TDestination) && (ignoredProperties == null || ignoredProperties.Count == 0))
             {
                 return (TDestination)(object)source;
             }
@@ -178,7 +178,7 @@ namespace ValueMapperUtility
             var array = list as TSource[] ?? list.ToArray();
 
             // Fast path for identical types when semantics allow
-            if (typeof(TSource) == typeof(TDestination) && ignoredProperties == null)
+            if (typeof(TSource) == typeof(TDestination) && (ignoredProperties == null || ignoredProperties.Count == 0))
             {
                 return array.Cast<TDestination>().ToList();
             }
