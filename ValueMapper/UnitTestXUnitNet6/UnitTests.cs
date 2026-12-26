@@ -883,5 +883,28 @@ namespace UnitTestXUnitNet6
             Assert.Equal("42", dest.Name);
             Assert.Equal(100, dest.Age);
         }
+
+        [Fact]
+        public void Map_NestedPropertyWithNoDefaultCtor_DoesNotCrashMapping()
+        {
+            // Regression for #62: IsComplexType did not check for a parameterless constructor.
+            // MakeGenericMethod with a type missing new() threw ArgumentException, crashing
+            // the entire mapping for all properties, not just the unmappable nested property.
+            var source = new ParentWithNoDefaultCtorChild
+            {
+                Id = 7,
+                Title = "Test",
+                Child = new NoDefaultCtorChild(42) { Name = "child" }
+            };
+
+            // Must not throw — primitive properties should still be mapped
+            var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
+
+            Assert.NotNull(dest);
+            Assert.Equal(7, dest.Id);
+            Assert.Equal("Test", dest.Title);
+            // Child is skipped (no default ctor), not a crash
+            Assert.Null(dest.Child);
+        }
     }
 }
