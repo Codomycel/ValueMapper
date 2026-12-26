@@ -410,8 +410,8 @@ namespace UnitTestXUnitNet6
 
             // Assert - Verify collections are properly mapped
             Assert.NotNull(destination.Child.Metadata);
-            // Dictionary: ValueMapper copies the reference (same instance)
-            Assert.Same(source.Child.Metadata, destination.Child.Metadata);
+            // Dictionary: ValueMapper creates a new instance (deep copy, not reference)
+            Assert.NotSame(source.Child.Metadata, destination.Child.Metadata);
             Assert.Equal(source.Child.Metadata.Count, destination.Child.Metadata.Count);
             Assert.Equal(source.Child.Metadata["key1"], destination.Child.Metadata["key1"]);
             Assert.Equal(source.Child.Metadata["key2"], destination.Child.Metadata["key2"]);
@@ -488,7 +488,7 @@ namespace UnitTestXUnitNet6
             // Assert
             Assert.NotNull(destination.Child.Metadata);
             Assert.Empty(destination.Child.Metadata);
-            Assert.Same(source.Child.Metadata, destination.Child.Metadata); // Dictionary: same reference
+            Assert.NotSame(source.Child.Metadata, destination.Child.Metadata); // Dictionary: new instance (deep copy)
 
             Assert.NotNull(destination.Child.Tags);
             Assert.Empty(destination.Child.Tags);
@@ -650,8 +650,8 @@ namespace UnitTestXUnitNet6
             Assert.Equal(source.Child.Tags[0], destination.Child.Tags[0]);
             Assert.Equal(source.Child.Tags[1], destination.Child.Tags[1]);
 
-            // Test 2: Dictionaries copy references (same instance)
-            Assert.Same(source.Child.Metadata, destination.Child.Metadata);
+            // Test 2: Dictionaries create new instances (deep copy, not reference)
+            Assert.NotSame(source.Child.Metadata, destination.Child.Metadata);
             Assert.Equal(source.Child.Metadata.Count, destination.Child.Metadata.Count);
             Assert.Equal(source.Child.Metadata["key1"], destination.Child.Metadata["key1"]);
 
@@ -689,6 +689,60 @@ namespace UnitTestXUnitNet6
 
             // Dictionaries: null remains null
             Assert.Null(destinationWithNulls.Child.Metadata);
+        }
+
+        [Fact]
+        public void Map_DictionaryProperty_CreatesNewInstance_NotReference()
+        {
+            // Regression test for Issue #15: Dictionary<K,V> was reference-copied instead of deep-copied
+            var source = new DeepSourceObject
+            {
+                Id = 1,
+                Name = "Test",
+                Child = new DeepSourceChild
+                {
+                    ChildId = 10,
+                    Description = "child",
+                    Metadata = new Dictionary<string, string> { ["k1"] = "v1", ["k2"] = "v2" },
+                    Tags = new List<string>()
+                }
+            };
+
+            var destination = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
+
+            // Must be a new instance, not a shared reference
+            Assert.NotSame(source.Child.Metadata, destination.Child.Metadata);
+            Assert.Equal(source.Child.Metadata.Count, destination.Child.Metadata.Count);
+            Assert.Equal("v1", destination.Child.Metadata["k1"]);
+            Assert.Equal("v2", destination.Child.Metadata["k2"]);
+        }
+
+        [Fact]
+        public void Map_DictionaryProperty_MutatingSourceDoesNotAffectDestination()
+        {
+            // Regression test for Issue #15: mutations to source dict must not affect mapped destination
+            var source = new DeepSourceObject
+            {
+                Id = 2,
+                Name = "Isolate",
+                Child = new DeepSourceChild
+                {
+                    ChildId = 20,
+                    Description = "child",
+                    Metadata = new Dictionary<string, string> { ["key"] = "original" },
+                    Tags = new List<string>()
+                }
+            };
+
+            var destination = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
+
+            // Mutate the source after mapping
+            source.Child.Metadata["key"] = "modified";
+            source.Child.Metadata["extra"] = "added";
+
+            // Destination must be unaffected
+            Assert.Equal("original", destination.Child.Metadata["key"]);
+            Assert.False(destination.Child.Metadata.ContainsKey("extra"));
         }
     }
 }
