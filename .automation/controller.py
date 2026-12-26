@@ -91,6 +91,7 @@ _DEFAULT_CONFIG = os.path.join(_HERE, "config.json")
 _EMERGENCY_EXEMPT_COMMANDS = frozenset({
     "status", "report", "history", "emergency-clear", "preflight",
     "suggestions", "bugs", "drafts", "schedule-list",
+    "adaptive-status", "deferred-tasks",
 })
 
 
@@ -2036,6 +2037,51 @@ def cmd_preflight(args, cfg):
         sys.exit(1)
 
 
+def cmd_adaptive_status(args, cfg):
+    """Display adaptive quota policy, subscription usage, and backlog mode."""
+    from core import subscription_quota as sq
+    conn = _db(cfg)
+    usage = sq.get_subscription_usage(cfg)
+    policy = sq.evaluate_adaptive_policy(conn, cfg, usage)
+    if getattr(args, "json_out", False):
+        print(json.dumps(policy.to_dict(), indent=2, default=str))
+        return
+    print(f"Adaptive quota mode:  {policy.mode}")
+    print(f"AI paused (5h>=70%):  {'YES' if policy.ai_paused else 'no'}")
+    print(f"Backlog clearance:    {'YES' if policy.backlog_active else 'no'}")
+    print(f"Stop today:           {'YES' if policy.stop_today else 'no'}")
+    print(f"Max daily impl tasks: {policy.max_daily_impl_tasks}")
+    print(f"Max daily AI reviews: {policy.max_daily_ai_reviews}")
+    print()
+    u = policy.usage
+    if u.is_available:
+        print(f"5-hour usage:  {u.five_hour_pct:.1f}%  reset at {u.five_hour_reset_ist}")
+        print(f"Weekly usage:  {u.weekly_pct:.1f}%  reset at {u.weekly_reset_ist}")
+    else:
+        print("Subscription usage: unavailable (Claude Code rate-limit info is not machine-readable")
+        print("  in unattended execution). Conservative fallback: allow work, circuit breaker")
+        print("  catches actual rate-limit errors.")
+
+
+def cmd_deferred_tasks(args, cfg):
+    """List tasks deferred due to quota exhaustion or paused AI."""
+    from core import subscription_quota as sq
+    conn = _db(cfg)
+    sq._ensure_deferred_table(conn)
+    items = sq.get_deferred_tasks(conn)
+    if getattr(args, "json_out", False):
+        print(json.dumps(items, indent=2, default=str))
+        return
+    if not items:
+        print("No deferred tasks.")
+        return
+    print(f"Deferred tasks ({len(items)}):")
+    for t in items:
+        resume = t.get("resume_after") or "when quota resets"
+        print(f"  {t['task_id']}  deferred={t['deferred_at']}  reason={t['reason']}")
+        print(f"           resume_after={resume}")
+
+
 def cmd_pause(args, cfg):
     conn = _db(cfg)
     state_mod.set_paused(conn, True)
@@ -2250,6 +2296,14 @@ def main():
     p_pf.add_argument("--json", dest="json_out", action="store_true")
     p_pf.add_argument("--check", default=None, help="Comma-separated check names")
 
+    # adaptive-status
+    p_as = sub.add_parser("adaptive-status", help="Show adaptive quota policy and subscription usage")
+    p_as.add_argument("--json", dest="json_out", action="store_true")
+
+    # deferred-tasks
+    p_dt = sub.add_parser("deferred-tasks", help="List deferred tasks awaiting quota reset")
+    p_dt.add_argument("--json", dest="json_out", action="store_true")
+
     p_pi = sub.add_parser("publish-issues",
                            help="Publish validated suggestions and bugs as GitHub issues")
     p_pi.add_argument("--trigger", default=None)
@@ -2337,6 +2391,8 @@ def main():
         "merge-ready": cmd_merge_ready,
         "status": cmd_status,
         "history": cmd_history,
+        "adaptive-status": cmd_adaptive_status,
+        "deferred-tasks": cmd_deferred_tasks,
         "pause": cmd_pause,
         "resume": cmd_resume,
         "reset-circuit-breaker": cmd_reset_cb,

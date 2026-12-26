@@ -443,6 +443,9 @@ def test_emergency_stop_blocks_merge_ready(tmp_path):
 
 def test_scheduled_trigger_does_not_get_manual_allowance(tmp_path):
     import json
+    import datetime
+    _IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    today_ist = datetime.datetime.now(tz=_IST).strftime("%Y-%m-%d")
     cfg_path = str(tmp_path / "cfg.json")
     base = {
         "dry_run": True, "log_dir": str(tmp_path),
@@ -454,7 +457,7 @@ def test_scheduled_trigger_does_not_get_manual_allowance(tmp_path):
         "code_reviewer": {}, "feature_suggester": {"max_daily_sessions": 1},
         "auto_publish_enabled": False,
         "testing_allowance": {
-            "date_ist": "2026-12-25",
+            "date_ist": today_ist,
             "manual_only": True,
             "extra_daily_analysis_sessions": 1,
         },
