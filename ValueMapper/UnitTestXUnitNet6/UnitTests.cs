@@ -795,5 +795,38 @@ namespace UnitTestXUnitNet6
 
             Assert.Empty(errors);
         }
+
+        [Fact]
+        public void Map_NumericTypeConversion_UsesCompiledDelegate()
+        {
+            // Verifies that numeric type conversions (the compiled-expression path, issue #28)
+            // produce the same results as the previous reflection-based path.
+            var source = new NumericConversionSource
+            {
+                IntValue    = 42,
+                DoubleValue = 3.14,
+                LongValue   = 1_000_000L
+            };
+
+            var dest = ValueMapper.Map<NumericConversionSource, NumericConversionDest>(source);
+
+            Assert.Equal(42L,  dest.IntValue);
+            Assert.Equal("3.14", dest.DoubleValue);
+            Assert.Equal(1_000_000, dest.LongValue);
+        }
+    }
+
+    public class NumericConversionSource
+    {
+        public int    IntValue    { get; set; }
+        public double DoubleValue { get; set; }
+        public long   LongValue   { get; set; }
+    }
+
+    public class NumericConversionDest
+    {
+        public long   IntValue    { get; set; }  // int → long
+        public string DoubleValue { get; set; }  // double → string
+        public int    LongValue   { get; set; }  // long → int
     }
 }

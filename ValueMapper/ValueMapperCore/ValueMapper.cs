@@ -813,32 +813,37 @@ namespace ValueMapperUtility
             return x => x == null ? (TDest?)null : innerConverter!(x);
         }
 
-        // Builds a numeric or string converter
+        // Builds a numeric or string converter using a compiled expression to avoid reflection per call
         private static Func<TSource, TDest>? BuildNumericOrStringConverter<TSource, TDest>()
         {
             Type srcType = typeof(TSource);
             Type dstType = typeof(TDest);
 
-            // Find the appropriate Convert method
+            // Find the appropriate Convert method (e.g. Convert.ToInt64, Convert.ToString)
             var methodName = "To" + dstType.Name;
             var method = typeof(Convert).GetMethod(methodName, new[] { srcType });
 
             if (method == null)
                 return null;
 
-            return (TSource source) =>
+            try
             {
-                try
-                {
-                    if (source == null)
-                        return default!;
-                    return (TDest)method.Invoke(null, new object[] { source })!;
-                }
-                catch
-                {
-                    return default!;
-                }
-            };
+                // Compile a typed delegate: source => Convert.ToXxx(source)
+                // This eliminates boxing and MethodInfo.Invoke overhead on every call.
+                var param = Expression.Parameter(srcType, "source");
+                var call  = Expression.Call(null, method, param);
+                var body  = srcType.IsValueType
+                    ? (Expression)call
+                    : Expression.Condition(
+                          Expression.Equal(param, Expression.Constant(null, srcType)),
+                          Expression.Default(dstType),
+                          call);
+                return Expression.Lambda<Func<TSource, TDest>>(body, param).Compile();
+            }
+            catch
+            {
+                return default;
+            }
         }
 
         // Builds a general converter using Convert.ChangeType
