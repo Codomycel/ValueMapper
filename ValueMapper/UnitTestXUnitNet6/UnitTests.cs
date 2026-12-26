@@ -841,5 +841,42 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void MapList_NullItemAtIndex0_ThrowsArgumentNullException()
+        {
+            var list = new List<Source> { null, new Source { Name = "B", Age = 2, City = "X" } };
+            var ex = Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(list));
+            Assert.Contains("0", ex.Message);
+        }
+
+        [Fact]
+        public void MapList_NullItemInMiddle_ThrowsArgumentNullExceptionWithIndex()
+        {
+            var list = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                null,
+                new Source { Name = "C", Age = 3, City = "Z" }
+            };
+            var ex = Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(list));
+            Assert.Contains("1", ex.Message);
+        }
+
+        [Fact]
+        public void MapList_AllNonNull_MapsCorrectly()
+        {
+            var list = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                new Source { Name = "B", Age = 2, City = "Y" }
+            };
+            var result = ValueMapper.MapList<Source, Destination>(list);
+            Assert.Equal(2, result.Count);
+            Assert.Equal("A", result[0].Name);
+            Assert.Equal("B", result[1].Name);
+        }
     }
 }
