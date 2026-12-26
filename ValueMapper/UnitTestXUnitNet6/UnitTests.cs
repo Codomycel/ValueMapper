@@ -751,9 +751,6 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void GetMap_ConcurrentClearAndMap_NeverReturnsStaleMap()
         {
-            // Verifies that StaticMapper.GetMap() rebuilds atomically:
-            // no thread should ever execute with a null/stale mapping action
-            // while another thread is rebuilding after Clear().
             var errors = new ConcurrentBag<string>();
             int iterations = 200;
 
@@ -840,6 +837,70 @@ namespace UnitTestXUnitNet6
             Assert.Equal("Hi", dest.Name);
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
+        }
+
+        [Fact]
+        public void MapList_ParallelPath_ThrowsSameExceptionTypeAsSequentialPath()
+        {
+            // Regression for #55: Parallel.For wraps exceptions in AggregateException but
+            // callers expect the same direct exception as the sequential path.
+            // With an invalid enum value, ArgumentException must surface directly from both paths.
+            var badItem = new Source { EnumValue = "NOT_A_VALID_ENUM" };
+
+            // Sequential path (< PARALLEL_THRESHOLD = 200 items)
+            var seqItems = Enumerable.Repeat(badItem, 10).ToList();
+            Assert.Throws<ArgumentException>(() =>
+                ValueMapper.MapList<Source, Destination>(seqItems));
+
+            // Parallel path (>= 200 items) — must throw ArgumentException, not AggregateException
+            var parItems = Enumerable.Repeat(badItem, 200).ToList();
+            Assert.Throws<ArgumentException>(() =>
+                ValueMapper.MapList<Source, Destination>(parItems));
+        }
+
+        [Fact]
+        public void Map_DeepNestedObject_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new DeepSourceObject
+            {
+                Id = 7,
+                Name = "DeepTest",
+                Child = new DeepSourceChild
+                {
+                    ChildId = 77,
+                    Description = "ChildDesc",
+                    Metadata = null,
+                    Tags = new List<string> { "a", "b" },
+                    GrandChild = new DeepSourceGrandChild
+                    {
+                        GrandChildId = 777,
+                        IsActive = true,
+                        CreatedDate = new DateTime(2024, 1, 1)
+                    }
+                }
+            };
+
+            var dest = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
+
+            Assert.Equal(7, dest.Id);
+            Assert.Equal("DeepTest", dest.Name);
+            Assert.NotNull(dest.Child);
+            Assert.Equal(77, dest.Child.ChildId);
+            Assert.Equal("ChildDesc", dest.Child.Description);
+            Assert.NotNull(dest.Child.GrandChild);
+            Assert.Equal(777, dest.Child.GrandChild.GrandChildId);
+            Assert.True(dest.Child.GrandChild.IsActive);
+            Assert.Equal(new DateTime(2024, 1, 1), dest.Child.GrandChild.CreatedDate);
+        }
+
+        [Fact]
+        public void Map_NumericConversions_CompiledDelegateProducesCorrectValues()
+        {
+            var source = new Source { Name = "42", Age = 100, City = "NYC" };
+            var dest = ValueMapper.Map<Source, Destination>(source);
+
+            Assert.Equal("42", dest.Name);
+            Assert.Equal(100, dest.Age);
         }
     }
 }
