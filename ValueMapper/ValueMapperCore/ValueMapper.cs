@@ -974,9 +974,10 @@ namespace ValueMapperUtility
                 return false;
             }
 
-            // Check if it's a class with properties (complex object)
+            // Check if it's a class with properties and a parameterless constructor (required by Map<,>)
             return underlyingType.IsClass &&
                    underlyingType != typeof(object) &&
+                   underlyingType.GetConstructor(Type.EmptyTypes) != null &&
                    GetTypeProperties(underlyingType).Length > 0;
         }
 
