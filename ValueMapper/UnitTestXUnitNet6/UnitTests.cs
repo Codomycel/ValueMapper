@@ -883,5 +883,64 @@ namespace UnitTestXUnitNet6
             Assert.Equal("42", dest.Name);
             Assert.Equal(100, dest.Age);
         }
+
+        [Fact]
+        public void Map_WithAfterMap_CallbackReceivesSourceAndDestination()
+        {
+            // Verifies that afterMap is invoked after automatic mapping with correct src and dst
+            var source = new Source { Name = "Alice", Age = 30, City = "Oslo" };
+            string captured = null;
+
+            var dest = ValueMapper.Map<Source, Destination>(source,
+                (src, dst) => { captured = $"{src.Name}/{dst.Age}"; });
+
+            Assert.Equal("Alice", dest.Name);
+            Assert.Equal(30, dest.Age);
+            Assert.Equal("Alice/30", captured);
+        }
+
+        [Fact]
+        public void Map_WithAfterMap_CanOverrideDestinationProperty()
+        {
+            // afterMap should be able to set a computed value after automatic mapping
+            var source = new Source { Name = "Bob", Age = 25, City = "NYC" };
+
+            var dest = ValueMapper.Map<Source, Destination>(source,
+                (src, dst) => { dst.City = src.City.ToUpperInvariant(); });
+
+            Assert.Equal("Bob", dest.Name);
+            Assert.Equal("NYC", dest.City);
+        }
+
+        [Fact]
+        public void MapList_WithAfterMap_InvokesCallbackForEachItem()
+        {
+            // afterMap must be called once per item in the same order as the source list
+            var sources = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                new Source { Name = "B", Age = 2, City = "Y" },
+                new Source { Name = "C", Age = 3, City = "Z" },
+            };
+            var afterMapCount = 0;
+
+            var dests = ValueMapper.MapList<Source, Destination>(sources,
+                (src, dst) => { afterMapCount++; dst.City = src.City + "!"; });
+
+            Assert.Equal(3, afterMapCount);
+            Assert.Equal("X!", dests[0].City);
+            Assert.Equal("Y!", dests[1].City);
+            Assert.Equal("Z!", dests[2].City);
+        }
+
+        [Fact]
+        public void MapList_WithAfterMap_NullAfterMap_ThrowsArgumentNullException()
+        {
+            var sources = new List<Source> { new Source { Name = "X" } };
+            Action<Source, Destination> nullCallback = null;
+
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(sources, nullCallback));
+        }
     }
 }

@@ -149,6 +149,17 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
+        /// Maps a single source object to a new destination object, then invokes afterMap on the result.
+        /// </summary>
+        public static TDestination Map<TSource, TDestination>(TSource source, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            var dest = Map<TSource, TDestination>(source, ignoredProperties);
+            afterMap?.Invoke(source, dest);
+            return dest;
+        }
+
+        /// <summary>
         /// Attempts to map a source object to a destination object without throwing.
         /// Returns true and sets destination on success; returns false and sets destination to default on failure.
         /// </summary>
@@ -213,6 +224,22 @@ namespace ValueMapperUtility
                 });
 
             result.AddRange(destinations);
+            return result;
+        }
+
+        /// <summary>
+        /// Maps a collection of source objects, invoking afterMap on each destination object after automatic mapping.
+        /// </summary>
+        public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            if (list == null) throw new ArgumentNullException(nameof(list));
+            if (afterMap == null) throw new ArgumentNullException(nameof(afterMap));
+
+            var array = list as TSource[] ?? list.ToArray();
+            var result = MapList<TSource, TDestination>(array, ignoredProperties);
+            for (int i = 0; i < array.Length; i++)
+                afterMap(array[i], result[i]);
             return result;
         }
 
