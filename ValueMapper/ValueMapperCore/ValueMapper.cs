@@ -385,6 +385,55 @@ namespace ValueMapperUtility
             Interlocked.Increment(ref _globalCacheVersion);
         }
 
+        /// <summary>
+        /// Returns a diagnostic report of which destination properties will be mapped,
+        /// ignored, or have no matching source property.
+        /// </summary>
+        public static MappingReport GetMappingReport<TSource, TDestination>() where TDestination : new()
+        {
+            var srcProps = GetTypeProperties(typeof(TSource))
+                              .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
+            var dstProps = GetTypeProperties(typeof(TDestination));
+            var alwaysIgnore = GetTypeIgnored(typeof(TDestination));
+
+            var mapped = new List<string>();
+            var ignored = new List<string>();
+            var unmapped = new List<string>();
+
+            foreach (var dst in dstProps)
+            {
+                if (!dst.CanWrite)
+                    continue;
+
+                var ignoreAttr = dst.GetCustomAttribute<ValueMapperIgnoreAttribute>(true);
+                if (alwaysIgnore.Contains(dst.Name) || ignoreAttr != null)
+                {
+                    ignored.Add(dst.Name);
+                    continue;
+                }
+
+                PropertyInfo? src = null;
+                var attrDst = dst.GetCustomAttribute<ValueMapperMappingAttribute>(true);
+                if (attrDst != null)
+                {
+                    srcProps.TryGetValue(attrDst.SourcePropertyName, out src);
+                }
+                else if (!srcProps.TryGetValue(dst.Name, out src))
+                {
+                    src = srcProps.Values.FirstOrDefault(sp =>
+                        sp.GetCustomAttribute<ValueMapperMappingAttribute>(true)?.SourcePropertyName
+                        .Equals(dst.Name, StringComparison.OrdinalIgnoreCase) == true);
+                }
+
+                if (src != null)
+                    mapped.Add(dst.Name);
+                else
+                    unmapped.Add(dst.Name);
+            }
+
+            return new MappingReport(mapped, ignored, unmapped);
+        }
+
         // This method is internal and called by StaticMapper's static constructor
         internal static Action<TSource, TDestination, ISet<string>?> BuildMap<TSource, TDestination>()
         {
@@ -1394,6 +1443,24 @@ namespace ValueMapperUtility
             var setter = setterExpr.Compile();
 
             return new MappingEntry<TSource, TDestination>(name, getter, setter, dstType, true);
+        }
+    }
+
+    /// <summary>
+    /// Diagnostic result from ValueMapper.GetMappingReport showing which destination
+    /// properties are mapped, ignored, or have no matching source property.
+    /// </summary>
+    public sealed class MappingReport
+    {
+        public IReadOnlyList<string> MappedProperties { get; }
+        public IReadOnlyList<string> IgnoredProperties { get; }
+        public IReadOnlyList<string> UnmappedProperties { get; }
+
+        internal MappingReport(IReadOnlyList<string> mapped, IReadOnlyList<string> ignored, IReadOnlyList<string> unmapped)
+        {
+            MappedProperties = mapped;
+            IgnoredProperties = ignored;
+            UnmappedProperties = unmapped;
         }
     }
 }
