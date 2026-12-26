@@ -59,6 +59,58 @@ def _source_excerpt(rel_path: str, ranges_0: list, labels: list) -> str:
     return "\n\n".join(parts)
 
 
+def _file_excerpt(rel_path: str, label: str | None = None) -> str:
+    """Return the full content of a file under REPO_ROOT."""
+    full = os.path.join(REPO_ROOT, rel_path)
+    try:
+        with open(full, encoding="utf-8") as f:
+            body = f.read().rstrip()
+    except FileNotFoundError:
+        return f"(file not found: {rel_path})"
+    header = f"### {label or rel_path}\n"
+    return header + body
+
+
+def _build_source_excerpt(task: dict) -> str:
+    """Choose the right source excerpt for a given task based on its title."""
+    title = task.get("title", "").lower()
+
+    # Task: non-atomic cache invalidation in StaticMapper.GetMap()
+    if "staticmapper" in title or "getmap" in title or "cache invalidation" in title:
+        return _source_excerpt(
+            "ValueMapper/ValueMapperCore/ValueMapper.cs",
+            [(19, 53)],
+            ["Lines 20–53: StaticMapper<TSource,TDestination> (fix target: GetMap, lines 41–50)"],
+        )
+
+    # Task: AutoMapper vulnerability warnings in Benchmark
+    if "automapper" in title or "benchmark" in title or "vulnerability" in title:
+        bench = _file_excerpt(
+            "ValueMapper/Benchmark/Benchmark.csproj",
+            "Benchmark.csproj (remove AutoMapper PackageReference causing vulnerability warnings)",
+        )
+        bench_src = _file_excerpt(
+            "ValueMapper/Benchmark/MapperComparisonBenchmarks.cs",
+            "MapperComparisonBenchmarks.cs (remove any AutoMapper using/calls if AutoMapper is removed)",
+        )
+        return bench + "\n\n" + bench_src
+
+    # Task: reflection MethodInfo.Invoke in deep mapping → cached delegates
+    if "methodinfo" in title or "reflection" in title or "deep mapping" in title or "delegate" in title:
+        return _source_excerpt(
+            "ValueMapper/ValueMapperCore/ValueMapper.cs",
+            [(218, 280)],
+            ["Lines 219–280: BuildMap / SetProperty (fix target: MethodInfo.Invoke calls)"],
+        )
+
+    # Fallback: show the top-level class definition (first 60 lines)
+    return _source_excerpt(
+        "ValueMapper/ValueMapperCore/ValueMapper.cs",
+        [(0, 60)],
+        ["Lines 1–60: ValueMapper.cs top-level class"],
+    )
+
+
 def build_impl_prompt(task: dict, source_excerpt: str, previous_review: dict | None = None) -> str:
     base = (
         "You are a C# code change assistant. Your ONLY task is to generate a minimal unified diff.\n\n"
@@ -313,16 +365,8 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
                     "risk_level": task_risk, "meta": {}, "error": err}
         reserve_slot(conn, task_id, task["task_type"], policies)
 
-        # Build prompt
-        excerpt = _source_excerpt(
-            "ValueMapper/ValueMapperCore/ValueMapper.cs",
-            [(119, 127), (142, 149), (232, 245)],
-            [
-                "Lines 120-127 (Map signature — fix target: line 122)",
-                "Lines 143-149 (MapList signature — fix target: line 144)",
-                "Lines 233-245 (PropertyInfo local — fix targets: lines 234-241)",
-            ],
-        )
+        # Build prompt — excerpt is selected per-task, not hardcoded
+        excerpt = _build_source_excerpt(task)
         prompt = build_impl_prompt(task, excerpt, previous_review=previous_review)
 
         if len(prompt) > IMPL_PILOT_MAX_PROMPT_CHARS:
