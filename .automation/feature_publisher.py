@@ -62,6 +62,15 @@ def publish_suggestion(
     status = suggestion["status"]
     if status in ("published", "implementation_approved"):
         return {"status": "already_published", "github_issue_number": suggestion.get("github_issue_number")}
+
+    # Auto-approve eligible pending_approval suggestions when policy allows.
+    # This removes the need for routine manual approve-suggestion calls.
+    pub_cfg = cfg.get("github_publisher", {})
+    if status == "pending_approval" and pub_cfg.get("auto_approve_suggestions", False):
+        suggestion_store.approve_suggestion(conn, fingerprint)
+        status = "approved"
+        log.log("feature_suggestion_auto_approved", fingerprint=fingerprint)
+
     if status != "approved":
         return {"status": "blocked", "error": f"Suggestion is in status '{status}' (expected 'approved')"}
 
