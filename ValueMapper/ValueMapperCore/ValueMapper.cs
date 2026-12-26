@@ -205,12 +205,20 @@ namespace ValueMapperUtility
             // Using a partitioner that respects order
             var destinations = new TDestination[array.Length];
 
-            Parallel.For(0, array.Length,
-                new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
-                i => {
-                    destinations[i] = new TDestination();
-                    mapFunc(array[i], destinations[i], ignoredProperties);
-                });
+            try
+            {
+                Parallel.For(0, array.Length,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
+                    i => {
+                        destinations[i] = new TDestination();
+                        mapFunc(array[i], destinations[i], ignoredProperties);
+                    });
+            }
+            catch (AggregateException ae)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(
+                    ae.Flatten().InnerExceptions[0]).Throw();
+            }
 
             result.AddRange(destinations);
             return result;

@@ -840,6 +840,25 @@ namespace UnitTestXUnitNet6
         }
 
         [Fact]
+        public void MapList_ParallelPath_ThrowsSameExceptionTypeAsSequentialPath()
+        {
+            // Regression for #55: Parallel.For wraps exceptions in AggregateException but
+            // callers expect the same direct exception as the sequential path.
+            // With an invalid enum value, ArgumentException must surface directly from both paths.
+            var badItem = new Source { EnumValue = "NOT_A_VALID_ENUM" };
+
+            // Sequential path (< PARALLEL_THRESHOLD = 200 items)
+            var seqItems = Enumerable.Repeat(badItem, 10).ToList();
+            Assert.Throws<ArgumentException>(() =>
+                ValueMapper.MapList<Source, Destination>(seqItems));
+
+            // Parallel path (>= 200 items) — must throw ArgumentException, not AggregateException
+            var parItems = Enumerable.Repeat(badItem, 200).ToList();
+            Assert.Throws<ArgumentException>(() =>
+                ValueMapper.MapList<Source, Destination>(parItems));
+        }
+
+        [Fact]
         public void Map_DeepNestedObject_CompiledDelegateProducesCorrectValues()
         {
             var source = new DeepSourceObject
