@@ -5,7 +5,6 @@ using System.Linq;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using ValueMapperUtility;
-using AutoMapper;
 using Mapster;
 using Benchmark;
 
@@ -89,14 +88,12 @@ namespace Benchmark
             // Run each benchmark manually with a stopwatch
             RunQuickBenchmark("Manual mapping (baseline)", () => benchmark.Manual());
             RunQuickBenchmark("ValueMapper", () => benchmark.ValueMapper());
-            RunQuickBenchmark("AutoMapper", () => benchmark.AutoMapper());
             RunQuickBenchmark("Mapster", () => benchmark.Mapster());
             RunQuickBenchmark("ManuallyImplementedMapper", () => benchmark.ManuallyImplementedMapper());
 
             Console.WriteLine("\nCollection mapping (100000 items):");
             Console.WriteLine("===============================");
             RunQuickBenchmark("ValueMapperCollection", () => benchmark.ValueMapperCollection());
-            RunQuickBenchmark("AutoMapperCollection", () => benchmark.AutoMapperCollection());
             RunQuickBenchmark("MapsterCollection", () => benchmark.MapsterCollection());
             RunQuickBenchmark("ManuallyImplementedMapperCollection", () => benchmark.ManuallyImplementedMapperCollection());
 
@@ -108,11 +105,6 @@ namespace Benchmark
             benchmark.ValueMapperWarmup();
             sw.Stop();
             Console.WriteLine($"ValueMapper warmup: {sw.ElapsedMilliseconds}ms");
-
-            sw.Restart();
-            benchmark.AutoMapperWarmup();
-            sw.Stop();
-            Console.WriteLine($"AutoMapper warmup: {sw.ElapsedMilliseconds}ms");
 
             sw.Restart();
             benchmark.MapsterWarmup();
@@ -137,7 +129,6 @@ namespace Benchmark
             manualTime /= 1000;
 
             MeasureRelativePerformance("ValueMapper", () => benchmark.ValueMapper(), manualTime);
-            MeasureRelativePerformance("AutoMapper", () => benchmark.AutoMapper(), manualTime);
             MeasureRelativePerformance("Mapster", () => benchmark.Mapster(), manualTime);
             MeasureRelativePerformance("ManuallyImplementedMapper", () => benchmark.ManuallyImplementedMapper(), manualTime);
 
