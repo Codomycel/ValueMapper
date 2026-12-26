@@ -457,8 +457,7 @@ namespace UnitTestXUnitNet6
             // Assert
             Assert.NotNull(destination.Child);
             Assert.Null(destination.Child.Metadata); // Dictionary: preserves null
-            Assert.NotNull(destination.Child.Tags); // List: ValueMapper creates empty list instead of null
-            Assert.Empty(destination.Child.Tags);
+            Assert.Null(destination.Child.Tags); // List: null source preserves null in destination
             Assert.NotNull(destination.Child.GrandChild);
         }
 
@@ -686,9 +685,8 @@ namespace UnitTestXUnitNet6
 
             var destinationWithNulls = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(sourceWithNulls);
 
-            // Lists: null becomes empty list
-            Assert.NotNull(destinationWithNulls.Child.Tags);
-            Assert.Empty(destinationWithNulls.Child.Tags);
+            // Lists: null source property maps to null destination property
+            Assert.Null(destinationWithNulls.Child.Tags);
 
             // Dictionaries: null remains null
             Assert.Null(destinationWithNulls.Child.Metadata);
@@ -840,6 +838,56 @@ namespace UnitTestXUnitNet6
             Assert.Equal("Hi", dest.Name);
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
+        }
+
+        [Fact]
+        public void PreWarmMapping_AfterClear_ShouldRebuildDelegateImmediately()
+        {
+            var before = ValueMapper.Map<Source, Destination>(new Source { Name = "Before", Age = 1, City = "X" });
+            Assert.Equal("Before", before.Name);
+
+            ValueMapper.Clear<Source, Destination>();
+            ValueMapper.PreWarmMapping<Source, Destination>();
+
+            var after = ValueMapper.Map<Source, Destination>(new Source { Name = "After", Age = 2, City = "Y" });
+            Assert.Equal("After", after.Name);
+            Assert.Equal(2, after.Age);
+            Assert.Equal("Y", after.City);
+        }
+
+        [Fact]
+        public void MapList_NullSourceCollectionProperty_ShouldPreserveNull()
+        {
+            var source = new DeepSourceChild
+            {
+                ChildId = 1,
+                Description = "Test",
+                Tags = null,
+                GrandChild = new DeepSourceGrandChild { GrandChildId = 10, IsActive = true, CreatedDate = DateTime.Now }
+            };
+
+            var parent = new DeepSourceObject { Id = 1, Name = "P", Child = source };
+            var dest = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(parent);
+
+            Assert.Null(dest.Child.Tags);
+        }
+
+        [Fact]
+        public void MapList_EmptySourceCollectionProperty_ShouldRemainEmpty()
+        {
+            var source = new DeepSourceChild
+            {
+                ChildId = 1,
+                Description = "Test",
+                Tags = new List<string>(),
+                GrandChild = new DeepSourceGrandChild { GrandChildId = 10, IsActive = true, CreatedDate = DateTime.Now }
+            };
+
+            var parent = new DeepSourceObject { Id = 1, Name = "P", Child = source };
+            var dest = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(parent);
+
+            Assert.NotNull(dest.Child.Tags);
+            Assert.Empty(dest.Child.Tags);
         }
     }
 }
