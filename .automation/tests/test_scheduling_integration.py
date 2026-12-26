@@ -12,6 +12,7 @@ Verifies:
 import sys
 import os
 import types
+import datetime
 import unittest.mock as mock
 
 import pytest
@@ -140,7 +141,9 @@ def test_scheduled_trigger_does_not_receive_allowance(tmp_path):
         "feature_suggester": {"max_daily_sessions": 2},
         "auto_publish_enabled": False,
         "testing_allowance": {
-            "date_ist": "2026-12-25",
+            "date_ist": datetime.datetime.now(
+                tz=datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+            ).strftime("%Y-%m-%d"),
             "manual_only": True,
             "extra_daily_analysis_sessions": 1,
         },

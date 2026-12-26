@@ -85,7 +85,7 @@
     "max_diff_chars": 50000,
     "scheduled_review_enabled": true
   },
-  "pilot_mode": true,
+  "pilot_mode": false,
   "auto_publish_enabled": true,
   "scheduling": {
     "schedules_dir": ".automation/schedules",
@@ -93,7 +93,14 @@
   },
   "github_publisher": {
     "publish_suggestions_enabled": true,
-    "publish_bugs_enabled": true
+    "publish_bugs_enabled": true,
+    "auto_approve_suggestions": true
+  },
+  "adaptive_quota": {
+    "five_hour_pause_threshold_pct": 70,
+    "weekly_backlog_clearance_pct": 50,
+    "weekly_backlog_clearance_hours": 24,
+    "final_four_hour_mode_hours": 4
   },
   "task_admitter": {
     "auto_admit_enabled": true,

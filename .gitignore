@@ -18,6 +18,9 @@
 /ValueMapper/.vs
 /ValueMapper/Benchmark/BenchmarkDotNet.Artifacts
 
+# Local Claude Code settings (machine-specific, must not be committed)
+.claude/settings.local.json
+
 # Automation runtime files
 .automation/*.db
 .automation/*.db-shm

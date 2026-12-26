@@ -59,6 +59,7 @@ registered until `install.ps1` is run with `dry_run=false` in `config.json`.
 | 9.7 | Preflight checks, live activation preparation |
 | 9.8.x | Scheduling integration, issue publishing, task admission, CI polling, PR merger |
 | 9.9 | End-to-end pipeline integration, 695 tests |
+| 9.10 | Adaptive quota, weekly backlog clearance, stop-today, deferred tasks, auto-approve suggestions, 746 tests |
 
 ---
 
@@ -79,7 +80,8 @@ controller.py          — Unified CLI entry point (all commands)
 │   ├── bug_store.py        — Bug detection result CRUD
 │   ├── review_store.py     — Code review gate CRUD
 │   ├── diff_classifier.py  — Risk classification for diffs
-│   └── git_pr_adapter.py   — Git worktree and diff utilities
+│   ├── git_pr_adapter.py   — Git worktree and diff utilities
+│   └── subscription_quota.py — Adaptive quota policy, stop-today flag, deferred tasks
 ├── feature_suggester.py    — Daily suggestion orchestrator
 ├── feature_publisher.py    — Publishes suggestion as GitHub issue
 ├── code_reviewer.py        — Runs AI code review on PR diff
@@ -101,6 +103,8 @@ controller.py          — Unified CLI entry point (all commands)
 | `circuit_breaker` | Failure counter and state (closed/open) |
 | `controller_meta` | Key-value store for controller state (paused, etc.) |
 | `review_gate` | Code review results per draft (fingerprinted) |
+| `deferred_tasks` | Tasks deferred by adaptive quota (with reason and resume_after timestamp) |
+| `backlog_clearance_mode` | Singleton row; persists weekly backlog clearance mode across restarts |
 
 **Data flow:**
 
@@ -172,7 +176,7 @@ File: `.automation/config.json`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `dry_run` | bool | `true` | When true, suppresses all GitHub writes and git commits |
-| `pilot_mode` | bool | `true` | Caps `max_daily_impl_tasks` to 1; use `pilot-mode off` to lift |
+| `pilot_mode` | bool | `false` | When true, caps `max_daily_impl_tasks` to 1; lifted after regression verification |
 | `auto_publish_enabled` | bool | `false` | Enables `auto-publish-ready` command; must be explicitly activated |
 | `db_path` | string | — | SQLite database file path; relative values resolve against the repository root |
 | `lock_path` | string | — | Controller lock file path; relative values resolve against the repository root |
@@ -188,6 +192,11 @@ File: `.automation/config.json`
 | `code_reviewer.isolation_verified` | bool | `false` | Must be `true` to allow live Claude calls for review |
 | `scheduling.schedules_dir` | string | — | Directory where XML task files are written |
 | `scheduling.max_recent_run_minutes` | int | 20 | Grace window for missed-run deduplication |
+| `github_publisher.auto_approve_suggestions` | bool | `false` | When true, `pending_approval` suggestions are auto-approved before publishing |
+| `adaptive_quota.five_hour_pause_threshold_pct` | int | 70 | Pause AI calls when five-hour usage ≥ this % (applied only when fresh data available) |
+| `adaptive_quota.weekly_backlog_clearance_pct` | int | 50 | Weekly backlog mode activates when weekly usage < this % and reset is within 24 h |
+| `adaptive_quota.weekly_backlog_clearance_hours` | int | 24 | Hours before weekly reset that trigger backlog clearance mode |
+| `adaptive_quota.final_four_hour_mode_hours` | int | 4 | Hours before weekly reset that activate final-hour mode (bypasses weekly % check) |
 
 ---
 
@@ -260,6 +269,8 @@ All commands: `python .automation/controller.py <command> [options]`
 | `pilot-mode [on\|off\|status]` | Show or change pilot mode (1 impl/day vs 3/day) |
 | `emergency-stop` | Write emergency sentinel; sets paused (see Section 14) |
 | `emergency-clear` | Remove sentinel only — does NOT auto-resume (run `resume` separately) |
+| `adaptive-status` | Show current adaptive quota mode, stop-today flag, and subscription usage |
+| `deferred-tasks` | List tasks deferred by adaptive quota (with reason and resume time) |
 
 ---
 
@@ -595,6 +606,54 @@ python controller.py merge-ready [--dry-run]
 
 ---
 
+## 10. Manual Execution (Desktop Shortcuts)
+
+Three Windows Desktop shortcuts provide one-click manual execution without requiring
+VS Code, a Claude session, or Administrator privileges.
+
+| Shortcut | Script | Purpose |
+|----------|--------|---------|
+| **Run ValueMapper Automation** | `.automation/run_manual.ps1` | Execute today's eligible pipeline |
+| **Stop ValueMapper Today** | `.automation/stop_today.ps1` | Pause automation for the rest of today (IST day) |
+| **ValueMapper Automation Status** | `.automation/status_check.ps1` | Display today's status dashboard |
+
+**Create or recreate shortcuts:**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .automation\create_shortcuts.ps1
+```
+
+**Run shortcut behaviour:**
+
+- Runs all nine pipeline stages in dependency order: `scan-bugs` → `suggest` →
+  `publish-issues` → `admit-tasks` → `run-queue` → `push-candidates` →
+  `review-queue` → `auto-publish-ready` → `report`.
+- Passes `--trigger manual` to every stage so manual testing allowances apply.
+- Skips completed stages automatically (each stage's own idempotency logic).
+- Respects daily quotas, controller lock, emergency stop, and circuit breaker.
+- Saves a timestamped log to `.automation/runtime/logs/manual_run_<timestamp>.log`.
+- Displays the final `report` output and keeps the terminal open for inspection.
+
+**Stop Today shortcut behaviour:**
+
+- Writes `.automation/runtime/stop-today.flag` with today's IST date.
+- The flag is checked by `run_manual.ps1` before any pipeline stage runs.
+- The flag expires automatically at the next IST midnight (00:00+05:30).
+- Emergency stop is not affected; `stop-today` only blocks the manual shortcut.
+- Running the **Run** shortcut after setting Stop Today prompts for confirmation
+  to clear the flag; answering `yes` removes it and continues the run.
+
+**Status shortcut behaviour:**
+
+Displays controller state, circuit breaker, daily quotas, execution history (last 20),
+bugs, suggestions, PR drafts, the daily report, and scheduled task definitions.
+Also shows adaptive quota mode, stop-today status, and deferred tasks.
+No quota is consumed.
+
+**Scheduled tasks are unaffected.** The 7 AM IST schedule continues to run
+independently. The controller lock prevents concurrent manual and scheduled runs.
+
+---
+
 ## 10. Scheduling
 
 Nine active tasks run in a single morning window (IST 07:00–09:15). All share
@@ -832,7 +891,7 @@ Scheduled runs today: 0
 
 ---
 
-## 12. Usage Limits and Pilot Mode
+## 12. Usage Limits and Quota Policy
 
 **Daily limits (IST midnight reset):**
 
@@ -842,19 +901,58 @@ Scheduled runs today: 0
 | Implementation tasks | **1/day** | 3/day |
 | AI code reviews | 1/day | 1/day |
 
-**Pilot mode** (default: on) caps implementations to 1 per day across every entry
-point (manual and scheduled). It is enforced in `load_config()`, so it applies
-regardless of which command invokes the quota check.
+**Pilot mode** (default: off) caps implementations to 1 per day. Pilot mode was
+active during initial deployment; it is now off after regression verification
+confirmed normal daily quota (3 impl/day) is safe.
 
 ```powershell
 # Check current mode
 python controller.py pilot-mode
 
-# Deactivate pilot mode (allow 3/day)
-python controller.py pilot-mode off
-
-# Re-activate
+# Re-activate pilot mode (1/day limit)
 python controller.py pilot-mode on
+
+# Deactivate (allow 3/day)
+python controller.py pilot-mode off
+```
+
+**Adaptive quota policy:**
+
+The controller evaluates Claude subscription usage before each AI call and adjusts
+how many tasks run. Claude subscription rate-limit data is not machine-readable in
+unattended mode, so the policy uses a conservative fallback when fresh data is
+unavailable: allow work to proceed normally.
+
+| Mode | Condition | Effect |
+|------|-----------|--------|
+| Normal | Five-hour usage < 70 % (or unavailable) | Full daily quota applies |
+| Paused | Five-hour usage ≥ 70 % | Pause AI calls; dequeue tasks to deferred list |
+| Weekly backlog clearance | Weekly usage < 50 % AND reset within 24 h | Run additional deferred tasks from prior days |
+| Final four-hour | Weekly reset within 4 h | Activate backlog regardless of weekly % |
+
+Deferred tasks are persisted in SQLite (`deferred_tasks` table) and resume after
+the next quota reset. Backlog clearance mode is also persisted so a process restart
+does not deactivate it mid-clearance.
+
+```powershell
+# Show current adaptive mode and subscription state
+python controller.py adaptive-status
+
+# List deferred tasks
+python controller.py deferred-tasks
+```
+
+**Stop Today (manual override):**
+
+Write a stop-today flag to pause all manual runs for the rest of the IST day
+without affecting the emergency stop or the scheduled 07:00–09:15 window:
+
+```powershell
+# Via desktop shortcut or directly:
+powershell -NoProfile -ExecutionPolicy Bypass -File .automation\stop_today.ps1
+
+# The flag expires automatically at IST midnight.
+# The Run shortcut will prompt to clear it on the next manual run.
 ```
 
 **Circuit breaker** opens after `max_consecutive_failures` (default: 3) consecutive
@@ -896,6 +994,40 @@ Do not delete the lock while a process is actively running.
 ```powershell
 python controller.py emergency-clear
 python controller.py resume
+```
+
+**"Stop today is active"** (manual runs blocked for today)
+```powershell
+# Check status
+python controller.py adaptive-status
+
+# Option 1: Clear via Run shortcut (prompts for confirmation)
+# Option 2: Delete the flag file directly
+Remove-Item ".automation\runtime\stop-today.flag"
+# Flag auto-expires at IST midnight.
+```
+
+**"Build failed / bug_scan_skipped: reason=build_failed"**
+Ensure the .NET SDK is installed and the solution builds from the correct path:
+```powershell
+dotnet build ValueMapper/ValueMapper.sln --configuration Release
+```
+The bug scanner always builds from `ValueMapper/` relative to the repository root,
+not the current working directory.
+
+**Suggestion stuck in `pending_approval`**
+With `auto_approve_suggestions=true` in `github_publisher` config, suggestions are
+auto-approved when `publish-suggestion` runs. Without it, approve manually:
+```powershell
+python controller.py approve-suggestion <fingerprint>
+python controller.py publish-suggestion <fingerprint>
+```
+
+**Deferred tasks not resuming**
+Check whether adaptive quota mode is still active or stop-today is set:
+```powershell
+python controller.py adaptive-status
+python controller.py deferred-tasks
 ```
 
 **"Diff fingerprint mismatch"**
@@ -1057,7 +1189,7 @@ Complete these steps in order before setting `isolation_verified=true` or
 
 - [ ] 6. Confirm no gitattributes filters run on ValueMapper source files.
 
-- [ ] 7. Run the full test suite (must pass all 695+ tests):
+- [ ] 7. Run the full test suite (must pass all 746+ tests):
   ```powershell
   python -m pytest .automation/tests/ -q
   ```
