@@ -25,26 +25,36 @@ namespace ValueMapperUtility
         // Flag to track if this mapper has been cleared
         private static volatile bool _isCleared = false;
 
+        // Lock for double-checked rebuilds
+        private static readonly object _syncRoot = new object();
+
         // Static constructor runs exactly once per TSource/TDestination pair
         static StaticMapper()
         {
             Map = ValueMapper.BuildMap<TSource, TDestination>();
         }
 
-        // Called by ValueMapper.ClearCaches to mark this mapper as cleared
+        // Called by ValueMapper.Clear to mark this mapper as cleared
         public static void MarkCleared()
         {
             _isCleared = true;
         }
 
-        // Gets the map, rebuilding it if it has been cleared
+        // Gets the map, rebuilding it atomically if it has been cleared.
+        // Double-checked locking: the volatile read is safe; the lock prevents
+        // two threads from both rebuilding and assigning concurrently.
         public static Action<TSource, TDestination, ISet<string>?> GetMap()
         {
             if (_isCleared)
             {
-                // Create a new mapping function and update the static field
-                Map = ValueMapper.BuildMap<TSource, TDestination>();
-                _isCleared = false;
+                lock (_syncRoot)
+                {
+                    if (_isCleared)
+                    {
+                        Map = ValueMapper.BuildMap<TSource, TDestination>();
+                        _isCleared = false;
+                    }
+                }
             }
 
             return Map;
