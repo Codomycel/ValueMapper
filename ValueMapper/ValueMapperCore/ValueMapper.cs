@@ -426,7 +426,40 @@ namespace ValueMapperUtility
                     name, getter, setter, dstType, true);
             }
 
-            // For other collection types, just copy the reference
+            // For Dictionary<TKey,TValue> types, copy into a new dictionary instance
+            if (dstType.IsGenericType &&
+                (dstType.GetGenericTypeDefinition() == typeof(Dictionary<,>) ||
+                 dstType.GetGenericTypeDefinition() == typeof(IDictionary<,>)))
+            {
+                var dictArgs = dstType.GetGenericArguments(); // [TKey, TValue]
+                var dictCopyMethodInfo = typeof(ValueMapper)
+                    .GetMethod(nameof(CopyDictionary), BindingFlags.NonPublic | BindingFlags.Static)
+                    ?? throw new InvalidOperationException("CopyDictionary helper not found");
+                var dictCopyMethod = dictCopyMethodInfo.MakeGenericMethod(dictArgs[0], dictArgs[1]);
+
+                var srcParamDict = Expression.Parameter(typeof(TSource), "s");
+                var srcPropExprDict = Expression.Property(srcParamDict, srcProp);
+                var dictGetterBody = Expression.Call(
+                    null,
+                    dictCopyMethod,
+                    Expression.Convert(srcPropExprDict,
+                        typeof(IDictionary<,>).MakeGenericType(dictArgs[0], dictArgs[1])));
+                var dictGetterExpr = Expression.Lambda<Func<TSource, object>>(
+                    Expression.Convert(dictGetterBody, typeof(object)), srcParamDict);
+                var dictGetter = dictGetterExpr.Compile();
+
+                var dstParamDict = Expression.Parameter(typeof(TDestination), "d");
+                var valParamDict = Expression.Parameter(typeof(object), "v");
+                var dictSetterExpr = Expression.Lambda<Action<TDestination, object>>(
+                    Expression.Call(dstParamDict, dstProp.GetSetMethod(true),
+                        Expression.Convert(valParamDict, dstType)),
+                    dstParamDict, valParamDict);
+                var dictSetter = dictSetterExpr.Compile();
+
+                return new MappingEntry<TSource, TDestination>(name, dictGetter, dictSetter, dstType, true);
+            }
+
+            // For other collection types, copy the reference
             var srcParamDirect = Expression.Parameter(typeof(TSource), "s");
             var srcPropExprDirect = Expression.Property(srcParamDirect, srcProp);
 
@@ -461,6 +494,14 @@ namespace ValueMapperUtility
                 return new List<T>();
             }
             return new List<T>(source);
+        }
+
+        // Helper method to copy a dictionary, always creating a new instance
+        private static Dictionary<TKey, TValue> CopyDictionary<TKey, TValue>(IDictionary<TKey, TValue> source)
+        {
+            if (source == null)
+                return null;
+            return new Dictionary<TKey, TValue>(source);
         }
 
         // Helper method to invoke the mapping delegates with their correct types
