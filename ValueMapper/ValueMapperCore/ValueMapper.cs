@@ -192,11 +192,15 @@ namespace ValueMapperUtility
             // For small lists, use sequential processing
             if (array.Length < PARALLEL_THRESHOLD)
             {
+                int idx = 0;
                 foreach (var item in array)
                 {
+                    if (!typeof(TSource).IsValueType && item == null)
+                        throw new ArgumentNullException(nameof(list), $"Item at index {idx} is null.");
                     var dest = new TDestination();
                     mapFunc(item, dest, ignoredProperties);
                     result.Add(dest);
+                    idx++;
                 }
                 return result;
             }
@@ -208,6 +212,8 @@ namespace ValueMapperUtility
             Parallel.For(0, array.Length,
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
                 i => {
+                    if (!typeof(TSource).IsValueType && array[i] == null)
+                        throw new ArgumentNullException(nameof(list), $"Item at index {i} is null.");
                     destinations[i] = new TDestination();
                     mapFunc(array[i], destinations[i], ignoredProperties);
                 });
