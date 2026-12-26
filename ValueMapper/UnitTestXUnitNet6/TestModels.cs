@@ -228,4 +228,17 @@ namespace UnitTestXUnitNet6
         public List<List<string>> NestedTags { get; set; }
         public DeepDestinationGrandChild GrandChild { get; set; }
     }
+
+    // Models for testing dictionary safe cast (non-generic IDictionary source)
+    public class IReadOnlyDictSourceObject
+    {
+        public int Id { get; set; }
+        public IReadOnlyDictionary<string, string> Labels { get; set; }
+    }
+
+    public class DictDestObject
+    {
+        public int Id { get; set; }
+        public Dictionary<string, string> Labels { get; set; }
+    }
 } 
