@@ -6,7 +6,7 @@ Design:
   same controller.py via absolute paths, so they share the single SQLite DB.
 - Missed-run catching enabled via StartWhenAvailable=true and MultipleInstancesPolicy=IgnoreNew
   (prevents duplicate overlapping runs while recovering from a missed trigger).
-- LogonType=S4U allows tasks to execute while the Windows session is locked.
+- LogonType=InteractiveToken runs tasks under the current authenticated user; no admin required.
 - Stage dependencies are enforced by controller state checks in controller.py, not
   by time gaps alone — each stage exits cleanly when upstream results are absent.
 - MergeReady task is defined but disabled; auto_merge_enabled=false in config.json.
@@ -112,7 +112,8 @@ def generate_task_xml(
     """Generate Windows Task Scheduler XML for one task spec.
 
     Uses absolute paths for python_exe and controller_path.
-    - LogonType=S4U: tasks run while Windows session is locked (no stored password).
+    - LogonType=InteractiveToken: tasks run under the current authenticated Windows
+      user session. No admin required for registration.
     - StartWhenAvailable=true: catches up on missed triggers without stacking runs
       (MultipleInstancesPolicy=IgnoreNew still prevents overlapping executions).
     - Disabled specs set Enabled=false on both the trigger and the task.
@@ -141,7 +142,7 @@ def generate_task_xml(
   </Triggers>
   <Principals>
     <Principal id="Author">
-      <LogonType>S4U</LogonType>
+      <LogonType>InteractiveToken</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
   </Principals>
