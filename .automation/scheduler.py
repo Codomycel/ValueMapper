@@ -4,8 +4,12 @@ Design:
 - Generates one XML per scheduled task; never calls schtasks while dry_run=True.
 - Shared quotas, locks, approval gates and circuit breaker — all tasks invoke the
   same controller.py via absolute paths, so they share the single SQLite DB.
-- Missed-run bursts prevented via StartWhenAvailable=false and MultipleInstancesPolicy=IgnoreNew.
-- Deferred reviews and publication run in later tasks; they check the lock before proceeding.
+- Missed-run catching enabled via StartWhenAvailable=true and MultipleInstancesPolicy=IgnoreNew
+  (prevents duplicate overlapping runs while recovering from a missed trigger).
+- LogonType=InteractiveToken runs tasks under the current authenticated user; no admin required.
+- Stage dependencies are enforced by controller state checks in controller.py, not
+  by time gaps alone — each stage exits cleanly when upstream results are absent.
+- MergeReady task is defined but disabled; auto_merge_enabled=false in config.json.
 - Installation scripts respect config dry_run, not just environment variables.
 """
 import json
@@ -16,81 +20,84 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ── IST schedule (UTC offset = -5h30m from IST) ──────────────────────────────
-# IST 07:00 = UTC 01:30  |  IST 01:30 = UTC 20:00 (prev day)  |  IST 02:00 = UTC 20:30 (prev day)
-# IST 02:15 = UTC 20:45  |  IST 02:30 = UTC 21:00              |  IST 07:05 = UTC 01:35
+# All stages run in the morning window; no overnight batch.
+# IST 07:00 = UTC 01:30  |  IST 07:05 = UTC 01:35  |  IST 07:20 = UTC 01:50
+# IST 07:30 = UTC 02:00  |  IST 07:40 = UTC 02:10  |  IST 08:00 = UTC 02:30
+# IST 08:30 = UTC 03:00  |  IST 09:00 = UTC 03:30  |  IST 09:15 = UTC 03:45
 
 SCHEDULE_SPECS: list[dict] = [
-    # ── Night batch (IST 01:30–03:00) ─────────────────────────────────────────
+    # ── Morning pipeline (IST 07:00–09:15) ───────────────────────────────────
     {
         "name": "Automation-ScanBugs",
-        "description": "Daily deterministic bug detection scan at IST 01:30",
+        "description": "Daily deterministic bug detection scan at IST 07:00",
         "args": ["scan-bugs", "--trigger", "scheduled"],
-        "utc_time": "20:00:00",   # IST 01:30 = UTC 20:00 previous day
-        "day_offset": -1,
-    },
-    {
-        "name": "Automation-RunQueue",
-        "description": "Generate patches for approved tasks at IST 02:00",
-        "args": ["run-queue", "--trigger", "scheduled"],
-        "utc_time": "20:30:00",   # IST 02:00 = UTC 20:30 previous day
-        "day_offset": -1,
-    },
-    {
-        "name": "Automation-PushCandidates",
-        "description": "Apply and push scope-validated patches to GitHub for CI at IST 02:05",
-        "args": ["push-candidates", "--trigger", "scheduled"],
-        "utc_time": "20:35:00",   # IST 02:05 = UTC 20:35 previous day
-        "day_offset": -1,
-    },
-    {
-        "name": "Automation-ReviewQueue",
-        "description": "High-risk AI code reviews after CI completes at IST 02:30",
-        "args": ["review-queue", "--trigger", "scheduled"],
-        "utc_time": "21:00:00",   # IST 02:30 = UTC 21:00 previous day (25 min CI window)
-        "day_offset": -1,
-    },
-    {
-        "name": "Automation-AutoPublish",
-        "description": "Create GitHub PRs for reviewed drafts at IST 02:45",
-        "args": ["auto-publish-ready", "--trigger", "scheduled"],
-        "utc_time": "21:15:00",   # IST 02:45 = UTC 21:15 previous day
-        "day_offset": -1,
-    },
-    {
-        "name": "Automation-MergeReady",
-        "description": "Merge PRs with human approval and passing CI at IST 03:00",
-        "args": ["merge-ready", "--trigger", "scheduled"],
-        "utc_time": "21:30:00",   # IST 03:00 = UTC 21:30 previous day
-        "day_offset": -1,
-    },
-    # ── Morning batch (IST 07:00–07:45) ───────────────────────────────────────
-    {
-        "name": "Automation-Suggest",
-        "description": "Daily Haiku feature suggestion session at IST 07:00",
-        "args": ["suggest", "--trigger", "scheduled"],
         "utc_time": "01:30:00",   # IST 07:00 = UTC 01:30
         "day_offset": 0,
     },
     {
-        "name": "Automation-Report",
-        "description": "Daily execution summary at IST 07:05",
-        "args": ["report", "--trigger", "scheduled"],
+        "name": "Automation-Suggest",
+        "description": "Daily Haiku feature suggestion session at IST 07:05",
+        "args": ["suggest", "--trigger", "scheduled"],
         "utc_time": "01:35:00",   # IST 07:05 = UTC 01:35
         "day_offset": 0,
     },
     {
         "name": "Automation-PublishIssues",
-        "description": "Publish validated suggestions and bugs as GitHub issues at IST 07:30",
+        "description": "Publish validated suggestions and bugs as GitHub issues at IST 07:20",
         "args": ["publish-issues", "--trigger", "scheduled"],
-        "utc_time": "02:00:00",   # IST 07:30 = UTC 02:00
+        "utc_time": "01:50:00",   # IST 07:20 = UTC 01:50
         "day_offset": 0,
     },
     {
         "name": "Automation-AdmitTasks",
-        "description": "Admit eligible published issues as approved tasks at IST 07:45",
+        "description": "Admit eligible published issues as approved tasks at IST 07:30",
         "args": ["admit-tasks", "--trigger", "scheduled"],
-        "utc_time": "02:15:00",   # IST 07:45 = UTC 02:15
+        "utc_time": "02:00:00",   # IST 07:30 = UTC 02:00
         "day_offset": 0,
+    },
+    {
+        "name": "Automation-RunQueue",
+        "description": "Generate patches for approved tasks at IST 07:40",
+        "args": ["run-queue", "--trigger", "scheduled"],
+        "utc_time": "02:10:00",   # IST 07:40 = UTC 02:10
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-PushCandidates",
+        "description": "Apply and push scope-validated patches to GitHub for CI at IST 08:00",
+        "args": ["push-candidates", "--trigger", "scheduled"],
+        "utc_time": "02:30:00",   # IST 08:00 = UTC 02:30 (20 min patch-gen window)
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-ReviewQueue",
+        "description": "High-risk AI code reviews after CI completes at IST 08:30",
+        "args": ["review-queue", "--trigger", "scheduled"],
+        "utc_time": "03:00:00",   # IST 08:30 = UTC 03:00 (30 min CI window)
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-AutoPublish",
+        "description": "Create GitHub PRs for reviewed drafts at IST 09:00",
+        "args": ["auto-publish-ready", "--trigger", "scheduled"],
+        "utc_time": "03:30:00",   # IST 09:00 = UTC 03:30
+        "day_offset": 0,
+    },
+    {
+        "name": "Automation-Report",
+        "description": "Daily execution summary at IST 09:15",
+        "args": ["report", "--trigger", "scheduled"],
+        "utc_time": "03:45:00",   # IST 09:15 = UTC 03:45
+        "day_offset": 0,
+    },
+    # ── Disabled — auto_merge_enabled=false; run merge-ready manually ─────────
+    {
+        "name": "Automation-MergeReady",
+        "description": "DISABLED — auto-merge is off; run merge-ready manually when ready",
+        "args": ["merge-ready", "--trigger", "scheduled"],
+        "utc_time": "21:30:00",   # kept as placeholder; trigger is disabled in XML
+        "day_offset": -1,
+        "enabled": False,
     },
 ]
 
@@ -105,18 +112,20 @@ def generate_task_xml(
     """Generate Windows Task Scheduler XML for one task spec.
 
     Uses absolute paths for python_exe and controller_path.
-    StartWhenAvailable=false and MultipleInstancesPolicy=IgnoreNew prevent
-    missed-run bursts and overlapping executions.
+    - LogonType=InteractiveToken: tasks run under the current authenticated Windows
+      user session. No admin required for registration.
+    - StartWhenAvailable=true: catches up on missed triggers without stacking runs
+      (MultipleInstancesPolicy=IgnoreNew still prevents overlapping executions).
+    - Disabled specs set Enabled=false on both the trigger and the task.
     """
     task_name = spec["name"]
     args_str = " ".join(spec["args"])
     utc_time = spec["utc_time"]
-    # For tasks before midnight UTC (day_offset=-1) the schedule runs "daily"
-    # starting at the specified UTC time — Windows Task Scheduler uses local time,
-    # so the XML stores UTC via the Z suffix. The installation script must set
-    # the trigger accordingly.
     start_boundary = f"2026-01-01T{utc_time}Z"
-    log_file = os.path.join(log_dir, f"{task_name}.log").replace("\\", "/")
+    task_enabled = spec.get("enabled", True)
+    enabled_str = "true" if task_enabled else "false"
+    trigger_enabled_line = "" if task_enabled else "\n      <Enabled>false</Enabled>"
+    start_when_available = "true" if task_enabled else "false"
 
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -124,7 +133,7 @@ def generate_task_xml(
     <Description>{spec['description']}</Description>
   </RegistrationInfo>
   <Triggers>
-    <CalendarTrigger>
+    <CalendarTrigger>{trigger_enabled_line}
       <StartBoundary>{start_boundary}</StartBoundary>
       <ScheduleByDay>
         <DaysInterval>1</DaysInterval>
@@ -143,7 +152,8 @@ def generate_task_xml(
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
     <Priority>7</Priority>
-    <StartWhenAvailable>false</StartWhenAvailable>
+    <Enabled>{enabled_str}</Enabled>
+    <StartWhenAvailable>{start_when_available}</StartWhenAvailable>
     <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
     <IdleSettings>
       <StopOnIdleEnd>false</StopOnIdleEnd>
