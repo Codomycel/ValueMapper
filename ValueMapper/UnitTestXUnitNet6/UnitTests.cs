@@ -841,5 +841,64 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, dest.Age);
             Assert.Equal("Rome", dest.City);
         }
+
+        [Fact]
+        public void MapToExisting_ShouldUpdateDestinationInPlace()
+        {
+            var src  = new Source { Name = "Updated", Age = 42, City = "London" };
+            var dest = new Destination { Name = "Old", Age = 0, City = "Paris" };
+
+            var result = ValueMapper.MapToExisting<Source, Destination>(src, dest);
+
+            Assert.Same(dest, result);
+            Assert.Equal("Updated", dest.Name);
+            Assert.Equal(42, dest.Age);
+            Assert.Equal("London", dest.City);
+        }
+
+        [Fact]
+        public void MapToExisting_WithIgnoredProperties_ShouldSkipIgnored()
+        {
+            var src  = new Source { Name = "New", Age = 99, City = "Berlin" };
+            var dest = new Destination { Name = "Old", Age = 0, City = "Paris" };
+            var ignored = new HashSet<string> { "Age" };
+
+            ValueMapper.MapToExisting<Source, Destination>(src, dest, ignored);
+
+            Assert.Equal("New", dest.Name);
+            Assert.Equal(0, dest.Age);
+            Assert.Equal("Berlin", dest.City);
+        }
+
+        [Fact]
+        public void MapToExisting_NullSource_ShouldThrowArgumentNullException()
+        {
+            Source src = null;
+            var dest = new Destination();
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExisting<Source, Destination>(src, dest));
+        }
+
+        [Fact]
+        public void MapToExisting_NullDestination_ShouldThrowArgumentNullException()
+        {
+            var src = new Source { Name = "X" };
+            Destination dest = null;
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapToExisting<Source, Destination>(src, dest));
+        }
+
+        [Fact]
+        public void MapToExisting_ShouldMutateOnlyMappedProperties()
+        {
+            var src  = new Source { Name = "Mapped", Age = 10, City = "Tokyo" };
+            var dest = new Destination { Name = "Old", Age = 55, City = "Paris" };
+
+            ValueMapper.MapToExisting<Source, Destination>(src, dest);
+
+            Assert.Equal("Mapped", dest.Name);
+            Assert.Equal(10, dest.Age);
+            Assert.Equal("Tokyo", dest.City);
+        }
     }
 }
