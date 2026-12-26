@@ -222,8 +222,7 @@ namespace ValueMapperUtility
         public static void PreWarmMapping<TSource, TDestination>()
             where TDestination : new()
         {
-            // Just access the static field to trigger type initialization
-            var _ = StaticMapper<TSource, TDestination>.Map;
+            StaticMapper<TSource, TDestination>.GetMap();
         }
 
         /// <summary>
@@ -519,9 +518,7 @@ namespace ValueMapperUtility
         private static List<T> CopyList<T>(IEnumerable<T> source)
         {
             if (source == null)
-            {
-                return new List<T>();
-            }
+                return null;
             return new List<T>(source);
         }
 
