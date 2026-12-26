@@ -9,6 +9,7 @@ from core import circuit_breaker as cb_mod
 from core import state as state_mod
 from core.build_runner import SubprocessBuildAdapter
 from core.bug_store import get_all_bug_fingerprints, save_bug
+from core.runtime_paths import REPO_ROOT
 from core.diagnostic_parser import (
     fingerprint_finding,
     parse_build_output,
@@ -68,8 +69,9 @@ def run_bug_scan(
     with ControllerLock(cfg["lock_path"]):
         all_findings = []
 
-        # 2. Build
-        build_res = build_adapter.build(".", "Release")
+        # 2. Build — use the solution directory, not cwd, so the scheduler can run from any directory
+        solution_dir = os.path.join(REPO_ROOT, "ValueMapper")
+        build_res = build_adapter.build(solution_dir, "Release")
         all_findings.extend(parse_build_output(build_res.stdout + "\n" + build_res.stderr))
 
         # 3. Test (only if build succeeded)
