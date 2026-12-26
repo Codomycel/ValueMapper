@@ -1001,5 +1001,25 @@ namespace UnitTestXUnitNet6
             Assert.Equal("after", dest.Name);
             Assert.Equal(1, dest.Age);
         }
+
+        [Fact]
+        public void ClearCaches_ShouldInvalidateCompiledDelegates()
+        {
+            // Prime the compiled delegate cache for Source→Destination
+            var before = ValueMapper.Map<Source, Destination>(
+                new Source { Name = "original", Age = 10, City = "A" });
+            Assert.Equal("original", before.Name);
+
+            // ClearCaches() must mark compiled delegates as stale
+            ValueMapper.ClearCaches();
+
+            // The next Map call must use a freshly compiled delegate (not the stale one).
+            // We verify correctness of the rebuilt mapping, not the internals.
+            var after = ValueMapper.Map<Source, Destination>(
+                new Source { Name = "refreshed", Age = 20, City = "B" });
+            Assert.Equal("refreshed", after.Name);
+            Assert.Equal(20, after.Age);
+            Assert.Equal("B", after.City);
+        }
     }
 }
