@@ -1635,6 +1635,36 @@ namespace UnitTestXUnitNet6
             // Modifying the copy should not affect the original
             dst.Location.City = "Lyon";
         }
+
+        [Fact]
+        public void Map_StringToTimeSpan_ParsesCorrectly()
+        {
+            ValueMapper.Clear<TimeSpanStringSource, TimeSpanStringDest>();
+            var source = new TimeSpanStringSource { Duration = "01:30:00", Name = "test" };
+            var dest = ValueMapper.Map<TimeSpanStringSource, TimeSpanStringDest>(source);
+            Assert.Equal(TimeSpan.FromHours(1.5), dest.Duration);
+            Assert.Equal("test", dest.Name);
+        }
+
+        [Fact]
+        public void Map_StringToTimeSpan_InvalidString_ReturnsZero()
+        {
+            ValueMapper.Clear<TimeSpanStringSource, TimeSpanStringDest>();
+            var source = new TimeSpanStringSource { Duration = "not-a-timespan", Name = "x" };
+            var dest = ValueMapper.Map<TimeSpanStringSource, TimeSpanStringDest>(source);
+            Assert.Equal(TimeSpan.Zero, dest.Duration);
+        }
+
+        [Fact]
+        public void Map_TimeSpanToString_FormatsCorrectly()
+        {
+            ValueMapper.Clear<TimeSpanToStringSource, TimeSpanToStringDest>();
+            var ts = new TimeSpan(2, 15, 30);
+            var source = new TimeSpanToStringSource { Duration = ts, Name = "y" };
+            var dest = ValueMapper.Map<TimeSpanToStringSource, TimeSpanToStringDest>(source);
+            Assert.Equal(ts.ToString(), dest.Duration);
+            Assert.Equal("y", dest.Name);
+        }
     }
 
     public class SourceWithIndexer
