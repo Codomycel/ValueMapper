@@ -1,6 +1,6 @@
 # ValueMapper — Module Map
 
-**Assessed commit**: `a0af6b4`
+**Assessed commit**: `a8d9f39`
 
 ## Library
 
@@ -14,7 +14,7 @@
 
 | File (under `ValueMapper/UnitTestXUnitNet6/`) | Responsibility |
 |------|----------------|
-| `UnitTests.cs` | 97 `[Fact]` tests (`ValueMapperTests`) plus test-local model classes at the end |
+| `UnitTests.cs` | 105 test cases (`[Fact]` and `[Theory]`) (`ValueMapperTests`) plus test-local model classes at the end |
 | `TestModels.cs`, `Source*.cs`, `Destination*.cs` | Shared models |
 
 Test names are prefixed by the API or feature under test (`Map_`, `MapList_`, `MapToArray_`,
