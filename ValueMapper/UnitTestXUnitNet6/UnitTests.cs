@@ -895,7 +895,7 @@ namespace UnitTestXUnitNet6
                 Child = new NoDefaultCtorChild(42) { Name = "child" }
             };
 
-            // Must not throw Ã¢â‚¬â€ primitive properties should still be mapped
+            // Must not throw ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â primitive properties should still be mapped
             var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
 
             Assert.NotNull(dest);
@@ -1005,7 +1005,7 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void ClearCaches_ShouldInvalidateCompiledDelegates()
         {
-            // Prime the compiled delegate cache for SourceÃ¢â€ â€™Destination
+            // Prime the compiled delegate cache for SourceÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢Destination
             var before = ValueMapper.Map<Source, Destination>(
                 new Source { Name = "original", Age = 10, City = "A" });
             Assert.Equal("original", before.Name);
@@ -1156,8 +1156,8 @@ namespace UnitTestXUnitNet6
 
                 var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(n0);
                 Assert.Equal("d0", dest.Name);
-                Assert.NotNull(dest.Child);        // depth 1 â€” within limit
-                Assert.NotNull(dest.Child.Child);  // depth 2 â€” within limit
+                Assert.NotNull(dest.Child);        // depth 1 Ã¢â‚¬â€ within limit
+                Assert.NotNull(dest.Child.Child);  // depth 2 Ã¢â‚¬â€ within limit
                 // depth 3 would exceed MaxMappingDepth=2; Child.Child.Child should be null
                 Assert.Null(dest.Child.Child.Child);
             }
@@ -1166,6 +1166,33 @@ namespace UnitTestXUnitNet6
                 ValueMapper.MaxMappingDepth = saved;
             }
         }
+
+        [Fact]
+        public void Map_SourceWithIndexer_DoesNotThrow()
+        {
+            var src = new SourceWithIndexer { Name = "Alice" };
+            var dest = ValueMapper.Map<SourceWithIndexer, DestWithoutIndexer>(src, null);
+            Assert.NotNull(dest);
+        }
+
+        [Fact]
+        public void Map_SourceWithIndexer_MapsRegularPropertiesCorrectly()
+        {
+            var src = new SourceWithIndexer { Name = "Bob" };
+            var dest = ValueMapper.Map<SourceWithIndexer, DestWithoutIndexer>(src, null);
+            Assert.Equal("Bob", dest.Name);
+        }
+    }
+
+    public class SourceWithIndexer
+    {
+        public string Name { get; set; }
+        public string this[int index] { get { return Name; } set { Name = value; } }
+    }
+
+    public class DestWithoutIndexer
+    {
+        public string Name { get; set; }
     }
 
     public class CyclicNode
