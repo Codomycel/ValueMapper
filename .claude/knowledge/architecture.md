@@ -1,6 +1,6 @@
 # ValueMapper — Architecture
 
-**Assessed commit**: `a0af6b4`
+**Assessed commit**: `a8d9f39`
 **Source file**: `ValueMapper/ValueMapperCore/ValueMapper.cs` (public API list: see `CLAUDE.md`)
 
 ## Execution flow
@@ -12,6 +12,7 @@ Map<TSrc,TDst>(source, ignored)
   StaticMapper<TSrc,TDst>.GetMap()      cached Action<TSrc,TDst,ISet<string>?>
   new TDst(); action(source, dest, ignored)
     per MappingEntry, skipping ignored names:
+      HasValue false (null T? into non-nullable) -> destination left untouched
       Nullable<T> destination      -> InvokeMappingNullable (DynamicInvoke)
       enum / TypeCode.Object       -> InvokeMappingObject (DynamicInvoke for value types)
       primitive TypeCode           -> InvokeMappingTyped<T> (unboxed)
@@ -31,7 +32,8 @@ else attribute on a source property. Then, in order:
    `MapComplexSameType` (compiled); different types reflectively call the two-parameter
    `Map<,>` under the `MaxMappingDepth` guard (`[ThreadStatic]` counter).
 4. Otherwise `CreatePropertyMapping` with `Converter<S,D>` (`BuildConverter`): identity,
-   nullable, enum, Guid and TimeSpan with string, numeric/string (compiled
+   nullable destination, nullable source (`BuildFromNullableConverter`), enum, Guid and
+   TimeSpan with string, numeric/string (compiled
    `Convert.ToXxx`), then `Convert.ChangeType`.
 
 ## Caches
@@ -45,6 +47,7 @@ else attribute on a source property. Then, in order:
 ## Collections
 
 `MapList` and `MapToArray` use `Parallel.For` from 200 items (max 8 threads) and rethrow the
-first inner exception instead of `AggregateException`. `MapToExistingList` is sequential.
+first inner exception instead of `AggregateException`. Both reject null items (`MapToArray` keeps
+them for identical types with no ignore set). `MapToExistingList` is sequential.
 The `afterMap` overload of `MapList` invokes callbacks sequentially after mapping.
 Behavioural limits are listed in `known-issues.md`.

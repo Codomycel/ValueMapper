@@ -3,7 +3,8 @@
 ## Project
 
 Lightweight, zero-runtime-dependency .NET 6 object-to-object mapper.
-NuGet package: `ValueMapper` v1.2.4 (MIT). Namespace: `ValueMapperUtility`.
+NuGet package: `ValueMapper` (MIT); releases are versioned by `v*` tags (latest published
+1.2.7, behind `main`), so the csproj `<Version>` is not authoritative. Namespace: `ValueMapperUtility`.
 
 ## Technology stack
 
