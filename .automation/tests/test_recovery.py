@@ -140,3 +140,15 @@ def test_merge_ready_closes_only_the_tasks_own_issue(tmp_path, monkeypatch):
                         or {"status": "blocked", "reason": "r"})
     controller.cmd_merge_ready(argparse.Namespace(dry_run=False, trigger="manual"), cfg)
     assert linked == [2]
+
+
+def test_stop_today_blocks_scheduled_commands(tmp_path, monkeypatch, capsys):
+    cfg = {"db_path": str(tmp_path / "s.db")}
+    monkeypatch.setattr(controller, "load_config", lambda **k: cfg)
+    monkeypatch.setattr(controller, "apply_gh_env", lambda: None)
+    monkeypatch.setattr(controller, "is_stopped_today", lambda c: True)
+    monkeypatch.setattr(controller, "_EMERGENCY_STOP_FILE", str(tmp_path / "none"))
+    monkeypatch.setattr(controller, "cmd_run_queue", lambda *a: pytest.fail("must not run"))
+    monkeypatch.setattr("sys.argv", ["controller", "run-queue", "--trigger", "scheduled"])
+    controller.main()
+    assert "Stop Today" in capsys.readouterr().out

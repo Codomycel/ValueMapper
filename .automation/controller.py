@@ -72,6 +72,7 @@ from core import claude_adapter as claude_mod
 from core import runtime_paths
 from core.github_identity import apply_gh_env, verify_push_remote, verify_write_identity
 from core.docs_impact import affected_docs
+from core.subscription_quota import is_stopped_today
 import feature_suggester as fs_mod
 import bug_detector as bd_mod
 import feature_publisher as fp_mod
@@ -94,6 +95,14 @@ _EMERGENCY_EXEMPT_COMMANDS = frozenset({
     "status", "report", "history", "emergency-clear", "preflight",
     "suggestions", "bugs", "drafts", "schedule-list",
     "adaptive-status", "deferred-tasks", "docs-affected",
+})
+
+
+# Commands that call a model or write to GitHub; blocked while Stop Today is active
+_STOP_TODAY_BLOCKED_COMMANDS = frozenset({
+    "suggest", "publish-suggestion", "publish-issues", "run", "run-queue", "impl-pilot",
+    "review", "review-pilot", "review-queue", "publish-pr", "auto-publish-ready",
+    "push-candidate", "push-candidates", "merge-ready",
 })
 
 
@@ -2391,6 +2400,11 @@ def main():
         print("Run 'python controller.py emergency-clear' then 'python controller.py resume'.",
               file=sys.stderr)
         sys.exit(1)
+
+    if args.command in _STOP_TODAY_BLOCKED_COMMANDS and is_stopped_today(cfg):
+        print(f"Stop Today is active. Command '{args.command}' skipped until midnight IST.")
+        _log_execution(_db(cfg), args.command, _trigger_source(args), outcome="stopped_today")
+        return
 
     dispatch = {
         "runtime-migrate": cmd_runtime_migrate,
