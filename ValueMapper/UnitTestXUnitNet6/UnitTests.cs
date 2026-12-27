@@ -1840,4 +1840,48 @@ namespace UnitTestXUnitNet6
             Assert.Equal(DateTime.MaxValue, dest.Date);
         }
     }
+
+    // Issue #109: GetMappingReport write-only sources and MapToArray null items
+    public class ReportAndArrayNullTests
+    {
+        public class Source
+        {
+            private int _value;
+            public int Value { set => _value = value; }
+        }
+
+        public class Destination { public int Value { get; set; } }
+
+        public class Item { public int Id { get; set; } }
+        public class ItemDto { public int Id { get; set; } }
+
+        [Fact]
+        public void GetMappingReport_WriteOnlySource_IsUnmapped()
+        {
+            var report = ValueMapper.GetMappingReport<Source, Destination>();
+
+            Assert.Empty(report.MappedProperties);
+            Assert.Contains("Value", report.UnmappedProperties);
+        }
+
+        [Theory]
+        [InlineData(3)]
+        [InlineData(500)]
+        public void MapToArray_NullItem_ThrowsWithIndex(int count)
+        {
+            var items = Enumerable.Range(0, count).Select(i => i == 1 ? null : new Item { Id = i }).ToArray();
+
+            var ex = Assert.Throws<ArgumentNullException>(() => ValueMapper.MapToArray<Item, ItemDto>(items));
+
+            Assert.Contains("index 1", ex.Message);
+        }
+
+        [Fact]
+        public void MapToArray_SameTypeNullItem_PreservesNullLikeMapList()
+        {
+            var result = ValueMapper.MapToArray<Item, Item>(new Item[] { null });
+
+            Assert.Null(Assert.Single(result));
+        }
+    }
 }

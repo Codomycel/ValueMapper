@@ -332,13 +332,26 @@ namespace ValueMapperUtility
 
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
 
+            // Null items behave as in MapList: preserved when it would return the source
+            // references, otherwise rejected with the item index.
+            bool keepNulls = typeof(TSource) == typeof(TDestination) &&
+                             (ignoredProperties == null || ignoredProperties.Count == 0);
+
+            void MapItem(int i)
+            {
+                if (!typeof(TSource).IsValueType && array[i] == null)
+                {
+                    if (keepNulls) return;
+                    throw new ArgumentNullException(nameof(source), $"Item at index {i} is null.");
+                }
+                result[i] = new TDestination();
+                mapFunc(array[i], result[i], ignoredProperties);
+            }
+
             if (array.Length < PARALLEL_THRESHOLD)
             {
                 for (int i = 0; i < array.Length; i++)
-                {
-                    result[i] = new TDestination();
-                    mapFunc(array[i], result[i], ignoredProperties);
-                }
+                    MapItem(i);
                 return result;
             }
 
@@ -346,10 +359,7 @@ namespace ValueMapperUtility
             {
                 Parallel.For(0, array.Length,
                     new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
-                    i => {
-                        result[i] = new TDestination();
-                        mapFunc(array[i], result[i], ignoredProperties);
-                    });
+                    MapItem);
             }
             catch (AggregateException ae)
             {
@@ -395,6 +405,7 @@ namespace ValueMapperUtility
         public static MappingReport GetMappingReport<TSource, TDestination>() where TDestination : new()
         {
             var srcProps = GetTypeProperties(typeof(TSource))
+                              .Where(p => p.CanRead)
                               .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
             var dstProps = GetTypeProperties(typeof(TDestination));
             var alwaysIgnore = GetTypeIgnored(typeof(TDestination));
