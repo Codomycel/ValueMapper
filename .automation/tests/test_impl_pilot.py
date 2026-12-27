@@ -15,7 +15,7 @@ from core import impl_pilot as ip
 from core.db import (
     get_connection, init_schema, init_schema_v2, init_schema_v3,
     init_schema_v4, init_schema_v5, init_schema_v6, init_schema_v7,
-    init_schema_v8, init_schema_v9,
+    init_schema_v8, init_schema_v9, init_schema_v10,
 )
 from core.emergency import EMERGENCY_STOP_FILE
 from core.quota import ist_date_str, ist_week_start_str, _now_ist
@@ -30,7 +30,7 @@ def db(tmp_path):
     conn = get_connection(str(p))
     for fn in (init_schema, init_schema_v2, init_schema_v3, init_schema_v4,
                init_schema_v5, init_schema_v6, init_schema_v7, init_schema_v8,
-               init_schema_v9):
+               init_schema_v9, init_schema_v10):
         fn(conn)
     return conn
 

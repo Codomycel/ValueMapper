@@ -702,10 +702,13 @@ def cmd_run_queue(args, cfg):
         _log_execution(conn, "run-queue", trigger, task_id=task_id,
                        outcome=status, detail=result.get("error"))
 
-        if status == "quota_exhausted":
+        if status in ("quota_exhausted", "rate_limited"):
             skipped += 1
-            print(f"  SKIP {task_id} ({task_type}): quota exhausted — stopping queue")
+            print(f"  SKIP {task_id} ({task_type}): {status} — stopping queue")
             break
+        elif status in ("stale", "no_change_needed"):
+            skipped += 1
+            print(f"  PARKED {task_id} ({task_type}): {result.get('error')}")
         elif status == "blocked":
             skipped += 1
             print(f"  SKIP {task_id} ({task_type}): blocked — {result.get('error')}")

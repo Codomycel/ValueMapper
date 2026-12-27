@@ -32,9 +32,11 @@ from core.diff_classifier import classify_diff
 from core.emergency import check_emergency_stop
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
+from core.model_routing import select_impl_model
 from core.quota import _now_ist, check_quota, reserve_slot
 from core import task as task_mod
 from core.runtime_paths import REPO_ROOT
+from core.staleness import check_staleness
 
 
 IMPL_PILOT_MAX_TURNS = 1
@@ -71,43 +73,73 @@ def _file_excerpt(rel_path: str, label: str | None = None) -> str:
     return header + body
 
 
+_MAIN_SOURCE = "ValueMapper/ValueMapperCore/ValueMapper.cs"
+_EXCERPT_BEFORE, _EXCERPT_AFTER = 10, 25
+_EXCERPT_MAX_LINES = 200
+_ANCHOR_MAX_HITS = 15  # a term matching more lines than this is too generic to anchor on
+
+
+def _anchor_ranges(rel_path: str, title: str) -> list:
+    """0-indexed line ranges around the code identifiers named in the title.
+
+    Located at call time, so excerpts stay correct when line numbers move.
+    """
+    try:
+        with open(os.path.join(REPO_ROOT, rel_path), encoding="utf-8-sig") as f:
+            lines = f.readlines()
+    except FileNotFoundError:
+        return []
+    terms = set()
+    for token in re.findall(r"[A-Za-z_][\w.]*", title):
+        token = token.strip(".")
+        if "." in token or re.search(r"[a-z][A-Z]|^[A-Z][a-z]+[A-Z]", token):
+            parts = token.split(".")
+            terms.update(parts)
+            if len(parts) > 1:
+                terms.update({token, parts[-1] + "("})
+    hits: dict = {}  # line index -> terms found on it
+    for term in terms:
+        found = [i for i, line in enumerate(lines)
+                 if term in line and not line.lstrip().startswith("//")]
+        if 0 < len(found) <= _ANCHOR_MAX_HITS:
+            for i in found:
+                hits.setdefault(i, set()).add(term)
+    blocks: list = []  # [start, end, terms]
+    for i in sorted(hits):
+        start, end = max(0, i - _EXCERPT_BEFORE), min(len(lines), i + _EXCERPT_AFTER)
+        if blocks and start <= blocks[-1][1]:
+            blocks[-1][1] = max(blocks[-1][1], end)
+            blocks[-1][2] |= hits[i]
+        else:
+            blocks.append([start, end, set(hits[i])])
+    # Spend the line budget on the blocks matching the most distinct identifiers.
+    total, chosen = 0, []
+    for start, end, _ in sorted(blocks, key=lambda b: (-len(b[2]), b[0])):
+        end = min(end, start + _EXCERPT_MAX_LINES - total)
+        if end <= start:
+            break
+        chosen.append((start, end))
+        total += end - start
+    return sorted(chosen)
+
+
 def _build_source_excerpt(task: dict) -> str:
-    """Choose the right source excerpt for a given task based on its title."""
-    title = task.get("title", "").lower()
+    """Choose the source excerpt for a task based on its title."""
+    title = task.get("title", "")
+    lower = title.lower()
 
-    # Task: non-atomic cache invalidation in StaticMapper.GetMap()
-    if "staticmapper" in title or "getmap" in title or "cache invalidation" in title:
-        return _source_excerpt(
-            "ValueMapper/ValueMapperCore/ValueMapper.cs",
-            [(19, 53)],
-            ["Lines 20–53: StaticMapper<TSource,TDestination> (fix target: GetMap, lines 41–50)"],
-        )
-
-    # Task: AutoMapper vulnerability warnings in Benchmark
-    if "automapper" in title or "benchmark" in title or "vulnerability" in title:
-        bench = _file_excerpt(
-            "ValueMapper/Benchmark/Benchmark.csproj",
-            "Benchmark.csproj (remove AutoMapper PackageReference causing vulnerability warnings)",
-        )
+    if "automapper" in lower or "benchmark" in lower or "vulnerability" in lower:
+        bench = _file_excerpt("ValueMapper/Benchmark/Benchmark.csproj", "Benchmark.csproj")
         bench_src = _file_excerpt(
             "ValueMapper/Benchmark/MapperComparisonBenchmarks.cs",
-            "MapperComparisonBenchmarks.cs (remove any AutoMapper using/calls if AutoMapper is removed)",
+            "MapperComparisonBenchmarks.cs",
         )
         return bench + "\n\n" + bench_src
 
-    # Task: reflection MethodInfo.Invoke in deep mapping → cached delegates
-    if "methodinfo" in title or "reflection" in title or "deep mapping" in title or "delegate" in title:
-        return _source_excerpt(
-            "ValueMapper/ValueMapperCore/ValueMapper.cs",
-            [(218, 280)],
-            ["Lines 219–280: BuildMap / SetProperty (fix target: MethodInfo.Invoke calls)"],
-        )
-
-    # Fallback: show the top-level class definition (first 60 lines)
+    ranges = _anchor_ranges(_MAIN_SOURCE, title) or [(0, 60)]
     return _source_excerpt(
-        "ValueMapper/ValueMapperCore/ValueMapper.cs",
-        [(0, 60)],
-        ["Lines 1–60: ValueMapper.cs top-level class"],
+        _MAIN_SOURCE, ranges,
+        [f"ValueMapper.cs lines {s + 1}-{e}" for s, e in ranges],
     )
 
 
@@ -179,6 +211,14 @@ def _classify_response(text: str) -> str:
     if _DIFF_HEADER_RE.search(stripped):
         return "plain_diff_no_hunks" if not _HUNK_RE.search(stripped) else "plain_diff"
     return "prose"
+
+
+_EMPTY_DIFF_RE = re.compile(r"```diff[ \t\r]*\n\s*```")
+
+
+def _is_empty_diff(text: str) -> bool:
+    """The prompt's explicit "nothing to change / cannot produce a diff" answer."""
+    return bool(_EMPTY_DIFF_RE.search(text))
 
 
 def _extract_diff(text: str) -> str | None:
@@ -273,6 +313,15 @@ def save_proposed_patch(conn, task_id: str, diff_text: str,
     return patch_id
 
 
+def _park(conn, log, task_id: str, task_status: str, status: str, reason: str,
+          risk: str, meta: dict | None = None) -> dict:
+    """Take a task out of the queue so a human decides; it is never retried automatically."""
+    task_mod.update_task_status(conn, task_id, task_status)
+    log.log("impl_pilot_parked", task_id=task_id, outcome=status, reason=reason)
+    return {"status": status, "patch_id": None, "scope_ok": False, "risk_level": risk,
+            "meta": meta or {}, "error": f"{reason} (task parked as '{task_status}' for human review)"}
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review: dict | None = None) -> dict:
@@ -280,7 +329,8 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
     Generate a proposed patch for an approved implementation task via restricted Sonnet.
 
     Returns dict: status, patch_id, scope_ok, risk_level, meta, error.
-    Status: patch_generated | failed | blocked | quota_exhausted.
+    Status: patch_generated | failed | blocked | quota_exhausted | rate_limited
+            | stale | no_change_needed (the last two park the task, no retry).
 
     - global dry_run=true is intentionally ignored (this is an explicit manual command).
     - Refused if AUTOMATION_DRY_RUN env is set (automated context guard).
@@ -350,6 +400,26 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
         if state_mod.is_paused(conn):
             return _blocked("Controller is paused (re-checked inside lock)", task_risk)
 
+        # Deterministic gate: never spend quota on work that is already done.
+        stale_reason = check_staleness(conn, task_id, REPO_ROOT)
+        if stale_reason:
+            return _park(conn, log, task_id, "blocked", "stale", stale_reason, task_risk)
+
+        max_failures = policies.get("max_retries_per_task", 1) + 1
+        failures = conn.execute(
+            "SELECT COUNT(*) FROM attempts WHERE task_id=? AND outcome='failure'", (task_id,)
+        ).fetchone()[0]
+        if failures >= max_failures:
+            return _park(conn, log, task_id, "exhausted", "blocked",
+                         f"retry limit reached ({failures}/{max_failures})", task_risk)
+
+        # Build the prompt before reserving quota: an oversized prompt must cost nothing.
+        excerpt = _build_source_excerpt(task)
+        prompt = build_impl_prompt(task, excerpt, previous_review=previous_review)
+        if len(prompt) > IMPL_PILOT_MAX_PROMPT_CHARS:
+            return _park(conn, log, task_id, "blocked", "blocked",
+                         f"Prompt too long: {len(prompt)} chars", task_risk)
+
         # Quota check and reserve
         try:
             check_quota(conn, task["task_type"], task["risk_level"], policies)
@@ -365,41 +435,62 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
                     "risk_level": task_risk, "meta": {}, "error": err}
         reserve_slot(conn, task_id, task["task_type"], policies)
 
-        # Build prompt — excerpt is selected per-task, not hardcoded
-        excerpt = _build_source_excerpt(task)
-        prompt = build_impl_prompt(task, excerpt, previous_review=previous_review)
+        model, model_reason = select_impl_model(task, previous_review, ir_cfg)
+        if model != getattr(adapter, "model", model):
+            adapter = PilotClaudeAdapter(adapter.exe, model=model)
+        log.log("impl_pilot_model", task_id=task_id, model=model, reason=model_reason)
 
-        if len(prompt) > IMPL_PILOT_MAX_PROMPT_CHARS:
-            return {"status": "failed", "patch_id": None, "scope_ok": False,
-                    "risk_level": task_risk, "meta": {},
-                    "error": f"Prompt too long: {len(prompt)} chars"}
+        attempt_num = task_mod.count_attempts(conn, task_id) + 1
+        attempt_id = task_mod.create_attempt(conn, task_id, attempt_num, attempt_num > 1)
 
         # One invocation, no retries
         result = adapter.invoke(
             prompt=prompt,
-            model=IMPL_PILOT_MODEL,
+            model=model,
             max_turns=IMPL_PILOT_MAX_TURNS,
             timeout=IMPL_PILOT_TIMEOUT_SECONDS,
         )
         meta = getattr(adapter, "last_meta", {})
 
         if not result.is_success:
+            cb_cfg = cfg.get("circuit_breaker", {})
+            patterns = cb_cfg.get("rate_limit_error_patterns", [])
+            if result.is_rate_limited(patterns or None):
+                task_mod.close_attempt(conn, attempt_id, "rate_limited")
+                cb_mod.record_outcome(conn, "rate_limited", patterns,
+                                      cb_cfg.get("max_consecutive_failures", 3),
+                                      result.error_msg[:200])
+                status = "rate_limited"
+            else:
+                task_mod.close_attempt(conn, attempt_id, "failure")
+                status = "failed"
             log.log("impl_pilot_invocation_failed", task_id=task_id,
                     error=result.error_msg[:200])
-            return {"status": "failed", "patch_id": None, "scope_ok": False,
+            return {"status": status, "patch_id": None, "scope_ok": False,
                     "risk_level": task_risk, "meta": meta,
                     "error": f"Invocation failed: {result.error_msg[:200]}"}
 
+        if _is_empty_diff(result.stdout):
+            task_mod.close_attempt(conn, attempt_id, "no_change")
+            return _park(conn, log, task_id, "blocked", "no_change_needed",
+                         "model returned an empty diff (already satisfied, or it could not "
+                         "produce a change)", task_risk, meta)
+
         diff_text = _extract_diff(result.stdout)
         if diff_text is None:
+            task_mod.close_attempt(conn, attempt_id, "failure")
             reason = _diff_rejection_reason(result.stdout)
             log.log("impl_pilot_no_diff", task_id=task_id,
                     response_chars=len(result.stdout),
                     response_format=_classify_response(result.stdout),
                     rejection_reason=reason)
+            if attempt_num >= max_failures:
+                task_mod.update_task_status(conn, task_id, "exhausted")
             return {"status": "failed", "patch_id": None, "scope_ok": False,
                     "risk_level": task_risk, "meta": meta,
                     "error": f"No valid diff in Sonnet response: {reason}"}
+
+        task_mod.close_attempt(conn, attempt_id, "success")
 
         # Validate: scope guard
         changed_files = _parse_changed_files(diff_text)
