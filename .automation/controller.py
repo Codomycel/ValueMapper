@@ -85,6 +85,8 @@ import preflight as pf_mod
 from core.emergency import (
     EMERGENCY_STOP_FILE as _EMERGENCY_STOP_FILE,
     EmergencyStopError,
+    StopTodayError,
+    check_stop_today,
     check_emergency_stop as _check_emergency_stop,
 )
 
@@ -650,6 +652,7 @@ def cmd_run_queue(args, cfg):
     attempted = 0
     skipped = 0
     for t in tasks:
+        check_stop_today()
         task_id = t["task_id"]
         task_type = t["task_type"]
 
@@ -1025,40 +1028,43 @@ def cmd_push_pending_candidates(args, cfg):
     skipped = 0
     worktree_base = _get_worktree_base(impl_cfg)
 
-    for row in pending:
-        patch_id = row["patch_id"]
-        task_id = row["task_id"]
-        diff_text = row["diff_text"]
-        branch_name = f"automation/candidate/{task_id}"
-        branch_id = str(uuid.uuid4())
-        now = _now_ist().isoformat()
+    with ControllerLock(cfg["lock_path"]):
+        check_stop_today()
+        for row in pending:
+            check_stop_today()
+            patch_id = row["patch_id"]
+            task_id = row["task_id"]
+            diff_text = row["diff_text"]
+            branch_name = f"automation/candidate/{task_id}"
+            branch_id = str(uuid.uuid4())
+            now = _now_ist().isoformat()
 
-        if dry_run:
-            print(f"  [DRY RUN] Would apply and push '{branch_name}'")
-            skipped += 1
-            continue
+            if dry_run:
+                print(f"  [DRY RUN] Would apply and push '{branch_name}'")
+                skipped += 1
+                continue
 
-        result = _apply_and_push_candidate(
-            diff_text, branch_name, worktree_base, patch_id, task_id,
-        )
-        if result["status"] == "pushed":
-            conn.execute(
-                "INSERT INTO candidate_branches "
-                "(branch_id, task_id, patch_id, branch_name, commit_sha, "
-                "pushed_at, ci_status, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (branch_id, task_id, patch_id, branch_name,
-                 result.get("commit_sha"), now, "pending", now),
+            result = _apply_and_push_candidate(
+                diff_text, branch_name, worktree_base, patch_id, task_id,
             )
-            conn.commit()
-            _log_execution(conn, "push-candidates", trigger, task_id=task_id,
-                           outcome="pushed")
-            print(f"  {task_id}: pushed '{branch_name}' (CI pending)")
-            pushed += 1
-        else:
-            _record_push_failure(conn, "push-candidates", trigger, task_id, result)
-            print(f"  {task_id}: FAILED — {result.get('error')}", file=sys.stderr)
-            skipped += 1
+            if result["status"] == "pushed":
+                conn.execute(
+                    "INSERT INTO candidate_branches "
+                    "(branch_id, task_id, patch_id, branch_name, commit_sha, "
+                    "pushed_at, ci_status, created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (branch_id, task_id, patch_id, branch_name,
+                     result.get("commit_sha"), now, "pending", now),
+                )
+                conn.commit()
+                _log_execution(conn, "push-candidates", trigger, task_id=task_id,
+                               outcome="pushed")
+                print(f"  {task_id}: pushed '{branch_name}' (CI pending)")
+                pushed += 1
+            else:
+                _record_push_failure(conn, "push-candidates", trigger, task_id, result)
+                print(f"  {task_id}: FAILED — {result.get('error')}", file=sys.stderr)
+                skipped += 1
 
     if dry_run:
         print(f"\nDry run: would push {len(pending)} candidates.")
@@ -1130,12 +1136,16 @@ def _apply_and_push_candidate(
         rc, sha_out, _ = _git(["rev-parse", "HEAD"], cwd=worktree_dir)
         commit_sha = sha_out.strip() if rc == 0 else None
 
+        _check_emergency_stop()
+        check_stop_today()
         rc, _, err = _git(["push", "origin", branch_name], cwd=worktree_dir)
         if rc != 0:
             return {"status": "failed", "error": f"git push: {err.strip()}"}
 
         return {"status": "pushed", "commit_sha": commit_sha}
 
+    except EmergencyStopError:
+        raise
     except Exception as exc:
         return {"status": "failed", "error": str(exc)}
     finally:
@@ -1183,7 +1193,8 @@ def cmd_poll_ci(args, cfg):
         result = get_ci_result(github_adapter, int(pr_number), timeout_s=timeout_s)
     elif pr_number:
         checks = github_adapter.get_pr_check_runs(int(pr_number))
-        failing = {"failure", "cancelled", "timed_out", "action_required"}
+        failing = {"failure", "cancelled", "timed_out", "action_required",
+                   "startup_failure", "stale"}
         pending = {c.get("status") for c in checks} & {"in_progress", "queued"}
         status = "pending" if pending else ("failing" if any(
             c.get("conclusion") in failing for c in checks) else "passing")
@@ -1208,7 +1219,8 @@ def cmd_poll_ci(args, cfg):
             run = runs[0]  # most-recent matching run
             conclusion = run.get("conclusion") or ""
             run_status = run.get("status", "")
-            _FAILING = {"failure", "cancelled", "timed_out", "action_required"}
+            _FAILING = {"failure", "cancelled", "timed_out", "action_required",
+                        "startup_failure", "stale"}
             if run_status in ("in_progress", "queued") or not conclusion:
                 ci_status = "pending"
             elif conclusion in _FAILING:
@@ -1498,6 +1510,7 @@ def cmd_review_queue(args, cfg):
 
     # -- Process draft-path tasks --
     for row in draft_rows:
+        check_stop_today()
         task_id = row["task_id"]
         draft_id = row["draft_id"]
         build_summary_raw = row["build_summary"]
@@ -1549,6 +1562,7 @@ def cmd_review_queue(args, cfg):
 
     # -- Process CI-path tasks --
     for row in ci_rows:
+        check_stop_today()
         task_id = row["task_id"]
         diff_text = row["diff_text"]
         base_commit = row["commit_sha"] or ""
@@ -1623,6 +1637,7 @@ def cmd_auto_publish_ready(args, cfg):
     published = 0
     skipped = 0
     for row in eligible:
+        check_stop_today()
         draft_id = row["draft_id"]
         result = prp_mod.publish_pr_draft(
             conn, cfg, draft_id,
@@ -2457,6 +2472,9 @@ def main():
     ControllerLock.default_wait_seconds = cfg.get("lock_wait_seconds", 900)
     try:
         dispatch[args.command](args, cfg)
+    except StopTodayError as exc:
+        print(f"{exc}. Command '{args.command}' stopped.")
+        _log_execution(_db(cfg), args.command, _trigger_source(args), outcome="stopped_today")
     except Exception as exc:
         _log_crash(cfg, args, exc)
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)

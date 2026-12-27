@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 
+from .emergency import check_stop_today
 from .github_identity import (
     ALLOWED_REPO, IdentityError, verify_push_remote, verify_write_identity,
 )
@@ -74,6 +75,7 @@ class GhCliAdapter:
         return proc.stdout
 
     def _authorize(self) -> None:
+        check_stop_today()
         try:
             verify_write_identity()
         except IdentityError as e:

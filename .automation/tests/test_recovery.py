@@ -152,3 +152,102 @@ def test_stop_today_blocks_scheduled_commands(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["controller", "run-queue", "--trigger", "scheduled"])
     controller.main()
     assert "Stop Today" in capsys.readouterr().out
+
+
+def _flag(tmp_path, monkeypatch, data: bytes, age_days: int = 0):
+    import os, time
+    path = tmp_path / "stop-today.flag"
+    path.write_bytes(data)
+    if age_days:
+        then = time.time() - age_days * 86400
+        os.utime(path, (then, then))
+    monkeypatch.setattr("core.subscription_quota._stop_flag_path", lambda cfg: str(path))
+    return path
+
+
+def test_stop_today_flag_with_powershell_bom(tmp_path, monkeypatch):
+    from core.quota import ist_date_str
+    from core.subscription_quota import is_stopped_today
+    _flag(tmp_path, monkeypatch,
+          b"\xef\xbb\xbf" + ('{"date_ist": "%s"}\r\n' % ist_date_str()).encode())
+    assert is_stopped_today({})
+
+
+def test_unreadable_flag_fails_closed_then_expires(tmp_path, monkeypatch):
+    from core.subscription_quota import expire_stop_today_if_stale, is_stopped_today
+    _flag(tmp_path, monkeypatch, b"not json")
+    assert is_stopped_today({}) and not expire_stop_today_if_stale({})
+    path = _flag(tmp_path, monkeypatch, b"not json", age_days=2)
+    assert not is_stopped_today({})
+    assert expire_stop_today_if_stale({}) and not path.exists()
+
+
+def test_stop_today_set_mid_run_blocks_writes_and_ai_calls(tmp_path, monkeypatch):
+    from core.claude_adapter import PilotClaudeAdapter
+    from core.emergency import StopTodayError
+    from core.quota import ist_date_str
+    _flag(tmp_path, monkeypatch, ('{"date_ist": "%s"}' % ist_date_str()).encode())
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("nothing may run"))
+    for call in (lambda: GhCliAdapter().close_issue(1),
+                 lambda: GitPrAdapter().push_branch(str(tmp_path), "automation/x"),
+                 lambda: PilotClaudeAdapter("claude", model="sonnet").invoke("p", "sonnet", 1)):
+        with pytest.raises(StopTodayError):
+            call()
+
+
+def test_push_loop_stops_between_items(tmp_path, monkeypatch):
+    import argparse
+    from core.emergency import StopTodayError
+    cfg = {"dry_run": False, "db_path": str(tmp_path / "s.db"), "lock_path": str(tmp_path / "l"),
+           "impl_runner": {"push_candidates_enabled": True}}
+    conn = controller._db(cfg)
+    conn.execute("PRAGMA foreign_keys=OFF")
+    for n in ("a", "b"):
+        conn.execute("INSERT INTO tasks (task_id, title, task_type, risk_level, status, "
+                     "created_at, updated_at) VALUES (?,?,'bug_fix','low','approved','x','x')", (n, n))
+        conn.execute("INSERT INTO proposed_patches (patch_id, task_id, diff_text, scope_ok, "
+                     "risk_level, scope_violations, scope_protected, meta_json, created_at) "
+                     "VALUES (?,?,'d',1,'low','[]','[]','{}',?)", (n, n, n))
+    conn.commit()
+    pushes = []
+
+    def push(*args):
+        pushes.append(args)
+        monkeypatch.setattr("core.subscription_quota.is_stopped_today", lambda c: True)
+        return {"status": "pushed", "commit_sha": "s"}
+
+    monkeypatch.setattr("core.subscription_quota.is_stopped_today", lambda c: False)
+    monkeypatch.setattr(controller, "_apply_and_push_candidate", push)
+    monkeypatch.setattr(controller, "_check_emergency_stop", lambda: None)
+    with pytest.raises(StopTodayError):
+        controller.cmd_push_pending_candidates(
+            argparse.Namespace(dry_run=False, trigger="manual"), cfg)
+    assert len(pushes) == 1
+
+
+@pytest.mark.parametrize("conclusion", ["startup_failure", "stale"])
+def test_incomplete_check_conclusions_block(conclusion):
+    from core.pr_merger import check_ci_passing
+    adapter = MockGithubAdapter(check_runs={
+        1: [{"name": "b", "status": "completed", "conclusion": conclusion}]})
+    assert not check_ci_passing(adapter, 1)["passing"]
+
+
+def test_fresh_empty_lock_is_not_stolen(tmp_path):
+    path = tmp_path / "c.lock"
+    path.write_text("")
+    with pytest.raises(LockAcquisitionError):
+        with ControllerLock(str(path), wait_seconds=0):
+            pass
+    assert path.exists()
+
+
+def test_dead_lock_not_reclaimed_while_another_waiter_reclaims(tmp_path, monkeypatch):
+    monkeypatch.setattr(ControllerLock, "_is_stale", lambda self: True)
+    path = tmp_path / "c.lock"
+    path.write_text("999999")
+    (tmp_path / "c.lock.reclaim").write_text("")
+    with pytest.raises(LockAcquisitionError):
+        with ControllerLock(str(path), wait_seconds=0):
+            pass
+    assert path.exists()
