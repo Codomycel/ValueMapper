@@ -1814,5 +1814,30 @@ namespace UnitTestXUnitNet6
             Assert.Null(dest.NullableWidened);
             Assert.Equal(DateTime.MaxValue, dest.Date);
         }
+
+        public class ThrowingSource
+        {
+            public DateTime? Date => throw new InvalidOperationException();
+        }
+
+        public class DateDestination { public DateTime Date { get; set; } = DateTime.MaxValue; }
+
+        [Fact]
+        public void MapToExistingList_NullItem_AddsDefaultItem()
+        {
+            var list = new List<Destination>();
+
+            ValueMapper.MapToExistingList(new Source[] { null }, list);
+
+            Assert.Equal(DateTime.MaxValue, Assert.Single(list).Date);
+        }
+
+        [Fact]
+        public void Map_ThrowingNullableGetter_IsSkipped()
+        {
+            var dest = ValueMapper.Map<ThrowingSource, DateDestination>(new ThrowingSource());
+
+            Assert.Equal(DateTime.MaxValue, dest.Date);
+        }
     }
 }
