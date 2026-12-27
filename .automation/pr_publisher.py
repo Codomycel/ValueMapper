@@ -26,7 +26,7 @@ from core.bug_store import get_pr_draft_by_id
 from core.diff_classifier import compute_policy_hash, diff_fingerprint
 from core.git_pr_adapter import GitPrAdapter, MockGitPrAdapter
 from core.github_adapter import GhCliAdapter, GithubAdapterError, GithubPR
-from core.emergency import EmergencyStopError, check_emergency_stop
+from core.emergency import EmergencyStopError, check_emergency_stop, check_stop_today
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import _now_ist
@@ -322,6 +322,7 @@ def publish_pr_draft(
 
     # ── 5. Acquire global lock before all external writes ─────────────────────
     with ControllerLock(cfg["lock_path"]):
+        check_stop_today()
 
         # Re-check review gate inside lock (correction 5)
         if not review_store.is_pr_review_satisfied(conn, draft_id):
@@ -350,10 +351,12 @@ def publish_pr_draft(
         try:
             # Stage only validated files (correction 9)
             check_emergency_stop()  # re-check before git stage
+            check_stop_today()
             git_adapter.stage_files(worktree_path, validated_files)
 
             # Commit with --no-verify (correction 9)
             check_emergency_stop()  # re-check before commit
+            check_stop_today()
             pr_prefix = "feat" if task["task_type"] == "feature" else "fix"
             commit_msg = f"automation: {pr_prefix}: {task['title'][:100]}"
             commit_sha = git_adapter.commit(worktree_path, commit_msg)
@@ -363,6 +366,7 @@ def publish_pr_draft(
 
             # Push branch (no --force)
             check_emergency_stop()  # re-check before push
+            check_stop_today()
             git_adapter.push_branch(worktree_path, branch)
 
             # Build PR body deterministically (correction 9 — no Claude invocation)
@@ -374,6 +378,7 @@ def publish_pr_draft(
 
             # Create draft PR (correction 8: gh pr create → URL, then view for metadata)
             check_emergency_stop()  # re-check before PR creation
+            check_stop_today()
             pr = github_adapter.create_draft_pr(draft["title"], pr_body, branch, base_branch)
 
             # Record published state (correction 6)

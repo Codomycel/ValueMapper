@@ -31,7 +31,7 @@ from core.claude_adapter import (
     verify_subscription_auth,
 )
 from core.diff_classifier import diff_fingerprint
-from core.emergency import check_emergency_stop
+from core.emergency import check_emergency_stop, check_stop_today
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import QuotaExceeded, _now_ist, check_quota, reserve_slot
@@ -109,6 +109,7 @@ def run_review_pilot(
 
     # Pre-lock guards
     check_emergency_stop()
+    check_stop_today()
 
     try:
         task = task_mod.get_task(conn, task_id)
@@ -153,6 +154,7 @@ def run_review_pilot(
     with ControllerLock(cfg["lock_path"]):
 
         check_emergency_stop()
+        check_stop_today()
 
         task = task_mod.get_task(conn, task_id)
         if task["status"] != "patch_proposed":
@@ -210,6 +212,7 @@ def run_review_pilot(
 
         # One invocation, no retries
         check_emergency_stop()
+        check_stop_today()
         result = adapter.invoke(
             prompt=prompt,
             model=IMPL_PILOT_MODEL,

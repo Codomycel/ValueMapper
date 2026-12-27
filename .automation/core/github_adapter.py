@@ -1,10 +1,8 @@
 """GitHub adapter restricted to Codomycel/ValueMapper and permitted operations.
 
 Repository model:
-- _UPSTREAM_REPO: Codomycel/ValueMapper — target for issue creation and PR creation.
-- _FORK_REPO: Jeevanandanj/ValueMapper — where candidate branches are pushed; CI polling
-  uses this repo because branches live here until a PR is opened.
-- _ALLOWED_REPO: alias for _UPSTREAM_REPO; retained for existing call sites.
+- Issues, PRs, candidate branches and CI all live in Codomycel/ValueMapper.
+- Every write verifies the allowed GitHub login first (core/github_identity.py).
 
 Issues are labelled with the built-in 'enhancement' label, which is present on all
 GitHub repositories by default. No label pre-creation is required.
@@ -15,8 +13,13 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 
-_UPSTREAM_REPO = "Codomycel/ValueMapper"
-_FORK_REPO = "Jeevanandanj/ValueMapper"
+from .emergency import check_stop_today
+from .github_identity import (
+    ALLOWED_REPO, IdentityError, verify_push_remote, verify_write_identity,
+)
+
+_UPSTREAM_REPO = ALLOWED_REPO
+_FORK_REPO = _UPSTREAM_REPO  # no separate fork: branches are pushed to the upstream repo
 _FORK_OWNER = _FORK_REPO.split("/")[0]
 _ALLOWED_REPO = _UPSTREAM_REPO  # backward-compat alias
 _ALLOWED_LABEL = "enhancement"
@@ -70,6 +73,13 @@ class GhCliAdapter:
         if proc.returncode != 0:
             raise GithubAdapterError(f"gh error: {proc.stderr.strip()}")
         return proc.stdout
+
+    def _authorize(self) -> None:
+        check_stop_today()
+        try:
+            verify_write_identity()
+        except IdentityError as e:
+            raise GithubAdapterError(str(e))
 
     def _gh_api(self, path: str) -> str:
         """Call gh api with a full URL path; does not append --repo."""
@@ -152,6 +162,7 @@ class GhCliAdapter:
     def create_issue(self, title: str, body: str) -> GithubIssue:
         if self.issue_exists(title):
             raise GithubAdapterError(f"An issue with a matching title already exists: {title!r}")
+        self._authorize()
         # gh issue create returns the issue URL (e.g. https://github.com/owner/repo/issues/42)
         # --json is not supported by gh issue create; use URL parsing instead.
         url = self._gh(
@@ -172,17 +183,13 @@ class GhCliAdapter:
         branch: str,
         base_branch: str = "main",
     ) -> "GithubPR":
-        """Create a draft pull request from the fork branch targeting upstream main.
-
-        The head branch lives on the fork (_FORK_REPO), so it is specified as
-        '{_FORK_OWNER}:{branch}' so GitHub resolves it from the fork, not upstream.
-        """
+        """Create a draft pull request from a pushed branch targeting main."""
         if branch in ("main", "master"):
             raise GithubAdapterError(f"Cannot create PR with head branch '{branch}'")
         if branch == base_branch:
             raise GithubAdapterError("head and base branches must differ")
-        # Prefix with fork owner so gh resolves the branch from the fork, not upstream
-        head_ref = f"{_FORK_OWNER}:{branch}"
+        self._authorize()
+        head_ref = branch  # same-repository pull request
         # gh pr create returns a bare URL
         url = self._gh(
             "pr", "create",
@@ -246,7 +253,8 @@ class GhCliAdapter:
     def get_remote_main_sha(self, base_branch: str = "main") -> str | None:
         """Return the current HEAD SHA of the remote base branch, or None on error."""
         try:
-            raw = self._gh("api", f"repos/{self._REPO}/git/ref/heads/{base_branch}")
+            # `gh api` rejects --repo, so this must not go through _gh().
+            raw = self._gh_api(f"repos/{self._REPO}/git/ref/heads/{base_branch}")
             data = json.loads(raw)
             return data["object"]["sha"]
         except (GithubAdapterError, KeyError, json.JSONDecodeError):
@@ -260,21 +268,47 @@ class GhCliAdapter:
 
     def get_pr_check_runs(self, pr_number: int) -> list:
         """Return list of {name, status, conclusion} for a PR's checks."""
-        raw = self._gh("pr", "checks", str(pr_number),
-                       "--json", "name,status,conclusion")
-        return json.loads(raw or "[]")
+        raw = self._gh("pr", "view", str(pr_number), "--json", "statusCheckRollup")
+        checks = []
+        for c in json.loads(raw or "{}").get("statusCheckRollup") or []:
+            if "state" in c:  # legacy commit status
+                state = (c.get("state") or "").lower()
+                done = state not in ("pending", "expected")
+                conclusion = {"error": "failure"}.get(state, state) if done else ""
+                name = c.get("context", "?")
+            else:
+                done = (c.get("status") or "").lower() == "completed"
+                conclusion = (c.get("conclusion") or "").lower()
+                name = c.get("name", "?")
+            checks.append({"name": name, "status": "completed" if done else "in_progress",
+                           "conclusion": conclusion})
+        return checks
 
-    def merge_pr(self, pr_number: int, merge_method: str = "merge") -> dict:
-        """Merge a PR. merge_method must be 'merge', 'squash', or 'rebase'."""
+    def get_pr_head_sha(self, pr_number: int) -> str:
+        raw = self._gh("pr", "view", str(pr_number), "--json", "headRefOid")
+        return json.loads(raw)["headRefOid"]
+
+    def merge_pr(self, pr_number: int, merge_method: str = "merge",
+                 head_sha: str | None = None) -> dict:
+        """Merge a PR. merge_method must be 'merge', 'squash', or 'rebase'.
+
+        head_sha makes GitHub refuse the merge if the branch moved after the
+        approval and CI checks were read.
+        """
         if merge_method not in ("merge", "squash", "rebase"):
             raise GithubAdapterError(f"Invalid merge_method: {merge_method!r}")
-        raw = self._gh("pr", "merge", str(pr_number),
-                       f"--{merge_method}", "--auto",
-                       "--json", "number,title,state")
-        return json.loads(raw)
+        self._authorize()
+        args = ["pr", "merge", str(pr_number), f"--{merge_method}"]
+        if head_sha:
+            args += ["--match-head-commit", head_sha]
+        self._gh(*args)
+        data = json.loads(self._gh("pr", "view", str(pr_number), "--json", "number,state,mergeCommit"))
+        return {"number": data["number"], "state": data["state"],
+                "sha": (data.get("mergeCommit") or {}).get("oid")}
 
     def close_issue(self, issue_number: int, comment: str = "") -> bool:
         """Close a GitHub issue. Posts comment first if provided."""
+        self._authorize()
         if comment:
             self._gh("issue", "comment", str(issue_number), "--body", comment)
         self._gh("issue", "close", str(issue_number))
@@ -284,6 +318,11 @@ class GhCliAdapter:
         """Push a local branch to remote. Refuses protected branches."""
         if branch_name in ("main", "master"):
             raise GithubAdapterError(f"Cannot push to protected branch '{branch_name}'")
+        self._authorize()
+        try:
+            verify_push_remote(".", remote)
+        except IdentityError as e:
+            raise GithubAdapterError(str(e))
         import subprocess as _sp
         proc = _sp.run(
             ["git", "push", remote, branch_name, "--force-with-lease"],
@@ -419,7 +458,8 @@ class MockGithubAdapter:
     def get_pr_check_runs(self, pr_number: int) -> list:
         return list(self._check_runs.get(pr_number, []))
 
-    def merge_pr(self, pr_number: int, merge_method: str = "merge") -> dict:
+    def merge_pr(self, pr_number: int, merge_method: str = "merge",
+                 head_sha: str | None = None) -> dict:
         if merge_method not in ("merge", "squash", "rebase"):
             raise GithubAdapterError(f"Invalid merge_method: {merge_method!r}")
         self._merged_prs.append(pr_number)
