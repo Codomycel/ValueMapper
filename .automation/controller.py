@@ -70,6 +70,8 @@ from core.git_pr_adapter import MockGitPrAdapter
 from core.claude_adapter import MockClaudeAdapter
 from core import claude_adapter as claude_mod
 from core import runtime_paths
+from core.github_identity import apply_gh_env, verify_push_remote, verify_write_identity
+from core.docs_impact import affected_docs
 import feature_suggester as fs_mod
 import bug_detector as bd_mod
 import feature_publisher as fp_mod
@@ -91,7 +93,7 @@ _DEFAULT_CONFIG = os.path.join(_HERE, "config.json")
 _EMERGENCY_EXEMPT_COMMANDS = frozenset({
     "status", "report", "history", "emergency-clear", "preflight",
     "suggestions", "bugs", "drafts", "schedule-list",
-    "adaptive-status", "deferred-tasks",
+    "adaptive-status", "deferred-tasks", "docs-affected",
 })
 
 
@@ -943,25 +945,32 @@ def cmd_push_candidate(args, cfg):
         _log_execution(conn, "push-candidate", trigger, task_id=task_id, outcome="dry_run")
         return
 
-    github_adapter = GhCliAdapter()
-    try:
-        github_adapter.push_branch(branch_name)
-    except Exception as exc:
-        print(f"ERROR: Push failed: {exc}", file=sys.stderr)
-        _log_execution(conn, "push-candidate", trigger, task_id=task_id,
-                       outcome="failed", detail=str(exc))
+    result = _apply_and_push_candidate(
+        patch["diff_text"], branch_name, _get_worktree_base(impl_cfg), patch_id, task_id,
+    )
+    if result["status"] != "pushed":
+        _record_push_failure(conn, "push-candidate", trigger, task_id, result)
+        print(f"ERROR: Push failed: {result.get('error')}", file=sys.stderr)
         sys.exit(1)
 
     conn.execute(
         "INSERT INTO candidate_branches "
-        "(branch_id, task_id, patch_id, branch_name, pushed_at, ci_status, created_at) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (branch_id, task_id, patch_id, branch_name, now, "pending", now),
+        "(branch_id, task_id, patch_id, branch_name, commit_sha, pushed_at, ci_status, created_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (branch_id, task_id, patch_id, branch_name, result.get("commit_sha"), now, "pending", now),
     )
     conn.commit()
     _log_execution(conn, "push-candidate", trigger, task_id=task_id, outcome="pushed")
     print(f"Pushed '{branch_name}'. CI will validate at GitHub Actions.")
     print(f"Monitor: python controller.py poll-ci --task-id {task_id}")
+
+
+def _record_push_failure(conn, command: str, trigger: str, task_id: str, result: dict) -> None:
+    """A patch that no longer applies is parked; other failures stay retryable."""
+    if result["status"] == "stale_patch":
+        update_task_status(conn, task_id, "blocked")
+    _log_execution(conn, command, trigger, task_id=task_id,
+                   outcome=result["status"], detail=result.get("error"))
 
 
 def cmd_push_pending_candidates(args, cfg):
@@ -994,6 +1003,7 @@ def cmd_push_pending_candidates(args, cfg):
         FROM proposed_patches p
         LEFT JOIN candidate_branches c ON c.task_id = p.task_id
         WHERE p.scope_ok = 1 AND c.task_id IS NULL
+          AND p.task_id NOT IN (SELECT task_id FROM tasks WHERE status = 'blocked')
         ORDER BY p.created_at
     """).fetchall()
 
@@ -1037,8 +1047,7 @@ def cmd_push_pending_candidates(args, cfg):
             print(f"  {task_id}: pushed '{branch_name}' (CI pending)")
             pushed += 1
         else:
-            _log_execution(conn, "push-candidates", trigger, task_id=task_id,
-                           outcome="failed", detail=result.get("error"))
+            _record_push_failure(conn, "push-candidates", trigger, task_id, result)
             print(f"  {task_id}: FAILED — {result.get('error')}", file=sys.stderr)
             skipped += 1
 
@@ -1063,19 +1072,30 @@ def _apply_and_push_candidate(
     patch_id: str,
     task_id: str,
 ) -> dict:
-    """Apply diff to a temp worktree, commit, push, clean up. Returns {status, commit_sha, error}."""
-    import tempfile
+    """Apply diff on current origin/main in a temp worktree, commit, push, clean up.
+
+    Returns {status, commit_sha, error}; status 'stale_patch' means the diff no
+    longer applies and retrying cannot help.
+    """
     from core.runtime_paths import REPO_ROOT
 
     worktree_dir = os.path.join(worktree_base, f"cand-{patch_id[:8]}")
+    created = False
     try:
+        verify_write_identity()
+        verify_push_remote(REPO_ROOT)
         os.makedirs(worktree_base, exist_ok=True)
 
-        # Create worktree on a new branch from HEAD
-        rc, _, err = _git(["worktree", "add", "-b", branch_name, worktree_dir, "HEAD"],
+        rc, _, err = _git(["fetch", "origin", "main"], cwd=REPO_ROOT)
+        if rc != 0:
+            return {"status": "failed", "error": f"git fetch: {err.strip()}"}
+
+        # Base on origin/main, never on whatever the local checkout happens to be.
+        rc, _, err = _git(["worktree", "add", "-b", branch_name, worktree_dir, "origin/main"],
                           cwd=REPO_ROOT)
         if rc != 0:
             return {"status": "failed", "error": f"worktree add: {err.strip()}"}
+        created = True
 
         # Write diff to a temp file and apply it (file manipulation only — no build/test)
         # Use newline='\n' to force LF line endings; git apply requires LF-only patches.
@@ -1085,7 +1105,7 @@ def _apply_and_push_candidate(
 
         rc, _, err = _git(["apply", "--index", "_candidate.patch"], cwd=worktree_dir)
         if rc != 0:
-            return {"status": "failed", "error": f"git apply: {err.strip()}"}
+            return {"status": "stale_patch", "error": f"git apply: {err.strip()}"}
 
         os.remove(diff_path)
 
@@ -1101,11 +1121,7 @@ def _apply_and_push_candidate(
         rc, sha_out, _ = _git(["rev-parse", "HEAD"], cwd=worktree_dir)
         commit_sha = sha_out.strip() if rc == 0 else None
 
-        # Push to fork (Jeevanandanj/ValueMapper); origin is the upstream (read-only)
-        rc, _, err = _git(
-            ["push", "fork", branch_name, "--force-with-lease"],
-            cwd=worktree_dir,
-        )
+        rc, _, err = _git(["push", "origin", branch_name], cwd=worktree_dir)
         if rc != 0:
             return {"status": "failed", "error": f"git push: {err.strip()}"}
 
@@ -1114,8 +1130,10 @@ def _apply_and_push_candidate(
     except Exception as exc:
         return {"status": "failed", "error": str(exc)}
     finally:
-        # Remove worktree regardless of outcome
-        _git(["worktree", "remove", "--force", worktree_dir], cwd=REPO_ROOT)
+        # Remove the worktree and the local branch so a retry can recreate them.
+        if created:
+            _git(["worktree", "remove", "--force", worktree_dir], cwd=REPO_ROOT)
+            _git(["branch", "-D", branch_name], cwd=REPO_ROOT)
 
 
 def _git(args: list, cwd: str) -> tuple[int, str, str]:
@@ -1247,8 +1265,10 @@ def cmd_merge_ready(args, cfg):
         SELECT p.pr_number, p.task_id, p.draft_id,
                g.issue_number AS linked_issue
         FROM pr_publications p
+        LEFT JOIN task_admission_records a
+            ON a.task_id = p.task_id AND a.decision = 'admitted'
         LEFT JOIN github_issue_records g
-            ON g.source_type IN ('suggestion', 'bug')
+            ON g.source_type = a.source_type AND g.source_id = a.source_id
             AND g.status = 'published'
         WHERE p.status = 'published'
           AND p.pr_number IS NOT NULL
@@ -2085,6 +2105,17 @@ def cmd_deferred_tasks(args, cfg):
         print(f"           resume_after={resume}")
 
 
+def cmd_docs_affected(args, cfg):
+    """Deterministic, read-only: which docs a base..head diff may have made outdated."""
+    rc, out, err = _git(["diff", "--name-only", f"{args.base}..{args.head}"],
+                        cwd=runtime_paths.REPO_ROOT)
+    if rc != 0:
+        print(f"ERROR: {err.strip()}", file=sys.stderr)
+        sys.exit(1)
+    docs = affected_docs(out.splitlines())
+    print("\n".join(docs) if docs else "No documentation affected.")
+
+
 def cmd_pause(args, cfg):
     conn = _db(cfg)
     state_mod.set_paused(conn, True)
@@ -2344,7 +2375,13 @@ def main():
     p_mr.add_argument("--dry-run", action="store_true")
     _add_trigger(p_mr)
 
+    p_docs = sub.add_parser("docs-affected",
+                            help="List docs that may need updating for a merged diff")
+    p_docs.add_argument("--base", required=True)
+    p_docs.add_argument("--head", default="HEAD")
+
     args = parser.parse_args()
+    apply_gh_env()
     cfg = load_config(trigger=_trigger_source(args))
 
     # Emergency stop check for non-exempt commands
@@ -2399,8 +2436,27 @@ def main():
         "pause": cmd_pause,
         "resume": cmd_resume,
         "reset-circuit-breaker": cmd_reset_cb,
+        "docs-affected": cmd_docs_affected,
     }
-    dispatch[args.command](args, cfg)
+    # Missed scheduled runs all start together after sleep/logoff: wait for the lock
+    # instead of failing immediately.
+    ControllerLock.default_wait_seconds = cfg.get("lock_wait_seconds", 900)
+    try:
+        dispatch[args.command](args, cfg)
+    except Exception as exc:
+        _log_crash(cfg, args, exc)
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _log_crash(cfg: dict, args, exc: Exception) -> None:
+    """Record unhandled failures: scheduled runs have no console to read."""
+    try:
+        conn = _db(cfg)
+        _log_execution(conn, args.command, _trigger_source(args), outcome="error",
+                       detail=f"{type(exc).__name__}: {exc}"[:500])
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

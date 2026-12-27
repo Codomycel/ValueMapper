@@ -1,6 +1,7 @@
 """File-based exclusive lock for concurrent execution protection."""
 import os
 import sys
+import time
 
 
 class LockAcquisitionError(Exception):
@@ -8,13 +9,24 @@ class LockAcquisitionError(Exception):
 
 
 class ControllerLock:
-    def __init__(self, lock_path: str):
+    default_wait_seconds = 0  # the CLI raises this; library callers fail fast
+    poll_seconds = 2
+
+    def __init__(self, lock_path: str, wait_seconds: float | None = None):
+        self._wait = self.default_wait_seconds if wait_seconds is None else wait_seconds
         self._path = lock_path
         self._acquired = False
 
     def __enter__(self) -> "ControllerLock":
-        self._acquire()
-        return self
+        deadline = time.monotonic() + self._wait
+        while True:
+            try:
+                self._acquire()
+                return self
+            except LockAcquisitionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(self.poll_seconds)
 
     def __exit__(self, *_) -> None:
         self._release()

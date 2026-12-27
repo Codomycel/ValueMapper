@@ -123,6 +123,14 @@ def merge_approved_pr(
     5. Close linked issue if provided
     6. Record in merge_records
     """
+    # Pin the head commit before reading approval and CI, so a later push cannot slip in.
+    get_head = getattr(github_adapter, "get_pr_head_sha", None)
+    try:
+        head_sha = get_head(pr_number) if get_head else None
+    except (GithubAdapterError, KeyError, ValueError) as exc:
+        return {"status": "blocked", "reason": f"cannot read PR head: {exc}",
+                "merge_id": None, "merge_sha": None, "issue_closed": False}
+
     approval = get_approval_status(github_adapter, pr_number, pr_author_login)
     if not approval["approved"]:
         return {
@@ -150,7 +158,8 @@ def merge_approved_pr(
     now = _now_ist().isoformat()
 
     try:
-        result = github_adapter.merge_pr(pr_number, merge_method="merge")
+        result = github_adapter.merge_pr(pr_number, merge_method="merge",
+                                         **({"head_sha": head_sha} if head_sha else {}))
     except GithubAdapterError as exc:
         _record_merge(conn, merge_id, task_id, pr_number, approval["reviewer"],
                       None, linked_issue_number, False, "failed", now)
