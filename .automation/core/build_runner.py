@@ -13,13 +13,23 @@ _SAFE_ENV_KEYS = {
     "SystemRoot", "SYSTEMROOT", "COMSPEC", "windir",
     "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER",
     "USERNAME", "LANG", "LC_ALL", "LC_CTYPE",
+    # NuGet resolves its folders from these; without them restore fails with
+    # "Value cannot be null. (Parameter 'path1')". None of them hold credentials.
+    "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "ProgramData",
+    "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
 }
 
 
 def build_clean_env() -> dict:
     """Return an allowlisted environment for subprocess execution."""
     import os
-    return {k: v for k, v in os.environ.items() if k in _SAFE_ENV_KEYS}
+    # Windows upper-cases os.environ keys, so compare case-insensitively.
+    safe = {k.upper() for k in _SAFE_ENV_KEYS}
+    env = {k: v for k, v in os.environ.items() if k.upper() in safe}
+    # A reused MSBuild node keeps the environment it was started with. Without this,
+    # nodes started here poison later interactive builds, and vice versa.
+    env["MSBUILDDISABLENODEREUSE"] = "1"
+    return env
 
 
 @dataclass
