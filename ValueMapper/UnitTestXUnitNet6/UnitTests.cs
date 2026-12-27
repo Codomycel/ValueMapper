@@ -895,7 +895,7 @@ namespace UnitTestXUnitNet6
                 Child = new NoDefaultCtorChild(42) { Name = "child" }
             };
 
-            // Must not throw ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â primitive properties should still be mapped
+            // Must not throw ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â primitive properties should still be mapped
             var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
 
             Assert.NotNull(dest);
@@ -1005,7 +1005,7 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void ClearCaches_ShouldInvalidateCompiledDelegates()
         {
-            // Prime the compiled delegate cache for SourceÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢Destination
+            // Prime the compiled delegate cache for SourceÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢Destination
             var before = ValueMapper.Map<Source, Destination>(
                 new Source { Name = "original", Age = 10, City = "A" });
             Assert.Equal("original", before.Name);
@@ -1156,8 +1156,8 @@ namespace UnitTestXUnitNet6
 
                 var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(n0);
                 Assert.Equal("d0", dest.Name);
-                Assert.NotNull(dest.Child);        // depth 1 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â within limit
-                Assert.NotNull(dest.Child.Child);  // depth 2 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â within limit
+                Assert.NotNull(dest.Child);        // depth 1 ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â within limit
+                Assert.NotNull(dest.Child.Child);  // depth 2 ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â within limit
                 // depth 3 would exceed MaxMappingDepth=2; Child.Child.Child should be null
                 Assert.Null(dest.Child.Child.Child);
             }
@@ -1281,6 +1281,34 @@ namespace UnitTestXUnitNet6
             Assert.Equal(2, result.Count);
             Assert.Equal("A", result[0].Name);
             Assert.Equal("B", result[1].Name);
+        }
+
+        [Fact]
+        public void Map_DictionaryFromIReadOnlyDict_ShouldNotThrow()
+        {
+            // Regression for #49: Expression.Convert on a source property whose type is not IDictionary<K,V>
+            // (e.g. IReadOnlyDictionary) threw InvalidCastException. After fix, TypeAs returns null safely.
+            var source = new IReadOnlyDictSourceObject
+            {
+                Id = 1,
+                Labels = new Dictionary<string, string> { ["env"] = "prod" }
+            };
+
+            var ex = Record.Exception(() => ValueMapper.Map<IReadOnlyDictSourceObject, DictDestObject>(source));
+            Assert.Null(ex);
+        }
+
+        [Fact]
+        public void Map_DictionaryFromIReadOnlyDict_NullSource_ReturnsNullDest()
+        {
+            // Regression for #49: null IReadOnlyDictionary source should produce null dest dictionary
+            var source = new IReadOnlyDictSourceObject { Id = 2, Labels = null };
+
+            var dest = ValueMapper.Map<IReadOnlyDictSourceObject, DictDestObject>(source);
+
+            Assert.NotNull(dest);
+            Assert.Equal(2, dest.Id);
+            Assert.Null(dest.Labels);
         }
     }
 
