@@ -158,7 +158,7 @@ def check_claude_isolation() -> CheckResult:
     """Report isolation requirements. Preflight cannot verify isolation — only document it.
 
     Removing Claude environment variables alone does NOT establish isolation.
-    See README — Security Model for the full checklist.
+    See README — Isolation for the full checklist.
     """
     return CheckResult(
         "claude_isolation",
@@ -167,7 +167,7 @@ def check_claude_isolation() -> CheckResult:
         "Before credentialed publication: audit .git/hooks/, .gitattributes filters, "
         "and git config for hooks path overrides. "
         "Run publication in a separate process with no ANTHROPIC_API_KEY. "
-        "See README — Security Model.",
+        "See README — Isolation.",
     )
 
 

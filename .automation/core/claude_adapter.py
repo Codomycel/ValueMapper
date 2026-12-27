@@ -7,6 +7,8 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from .emergency import check_stop_today
+
 
 class ClaudeNotInstalledError(Exception):
     pass
@@ -62,6 +64,7 @@ class SubprocessClaudeAdapter:
         allowed_tools=[]    → --allowedTools "" (explicitly disables all tools; read-only review)
         allowed_tools=[...] → --allowedTools "Edit,Write,Bash" (specific list)
         """
+        check_stop_today()
         if not shutil.which("claude"):
             raise ClaudeNotInstalledError(
                 "Claude CLI ('claude') is not installed or not on PATH. "
@@ -176,6 +179,7 @@ class PilotClaudeAdapter:
             raise PilotRestrictionError("Pilot prompt exceeds the context budget")
         if self.calls:
             raise PilotRestrictionError("Pilot allows exactly one inference call")
+        check_stop_today()
         self.calls += 1
 
         cmd = [
