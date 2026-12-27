@@ -1820,13 +1820,90 @@ namespace UnitTestXUnitNet6
             Assert.Null(dest.Numbers);
         }
 
-        [Fact]
-        public void Map_CyclicElements_StopsAtMaxMappingDepth()
-        {
-            var node = new Node();
-            node.Children = new List<Node> { node };
+        public class Parent { public List<Child> Children { get; set; } }
+        public class Child { public Parent Parent { get; set; } }
+        public class ParentDto { public List<ChildDto> Children { get; set; } }
+        public class ChildDto { public ParentDto Parent { get; set; } }
 
-            var current = ValueMapper.Map<Node, NodeDto>(node);
+        public class Student { public List<Course> Courses { get; set; } }
+        public class Course { public List<Student> Students { get; set; } }
+        public class StudentDto { public List<CourseDto> Courses { get; set; } }
+        public class CourseDto { public List<StudentDto> Students { get; set; } }
+
+        private static Parent Family(int children)
+        {
+            var parent = new Parent();
+            parent.Children = Enumerable.Range(0, children).Select(_ => new Child { Parent = parent }).ToList();
+            return parent;
+        }
+
+        // Fails instead of hanging the run if the cycle guard regresses
+        private static T Bounded<T>(Func<T> map)
+        {
+            var task = System.Threading.Tasks.Task.Run(map);
+            Assert.True(task.Wait(TimeSpan.FromSeconds(10)), "mapping did not finish");
+            return task.Result;
+        }
+
+        [Fact]
+        public void Map_BackReferenceThroughCollection_CutsCycle()
+        {
+            var source = Family(10);
+
+            var dest = Bounded(() => ValueMapper.Map<Parent, ParentDto>(source));
+
+            Assert.Equal(10, dest.Children.Count);
+            Assert.All(dest.Children, c => Assert.Null(c.Parent));
+        }
+
+        [Fact]
+        public void MapList_Parallel_BackReferenceThroughCollection_CutsCycle()
+        {
+            var source = Enumerable.Range(0, 300).Select(_ => Family(10)).ToList();
+
+            var dest = Bounded(() => ValueMapper.MapList<Parent, ParentDto>(source));
+
+            Assert.All(dest, p => Assert.Equal(10, p.Children.Count(c => c != null && c.Parent == null)));
+        }
+
+        [Fact]
+        public void Map_ManyToManyGraph_IsBounded()
+        {
+            var students = Enumerable.Range(0, 12).Select(_ => new Student()).ToList();
+            var courses = Enumerable.Range(0, 12).Select(_ => new Course { Students = students }).ToList();
+            students.ForEach(s => s.Courses = courses);
+
+            var dest = Bounded(() => ValueMapper.Map<Student, StudentDto>(students[0]));
+
+            Assert.Equal(12, dest.Courses.Count);
+        }
+
+        [Fact]
+        public void Map_SharedElement_IsMappedOnceAndReused()
+        {
+            var item = new Item { Id = 1 };
+            var source = new Source { List = new List<Item> { item, item } };
+
+            var first = ValueMapper.Map<Source, Destination>(source);
+            var second = ValueMapper.Map<Source, Destination>(source);
+
+            Assert.Same(first.List[0], first.List[1]);
+            Assert.NotSame(first.List[0], second.List[0]);
+        }
+
+        [Fact]
+        public void Map_AcyclicElementChain_StopsAtMaxMappingDepth()
+        {
+            var root = new Node();
+            var last = root;
+            for (var i = 0; i < 40; i++)
+            {
+                var next = new Node();
+                last.Children = new List<Node> { next };
+                last = next;
+            }
+
+            var current = ValueMapper.Map<Node, NodeDto>(root);
             var depth = 0;
             while (current.Children[0] != null)
             {
@@ -1835,6 +1912,31 @@ namespace UnitTestXUnitNet6
             }
 
             Assert.Equal(ValueMapper.MaxMappingDepth, depth);
+        }
+
+        public class Lookup
+        {
+            public Dictionary<double, int> Keys { get; set; }
+            public Dictionary<string, int> Names { get; set; }
+        }
+
+        public class LookupDto
+        {
+            public Dictionary<int, int> Keys { get; set; }
+            public List<string> Names { get; set; }
+        }
+
+        [Fact]
+        public void Map_UnrepresentableDictionaryConversions_YieldNullWithoutThrowing()
+        {
+            var dest = ValueMapper.Map<Lookup, LookupDto>(new Lookup
+            {
+                Keys = new Dictionary<double, int> { [1.1] = 1, [1.2] = 2 },
+                Names = new Dictionary<string, int> { ["a"] = 1 }
+            });
+
+            Assert.Null(dest.Keys);
+            Assert.Null(dest.Names);
         }
     }
 }

@@ -142,6 +142,16 @@ namespace ValueMapperUtility
         [ThreadStatic]
         private static int _mappingDepth;
 
+        // Cycle guard for collection elements (per thread, so parallel MapList items are
+        // independent): the (source, destination type) pairs on the current mapping path, and
+        // the objects already mapped by the current root operation.
+        [ThreadStatic]
+        private static List<(object? Source, Type Destination)>? _mappingPath;
+        [ThreadStatic]
+        private static Dictionary<Type, Dictionary<object, object>>? _mappedObjects;
+        [ThreadStatic]
+        private static int _elementDepth;
+
         /// <summary>
         /// Maximum recursion depth for deep (nested-object) mapping before the nested
         /// property is mapped to null. Prevents StackOverflowException on cyclic graphs.
@@ -587,7 +597,7 @@ namespace ValueMapperUtility
             // Convert to array for faster iteration
             var mappingsArray = mappings.ToArray();
 
-            return (source, dest, ignored) =>
+            Action<TSource, TDestination, ISet<string>?> map = (source, dest, ignored) =>
             {
                 for (int i = 0; i < mappingsArray.Length; i++)
                 {
@@ -600,6 +610,58 @@ namespace ValueMapperUtility
                     InvokeMapping(mapping, source, dest);
                 }
             };
+
+            // Flat mappings cannot take part in a cycle and are left untracked
+            if (typeof(TSource).IsValueType || !srcProps.Values.Any(p => IsComplexType(p.PropertyType) || IsCollection(p.PropertyType)))
+                return map;
+
+            return (source, dest, ignored) =>
+            {
+                var path = _mappingPath ??= new List<(object? Source, Type Destination)>();
+                path.Add((source, typeof(TDestination)));
+                try
+                {
+                    map(source, dest, ignored);
+                }
+                finally
+                {
+                    path.RemoveAt(path.Count - 1);
+                    if (path.Count == 0)
+                        _mappedObjects = null;
+                }
+            };
+        }
+
+        // Inside collection elements, a source that is already being mapped to the same type
+        // resolves to null (cutting the cycle), and one already mapped reuses that instance.
+        // Without this, back-references through collections grow exponentially.
+        private static bool TryResolveMapped(object source, Type destinationType, out object? destination)
+        {
+            destination = null;
+            if (_mappingPath != null)
+            {
+                foreach (var entry in _mappingPath)
+                {
+                    if (ReferenceEquals(entry.Source, source) && entry.Destination == destinationType)
+                        return true;
+                }
+            }
+
+            return _mappedObjects != null &&
+                   _mappedObjects.TryGetValue(destinationType, out var mapped) &&
+                   mapped.TryGetValue(source, out destination);
+        }
+
+        private static void RememberMapped(object source, Type destinationType, object destination)
+        {
+            // Only meaningful below a tracked root, which also releases the references
+            if (_mappingPath == null || _mappingPath.Count == 0)
+                return;
+
+            _mappedObjects ??= new Dictionary<Type, Dictionary<object, object>>();
+            if (!_mappedObjects.TryGetValue(destinationType, out var mapped))
+                _mappedObjects[destinationType] = mapped = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+            mapped[source] = destination;
         }
 
         // Create mapping for collection properties
@@ -658,7 +720,7 @@ namespace ValueMapperUtility
             if (dstType.IsArray)
             {
                 var dstElem = dstType.GetElementType()!;
-                var srcElem = GetEnumerableElementType(source.Type);
+                var srcElem = GetSourceElementType(source.Type, dstElem);
 
                 return srcElem != null && srcElem != dstElem
                     ? CallCopy(nameof(CopyArrayWithConvert), new[] { srcElem, dstElem },
@@ -677,7 +739,7 @@ namespace ValueMapperUtility
             if (definition == typeof(List<>))
             {
                 var dstElem = dstArgs[0];
-                var srcElem = GetEnumerableElementType(source.Type);
+                var srcElem = GetSourceElementType(source.Type, dstElem);
 
                 return srcElem != null && srcElem != dstElem
                     ? CallCopy(nameof(CopyListWithConvert), new[] { srcElem, dstElem },
@@ -766,23 +828,38 @@ namespace ValueMapperUtility
         // Deep-maps one collection element, honouring the same depth guard as nested properties
         private static TDst MapElement<TSrc, TDst>(TSrc source) where TDst : new()
         {
-            if (source == null || _mappingDepth >= MaxMappingDepth) return default!;
+            if (source == null) return default!;
+            if (TryResolveMapped(source, typeof(TDst), out var existing)) return (TDst)existing!;
+            if (_mappingDepth >= MaxMappingDepth) return default!;
 
             _mappingDepth++;
+            _elementDepth++;
             try
             {
                 var destination = new TDst();
                 StaticMapper<TSrc, TDst>.GetMap()(source, destination, null);
+                RememberMapped(source, typeof(TDst), destination);
                 return destination;
             }
             finally
             {
+                _elementDepth--;
                 _mappingDepth--;
             }
         }
 
         private static Type? GetEnumerableElementType(Type type)
             => FindGenericInterface(type, typeof(IEnumerable<>))?.GetGenericArguments()[0];
+
+        // A dictionary only supplies elements to a collection of its own KeyValuePair type.
+        // Otherwise the key type is reported, so the copy yields no data instead of null entries.
+        private static Type? GetSourceElementType(Type sourceType, Type destinationElementType)
+        {
+            var element = GetEnumerableElementType(sourceType);
+            return element != destinationElementType && FindGenericInterface(sourceType, typeof(IDictionary<,>)) != null
+                ? sourceType.GetGenericArguments().FirstOrDefault() ?? element
+                : element;
+        }
 
         // Returns the type itself or the interface it implements that matches the definition
         private static Type? FindGenericInterface(Type type, Type definition)
@@ -824,9 +901,14 @@ namespace ValueMapperUtility
             if (source == null) return null!;
             var result = new Dictionary<TDstKey, TDstValue>(source.Count);
             if (convertKey == null || convertValue == null) return result;
-            // Add (not the indexer) so that keys colliding after conversion are not silently dropped
+            // Keys that collide (or become null) after conversion cannot be represented: the
+            // destination is left null rather than throwing or silently dropping entries
             foreach (var pair in source)
-                result.Add(convertKey(pair.Key), convertValue(pair.Value));
+            {
+                var key = convertKey(pair.Key);
+                if (key == null || !result.TryAdd(key, convertValue(pair.Value)))
+                    return null!;
+            }
             return result;
         }
 
@@ -1447,13 +1529,19 @@ namespace ValueMapperUtility
                         if (sourceValue == null)
                             return null!;
 
+                        if (_elementDepth > 0 && TryResolveMapped(sourceValue, dstType, out var existing))
+                            return existing!;
+
                         if (_mappingDepth >= MaxMappingDepth)
                             return null!;
 
                         _mappingDepth++;
                         try
                         {
-                            return capturedMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                            var mapped = capturedMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                            if (_elementDepth > 0)
+                                RememberMapped(sourceValue, dstType, mapped);
+                            return mapped;
                         }
                         finally
                         {
