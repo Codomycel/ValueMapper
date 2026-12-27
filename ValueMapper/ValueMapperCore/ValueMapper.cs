@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq.Expressions;
@@ -606,131 +606,22 @@ namespace ValueMapperUtility
         private static MappingEntry<TSource, TDestination> CreateCollectionMapping<TSource, TDestination>(
             string name, PropertyInfo srcProp, PropertyInfo dstProp, Type srcType, Type dstType)
         {
-            // For List<T> types, we need to create a new list and copy items
-            if (dstType.IsGenericType && dstType.GetGenericTypeDefinition() == typeof(List<>))
+            // List<T>, Dictionary<TKey,TValue> and arrays are copied into new instances
+            var srcParam = Expression.Parameter(typeof(TSource), "s");
+            var copy = BuildCollectionCopy(Expression.Property(srcParam, srcProp), dstType);
+            if (copy != null)
             {
-                var dstElemType = dstType.GetGenericArguments()[0];
+                var getter = Expression.Lambda<Func<TSource, object>>(
+                    Expression.Convert(copy, typeof(object)), srcParam).Compile();
 
-                // Determine the source element type (if extractable)
-                Type srcElemType = null;
-                if (srcType.IsArray)
-                    srcElemType = srcType.GetElementType();
-                else if (srcType.IsGenericType)
-                    srcElemType = srcType.GetGenericArguments()[0];
-
-                var srcParam = Expression.Parameter(typeof(TSource), "s");
-                var srcPropExpr = Expression.Property(srcParam, srcProp);
-
-                MethodInfo copyMethod;
-                Expression copyCallArg;
-
-                if (srcElemType != null && srcElemType != dstElemType)
-                {
-                    // Element types differ: use converting copy that applies the per-element converter
-                    copyMethod = typeof(ValueMapper)
-                        .GetMethod(nameof(CopyListWithConvert), BindingFlags.NonPublic | BindingFlags.Static)!
-                        .MakeGenericMethod(srcElemType, dstElemType);
-                    var iEnumerableSrc = typeof(IEnumerable<>).MakeGenericType(srcElemType);
-                    copyCallArg = iEnumerableSrc.IsAssignableFrom(srcProp.PropertyType)
-                        ? (Expression)Expression.Convert(srcPropExpr, iEnumerableSrc)
-                        : Expression.TypeAs(srcPropExpr, iEnumerableSrc);
-                }
-                else
-                {
-                    // Same element type (or unknown src element type): direct copy
-                    copyMethod = typeof(ValueMapper)
-                        .GetMethod(nameof(CopyList), BindingFlags.NonPublic | BindingFlags.Static)!
-                        .MakeGenericMethod(dstElemType);
-                    var iEnumerableDst = typeof(IEnumerable<>).MakeGenericType(dstElemType);
-                    copyCallArg = iEnumerableDst.IsAssignableFrom(srcProp.PropertyType)
-                        ? (Expression)Expression.Convert(srcPropExpr, iEnumerableDst)
-                        : Expression.TypeAs(srcPropExpr, iEnumerableDst);
-                }
-
-                var getterBody = Expression.Call(null, copyMethod, copyCallArg);
-
-                var getterExpr = Expression.Lambda<Func<TSource, object>>(
-                    Expression.Convert(getterBody, typeof(object)),
-                    srcParam
-                );
-                var getter = getterExpr.Compile();
-
-                // Create a setter for the collection
                 var dstParam = Expression.Parameter(typeof(TDestination), "d");
                 var valueParam = Expression.Parameter(typeof(object), "v");
-                var setterExpr = Expression.Lambda<Action<TDestination, object>>(
-                    Expression.Call(
-                        dstParam,
-                        dstProp.GetSetMethod(true)!,
-                        Expression.Convert(valueParam, dstType)
-                    ),
-                    dstParam, valueParam
-                );
-                var setter = setterExpr.Compile();
+                var setter = Expression.Lambda<Action<TDestination, object>>(
+                    Expression.Call(dstParam, dstProp.GetSetMethod(true)!,
+                        Expression.Convert(valueParam, dstType)),
+                    dstParam, valueParam).Compile();
 
-                return new MappingEntry<TSource, TDestination>(
-                    name, getter, setter, dstType, true);
-            }
-
-            // For Dictionary<TKey,TValue> types, copy into a new dictionary instance
-            if (dstType.IsGenericType &&
-                (dstType.GetGenericTypeDefinition() == typeof(Dictionary<,>) ||
-                 dstType.GetGenericTypeDefinition() == typeof(IDictionary<,>)))
-            {
-                var dictArgs = dstType.GetGenericArguments(); // [TKey, TValue]
-                var dictCopyMethodInfo = typeof(ValueMapper)
-                    .GetMethod(nameof(CopyDictionary), BindingFlags.NonPublic | BindingFlags.Static)
-                    ?? throw new InvalidOperationException("CopyDictionary helper not found");
-                var dictCopyMethod = dictCopyMethodInfo.MakeGenericMethod(dictArgs[0], dictArgs[1]);
-
-                var srcParamDict = Expression.Parameter(typeof(TSource), "s");
-                var srcPropExprDict = Expression.Property(srcParamDict, srcProp);
-                var iDictType = typeof(IDictionary<,>).MakeGenericType(dictArgs[0], dictArgs[1]);
-                Expression dictCastExpr = iDictType.IsAssignableFrom(srcProp.PropertyType)
-                    ? (Expression)Expression.Convert(srcPropExprDict, iDictType)
-                    : Expression.TypeAs(srcPropExprDict, iDictType);
-                var dictGetterBody = Expression.Call(null, dictCopyMethod, dictCastExpr);
-                var dictGetterExpr = Expression.Lambda<Func<TSource, object>>(
-                    Expression.Convert(dictGetterBody, typeof(object)), srcParamDict);
-                var dictGetter = dictGetterExpr.Compile();
-
-                var dstParamDict = Expression.Parameter(typeof(TDestination), "d");
-                var valParamDict = Expression.Parameter(typeof(object), "v");
-                var dictSetterExpr = Expression.Lambda<Action<TDestination, object>>(
-                    Expression.Call(dstParamDict, dstProp.GetSetMethod(true),
-                        Expression.Convert(valParamDict, dstType)),
-                    dstParamDict, valParamDict);
-                var dictSetter = dictSetterExpr.Compile();
-
-                return new MappingEntry<TSource, TDestination>(name, dictGetter, dictSetter, dstType, true);
-            }
-
-            // For array types, copy elements into a new array instance
-            if (dstType.IsArray)
-            {
-                var dstElemType = dstType.GetElementType()!;
-                var arrayCopyMethod = typeof(ValueMapper)
-                    .GetMethod(nameof(CopyArray), BindingFlags.NonPublic | BindingFlags.Static)!
-                    .MakeGenericMethod(dstElemType);
-
-                var srcParamArr = Expression.Parameter(typeof(TSource), "s");
-                var srcPropExprArr = Expression.Property(srcParamArr, srcProp);
-                var iEnumerableArr = typeof(IEnumerable<>).MakeGenericType(dstElemType);
-                Expression arrayCastExpr = iEnumerableArr.IsAssignableFrom(srcProp.PropertyType)
-                    ? (Expression)Expression.Convert(srcPropExprArr, iEnumerableArr)
-                    : Expression.TypeAs(srcPropExprArr, iEnumerableArr);
-                var arrayGetterBody = Expression.Call(null, arrayCopyMethod, arrayCastExpr);
-                var arrayGetter = Expression.Lambda<Func<TSource, object>>(
-                    Expression.Convert(arrayGetterBody, typeof(object)), srcParamArr).Compile();
-
-                var dstParamArr = Expression.Parameter(typeof(TDestination), "d");
-                var valParamArr = Expression.Parameter(typeof(object), "v");
-                var arraySetter = Expression.Lambda<Action<TDestination, object>>(
-                    Expression.Call(dstParamArr, dstProp.GetSetMethod(true)!,
-                        Expression.Convert(valParamArr, dstType)),
-                    dstParamArr, valParamArr).Compile();
-
-                return new MappingEntry<TSource, TDestination>(name, arrayGetter, arraySetter, dstType, true);
+                return new MappingEntry<TSource, TDestination>(name, getter, setter, dstType, true);
             }
 
             // For other collection types, copy the reference
@@ -760,6 +651,144 @@ namespace ValueMapperUtility
                 name, getterDirect, setterDirect, dstType, true);
         }
 
+        // Builds the expression that copies a source collection into a new List<T>, dictionary or
+        // array. Returns null for other destination types.
+        private static Expression? BuildCollectionCopy(Expression source, Type dstType)
+        {
+            if (dstType.IsArray)
+            {
+                var dstElem = dstType.GetElementType()!;
+                var srcElem = GetEnumerableElementType(source.Type);
+
+                return srcElem != null && srcElem != dstElem
+                    ? CallCopy(nameof(CopyArrayWithConvert), new[] { srcElem, dstElem },
+                        AsType(source, typeof(IEnumerable<>).MakeGenericType(srcElem)),
+                        ElementConverter(srcElem, dstElem))
+                    : CallCopy(nameof(CopyArray), new[] { dstElem },
+                        AsType(source, typeof(IEnumerable<>).MakeGenericType(dstElem)));
+            }
+
+            if (!dstType.IsGenericType)
+                return null;
+
+            var definition = dstType.GetGenericTypeDefinition();
+            var dstArgs = dstType.GetGenericArguments();
+
+            if (definition == typeof(List<>))
+            {
+                var dstElem = dstArgs[0];
+                var srcElem = GetEnumerableElementType(source.Type);
+
+                return srcElem != null && srcElem != dstElem
+                    ? CallCopy(nameof(CopyListWithConvert), new[] { srcElem, dstElem },
+                        AsType(source, typeof(IEnumerable<>).MakeGenericType(srcElem)),
+                        ElementConverter(srcElem, dstElem))
+                    : CallCopy(nameof(CopyList), dstArgs,
+                        AsType(source, typeof(IEnumerable<>).MakeGenericType(dstElem)));
+            }
+
+            if (definition == typeof(Dictionary<,>) || definition == typeof(IDictionary<,>))
+            {
+                var srcArgs = FindGenericInterface(source.Type, typeof(IDictionary<,>))?.GetGenericArguments();
+
+                if (srcArgs != null && !srcArgs.SequenceEqual(dstArgs))
+                {
+                    return CallCopy(nameof(CopyDictionaryWithConvert),
+                        new[] { srcArgs[0], srcArgs[1], dstArgs[0], dstArgs[1] },
+                        AsType(source, typeof(IDictionary<,>).MakeGenericType(srcArgs)),
+                        ElementConverter(srcArgs[0], dstArgs[0]),
+                        ElementConverter(srcArgs[1], dstArgs[1]));
+                }
+
+                return CallCopy(nameof(CopyDictionary), dstArgs,
+                    AsType(source, typeof(IDictionary<,>).MakeGenericType(dstArgs)));
+            }
+
+            return null;
+        }
+
+        private static Expression CallCopy(string helper, Type[] typeArguments, params Expression[] arguments)
+        {
+            var method = typeof(ValueMapper)
+                .GetMethod(helper, BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(typeArguments);
+            return Expression.Call(null, method, arguments);
+        }
+
+        private static Expression AsType(Expression source, Type type)
+            => type.IsAssignableFrom(source.Type)
+                ? (Expression)Expression.Convert(source, type)
+                : Expression.TypeAs(source, type);
+
+        // A Func<TSrc,TDst> constant used to convert each element of a collection
+        private static Expression ElementConverter(Type srcType, Type dstType)
+        {
+            var converter = typeof(ValueMapper)
+                .GetMethod(nameof(BuildElementConverter), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(srcType, dstType)
+                .Invoke(null, null);
+            return Expression.Constant(converter, typeof(Func<,>).MakeGenericType(srcType, dstType));
+        }
+
+        // Elements follow the rules of an equivalent single property: nested objects are
+        // deep-mapped, nested collections are copied, everything else is converted.
+        private static Func<TSrc, TDst>? BuildElementConverter<TSrc, TDst>()
+        {
+            var srcType = typeof(TSrc);
+            var dstType = typeof(TDst);
+
+            if (srcType == dstType)
+                return Converter<TSrc, TDst>.Convert;
+
+            // Derived-to-base and boxing: keep the element, preserving its runtime type
+            if (dstType.IsAssignableFrom(srcType))
+                return x => (TDst)(object)x!;
+
+            if (IsComplexType(srcType) && IsComplexType(dstType))
+            {
+                return (Func<TSrc, TDst>)typeof(ValueMapper)
+                    .GetMethod(nameof(MapElement), BindingFlags.NonPublic | BindingFlags.Static)!
+                    .MakeGenericMethod(srcType, dstType)
+                    .CreateDelegate(typeof(Func<TSrc, TDst>));
+            }
+
+            if (IsCollection(srcType) && IsCollection(dstType))
+            {
+                var param = Expression.Parameter(srcType, "s");
+                var copy = BuildCollectionCopy(param, dstType);
+                if (copy != null)
+                    return Expression.Lambda<Func<TSrc, TDst>>(copy, param).Compile();
+            }
+
+            return Converter<TSrc, TDst>.Convert;
+        }
+
+        // Deep-maps one collection element, honouring the same depth guard as nested properties
+        private static TDst MapElement<TSrc, TDst>(TSrc source) where TDst : new()
+        {
+            if (source == null || _mappingDepth >= MaxMappingDepth) return default!;
+
+            _mappingDepth++;
+            try
+            {
+                var destination = new TDst();
+                StaticMapper<TSrc, TDst>.GetMap()(source, destination, null);
+                return destination;
+            }
+            finally
+            {
+                _mappingDepth--;
+            }
+        }
+
+        private static Type? GetEnumerableElementType(Type type)
+            => FindGenericInterface(type, typeof(IEnumerable<>))?.GetGenericArguments()[0];
+
+        // Returns the type itself or the interface it implements that matches the definition
+        private static Type? FindGenericInterface(Type type, Type definition)
+            => new[] { type }.Concat(type.GetInterfaces())
+                .FirstOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == definition);
+
         // Helper method to copy a list, always creating a new instance
         private static List<T> CopyList<T>(IEnumerable<T> source)
         {
@@ -768,15 +797,36 @@ namespace ValueMapperUtility
             return new List<T>(source);
         }
 
-        // Helper method to copy a list while converting each element via the static Converter cache
-        private static List<TDst> CopyListWithConvert<TSrc, TDst>(IEnumerable<TSrc> source)
+        // Helper method to copy a list while converting each element
+        private static List<TDst> CopyListWithConvert<TSrc, TDst>(IEnumerable<TSrc> source, Func<TSrc, TDst>? convert)
         {
-            if (source == null) return new List<TDst>();
-            var convert = Converter<TSrc, TDst>.Convert;
-            if (convert == null) return new List<TDst>();
             var result = new List<TDst>();
+            if (source == null || convert == null) return result;
             foreach (var item in source)
                 result.Add(convert(item));
+            return result;
+        }
+
+        // Helper method to copy into a new array while converting each element
+        private static TDst[] CopyArrayWithConvert<TSrc, TDst>(IEnumerable<TSrc> source, Func<TSrc, TDst>? convert)
+        {
+            if (source == null) return null!;
+            return CopyListWithConvert(source, convert).ToArray();
+        }
+
+        // Helper method to copy into a new dictionary while converting keys and values
+        private static Dictionary<TDstKey, TDstValue> CopyDictionaryWithConvert<TSrcKey, TSrcValue, TDstKey, TDstValue>(
+            IDictionary<TSrcKey, TSrcValue> source,
+            Func<TSrcKey, TDstKey>? convertKey,
+            Func<TSrcValue, TDstValue>? convertValue)
+            where TDstKey : notnull
+        {
+            if (source == null) return null!;
+            var result = new Dictionary<TDstKey, TDstValue>(source.Count);
+            if (convertKey == null || convertValue == null) return result;
+            // Add (not the indexer) so that keys colliding after conversion are not silently dropped
+            foreach (var pair in source)
+                result.Add(convertKey(pair.Key), convertValue(pair.Value));
             return result;
         }
 
@@ -1273,18 +1323,6 @@ namespace ValueMapperUtility
                 type.IsArray ||
                 (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) ||
                 typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
-        }
-
-        // Get the element type of a collection
-        private static Type GetElementType(Type collectionType)
-        {
-            if (collectionType.IsArray)
-                return collectionType.GetElementType()!;
-
-            if (collectionType.IsGenericType)
-                return collectionType.GetGenericArguments()[0];
-
-            return typeof(object);
         }
 
         // Check if a type is a complex object that needs deep mapping

@@ -1756,4 +1756,85 @@ namespace UnitTestXUnitNet6
     {
         public List<string> Tags { get; set; }
     }
+
+    // Issue #107: collections whose element types differ
+    public class CollectionElementTypeTests
+    {
+        public class Item { public int Id { get; set; } }
+        public class ItemDto { public int Id { get; set; } }
+
+        public class Source
+        {
+            public List<Item> List { get; set; }
+            public Item[] Array { get; set; }
+            public Dictionary<string, Item> Dictionary { get; set; }
+            public int[] Numbers { get; set; }
+            public Dictionary<int, int> Keys { get; set; }
+            public List<List<Item>> Jagged { get; set; }
+        }
+
+        public class Destination
+        {
+            public List<ItemDto> List { get; set; }
+            public ItemDto[] Array { get; set; }
+            public Dictionary<string, ItemDto> Dictionary { get; set; }
+            public long[] Numbers { get; set; }
+            public Dictionary<long, string> Keys { get; set; }
+            public List<ItemDto[]> Jagged { get; set; }
+        }
+
+        public class Node { public List<Node> Children { get; set; } }
+        public class NodeDto { public List<NodeDto> Children { get; set; } }
+
+        [Fact]
+        public void Map_DifferentElementTypes_MapsAndConvertsElements()
+        {
+            var source = new Source
+            {
+                List = new List<Item> { new Item { Id = 1 }, null },
+                Array = new[] { new Item { Id = 2 } },
+                Dictionary = new Dictionary<string, Item> { ["a"] = new Item { Id = 3 } },
+                Numbers = new[] { 4, 5 },
+                Keys = new Dictionary<int, int> { [6] = 7 },
+                Jagged = new List<List<Item>> { new List<Item> { new Item { Id = 8 } } }
+            };
+
+            var dest = ValueMapper.Map<Source, Destination>(source);
+
+            Assert.Equal(1, dest.List[0].Id);
+            Assert.Null(dest.List[1]);
+            Assert.Equal(2, Assert.Single(dest.Array).Id);
+            Assert.Equal(3, dest.Dictionary["a"].Id);
+            Assert.Equal(new long[] { 4, 5 }, dest.Numbers);
+            Assert.Equal("7", dest.Keys[6L]);
+            Assert.Equal(8, dest.Jagged[0][0].Id);
+        }
+
+        [Fact]
+        public void Map_DifferentElementTypes_NullArrayAndDictionaryStayNull()
+        {
+            var dest = ValueMapper.Map<Source, Destination>(new Source());
+
+            Assert.Null(dest.Array);
+            Assert.Null(dest.Dictionary);
+            Assert.Null(dest.Numbers);
+        }
+
+        [Fact]
+        public void Map_CyclicElements_StopsAtMaxMappingDepth()
+        {
+            var node = new Node();
+            node.Children = new List<Node> { node };
+
+            var current = ValueMapper.Map<Node, NodeDto>(node);
+            var depth = 0;
+            while (current.Children[0] != null)
+            {
+                current = current.Children[0];
+                depth++;
+            }
+
+            Assert.Equal(ValueMapper.MaxMappingDepth, depth);
+        }
+    }
 }
