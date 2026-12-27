@@ -9,6 +9,8 @@ code from the worktree.  Only explicitly validated files are staged (correction 
 """
 import subprocess
 
+from .github_identity import IdentityError, verify_push_remote, verify_write_identity
+
 _GIT = "git"
 
 
@@ -48,6 +50,11 @@ class GitPrAdapter:
         """Push branch to origin. No --force, no direct main/master."""
         if branch in ("main", "master"):
             raise GitPrError(f"Cannot push to protected branch '{branch}'")
+        try:
+            verify_write_identity()
+            verify_push_remote(worktree_path)
+        except IdentityError as e:
+            raise GitPrError(str(e))
         result = subprocess.run(
             [_GIT, "push", "origin", branch],
             capture_output=True, text=True, cwd=worktree_path,

@@ -79,12 +79,12 @@ def test_upstream_repo_is_codomycel():
     assert _UPSTREAM_REPO == "Codomycel/ValueMapper"
 
 
-def test_fork_repo_is_jeevanandanj():
-    assert _FORK_REPO == "Jeevanandanj/ValueMapper"
+def test_candidate_branches_target_the_allowed_repo():
+    assert _FORK_REPO == "Codomycel/ValueMapper"
 
 
-def test_fork_owner_derived_from_fork_repo():
-    assert _FORK_OWNER == "Jeevanandanj"
+def test_owner_derived_from_repo():
+    assert _FORK_OWNER == "Codomycel"
 
 
 def test_allowed_repo_alias_matches_upstream():

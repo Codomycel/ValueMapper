@@ -39,7 +39,7 @@
     "max_bugs_per_scan": 20
   },
   "impl_runner": {
-    "model": "claude-sonnet",
+    "model": "sonnet",
     "max_turns": 12,
     "timeout_seconds": 1200,
     "max_attempts_per_task": 2,
@@ -47,7 +47,8 @@
     "scheduled_impl_enabled": true,
     "push_candidates_enabled": true,
     "auto_merge_enabled": false,
-    "pr_author_login": "Jeevanandanj",
+    "pr_author_login": "jeevasusej",
+    "allow_opus_escalation": false,
     "worktree_base": "../ValueMapper-Automation-Worktrees",
     "branch_prefix": "automation/fix-",
     "branch_prefixes": {
@@ -77,7 +78,7 @@
     "min_solution_chars": 20
   },
   "code_reviewer": {
-    "model": "claude-sonnet",
+    "model": "sonnet",
     "max_turns": 5,
     "timeout_seconds": 600,
     "isolation_verified": false,

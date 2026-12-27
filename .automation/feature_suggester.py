@@ -78,6 +78,16 @@ def run_daily_suggestion(
 
     with ControllerLock(cfg["lock_path"]):
 
+        # Re-check under the lock: a run that waited must see the other run's reservation.
+        used_sessions = conn.execute(
+            "SELECT COUNT(*) FROM quota_log "
+            "WHERE date_ist=? AND counter_type IN ('daily_analysis', 'weekly_analysis')",
+            (date_str,),
+        ).fetchone()[0]
+        if used_sessions >= max_sessions:
+            log.log("feature_suggest_blocked", reason="daily_analysis_quota_exhausted")
+            return {"status": "quota_exhausted", "error": "Daily analysis session already used today"}
+
         # 4. Build context
         last_session = conn.execute(
             "SELECT scan_commit FROM suggestion_sessions "
