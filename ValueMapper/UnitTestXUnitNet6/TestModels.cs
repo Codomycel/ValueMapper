@@ -251,7 +251,6 @@ namespace UnitTestXUnitNet6
         public NoDefaultCtorChild Child { get; set; }
     }
 
-    // Models for testing dictionary safe cast (non-generic IDictionary source)
     public class IReadOnlyDictSourceObject
     {
         public int Id { get; set; }
@@ -334,5 +333,24 @@ namespace UnitTestXUnitNet6
     {
         public string Id { get; set; }
         public string Name { get; set; }
+    }
+
+    // Models for testing same-type complex nested property mapping (#82)
+    public class SharedAddress
+    {
+        public string City { get; set; }
+        public string Street { get; set; }
+    }
+
+    public class PersonWithAddress
+    {
+        public string Name { get; set; }
+        public SharedAddress Location { get; set; }
+    }
+
+    public class PersonDtoWithAddress
+    {
+        public string Name { get; set; }
+        public SharedAddress Location { get; set; }
     }
 }

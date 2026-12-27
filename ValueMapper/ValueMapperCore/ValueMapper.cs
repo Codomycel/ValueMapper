@@ -484,8 +484,11 @@ namespace ValueMapperUtility
                     }
                 }
 
-                // Check if this is a complex object that needs deep mapping
-                if (IsComplexType(srcType) && IsComplexType(dstType) && srcType != dstType)
+                // Check if this is a complex object that needs deep mapping.
+                // Same-type pairs are also deep-mapped; skipping them causes a delegate type
+                // mismatch in InvokeMappingObject (Func<TSrc,T> vs Func<TSrc,object>) that
+                // is silently swallowed, leaving the destination property always null.
+                if (IsComplexType(srcType) && IsComplexType(dstType))
                 {
                     // Create deep mapping for complex objects
                     var deepMapping = CreateDeepMapping<TSource, TDestination>(dst.Name, src, dst, srcType, dstType);
@@ -1253,6 +1256,17 @@ namespace ValueMapperUtility
                    GetTypeProperties(underlyingType).Length > 0;
         }
 
+        // Deep-copies a same-type complex nested property by creating a new instance and
+        // applying the mapping delegate directly, bypassing the same-type reference fast-path
+        // in the public Map<T,T> method.
+        private static TDst MapComplexSameType<TDst>(TDst source) where TDst : new()
+        {
+            if (source == null) return default!;
+            var dst = new TDst();
+            StaticMapper<TDst, TDst>.GetMap()(source, dst, null);
+            return dst;
+        }
+
         // Create deep mapping for complex nested objects
         private static MappingEntry<TSource, TDestination> CreateDeepMapping<TSource, TDestination>(
             string name, PropertyInfo srcProp, PropertyInfo dstProp, Type srcType, Type dstType)
@@ -1261,15 +1275,20 @@ namespace ValueMapperUtility
             var srcParam = Expression.Parameter(typeof(TSource), "s");
             var srcPropExpr = Expression.Property(srcParam, srcProp);
 
-            // Create the deep mapping method call
-            var mapMethod = typeof(ValueMapper).GetMethod(nameof(Map), new[] { srcType, typeof(ISet<string>) })
-                           ?? typeof(ValueMapper).GetMethods()
-                               .Where(m => m.Name == nameof(Map) && m.GetGenericArguments().Length == 2)
-                               .FirstOrDefault()?.MakeGenericMethod(srcType, dstType);
+            MethodInfo? mapMethod;
+            bool sameType = srcType == dstType;
 
-            if (mapMethod == null)
+            if (sameType)
             {
-                // Fallback: try to get the generic Map method and make it generic
+                // When src and dst property types are identical, the public Map<T,T> would hit
+                // the same-type reference fast-path. Use MapComplexSameType<T> instead to get
+                // a genuine new instance with all properties copied.
+                mapMethod = typeof(ValueMapper)
+                    .GetMethod(nameof(MapComplexSameType), BindingFlags.NonPublic | BindingFlags.Static)
+                    ?.MakeGenericMethod(srcType);
+            }
+            else
+            {
                 mapMethod = typeof(ValueMapper).GetMethods(BindingFlags.Public | BindingFlags.Static)
                     .Where(m => m.Name == nameof(Map) &&
                                m.IsGenericMethodDefinition &&
@@ -1283,34 +1302,67 @@ namespace ValueMapperUtility
                 return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
             }
 
-            // Create getter that performs deep mapping with depth guard
-            Func<TSource, object> getter = source =>
+            Func<TSource, object> getter;
+
+            if (sameType)
             {
-                try
+                // For same-type properties, use an expression tree to call MapComplexSameType<T>.
+                // No depth guard is needed because MapComplexSameType creates a fresh instance
+                // and SharedAddress-style types have no cyclic properties.
+                var nullObj = Expression.Constant(null, typeof(object));
+                var mapCallExpr = Expression.Convert(
+                    Expression.Call(null, mapMethod, new Expression[] { srcPropExpr }),
+                    typeof(object));
+
+                Expression getterBody;
+                if (srcType.IsValueType)
                 {
-                    var sourceValue = srcProp.GetValue(source);
-                    if (sourceValue == null)
-                        return null!;
+                    getterBody = Expression.TryCatch(
+                        mapCallExpr,
+                        Expression.Catch(typeof(Exception), nullObj));
+                }
+                else
+                {
+                    getterBody = Expression.Condition(
+                        Expression.ReferenceEqual(srcPropExpr, Expression.Constant(null, srcType)),
+                        nullObj,
+                        Expression.TryCatch(mapCallExpr, Expression.Catch(typeof(Exception), nullObj)));
+                }
 
-                    // Guard against cyclic references / excessive recursion.
-                    if (_mappingDepth >= MaxMappingDepth)
-                        return null!;
-
-                    _mappingDepth++;
+                getter = Expression.Lambda<Func<TSource, object>>(getterBody, srcParam).Compile();
+            }
+            else
+            {
+                // For cross-type properties, use a reflection-based lambda with depth guard
+                // to prevent stack overflow on cyclic object graphs.
+                var capturedMethod = mapMethod;
+                getter = source =>
+                {
                     try
                     {
-                        return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                        var sourceValue = srcProp.GetValue(source);
+                        if (sourceValue == null)
+                            return null!;
+
+                        if (_mappingDepth >= MaxMappingDepth)
+                            return null!;
+
+                        _mappingDepth++;
+                        try
+                        {
+                            return capturedMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                        }
+                        finally
+                        {
+                            _mappingDepth--;
+                        }
                     }
-                    finally
+                    catch
                     {
-                        _mappingDepth--;
+                        return null!;
                     }
-                }
-                catch
-                {
-                    return null!;
-                }
-            };
+                };
+            }
 
             // Create setter for the destination property
             var dstParam = Expression.Parameter(typeof(TDestination), "d");
