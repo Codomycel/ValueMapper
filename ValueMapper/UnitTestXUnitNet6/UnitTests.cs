@@ -1756,4 +1756,63 @@ namespace UnitTestXUnitNet6
     {
         public List<string> Tags { get; set; }
     }
+
+    // Issue #108: nullable source to non-nullable destination
+    public class NullableSourceTests
+    {
+        public enum Color { Red, Green }
+
+        public class Source
+        {
+            public int? Number { get; set; }
+            public int? Widened { get; set; }
+            public int? Text { get; set; }
+            public long? NullableWidened { get; set; }
+            public DateTime? Date { get; set; }
+            public Color? NullableColor { get; set; }
+            public Color Color { get; set; }
+        }
+
+        public class Destination
+        {
+            public int Number { get; set; } = -1;
+            public long Widened { get; set; } = -1;
+            public string Text { get; set; }
+            public long? NullableWidened { get; set; }
+            public DateTime Date { get; set; } = DateTime.MaxValue;
+            public Color NullableColor { get; set; }
+            public Color Color { get; set; }
+        }
+
+        [Fact]
+        public void Map_NullableWithValue_MapsValue()
+        {
+            var date = new DateTime(2025, 1, 2);
+            var dest = ValueMapper.Map<Source, Destination>(new Source
+            {
+                Number = 7, Widened = 8, Text = 9, NullableWidened = 10,
+                Date = date, NullableColor = Color.Green, Color = Color.Green
+            });
+
+            Assert.Equal(7, dest.Number);
+            Assert.Equal(8L, dest.Widened);
+            Assert.Equal("9", dest.Text);
+            Assert.Equal(10L, dest.NullableWidened);
+            Assert.Equal(date, dest.Date);
+            Assert.Equal(Color.Green, dest.NullableColor);
+            Assert.Equal(Color.Green, dest.Color);
+        }
+
+        [Fact]
+        public void Map_NullSource_LeavesDestinationDefault()
+        {
+            var dest = ValueMapper.Map<Source, Destination>(new Source());
+
+            Assert.Equal(-1, dest.Number);
+            Assert.Equal(-1L, dest.Widened);
+            Assert.Null(dest.Text);
+            Assert.Null(dest.NullableWidened);
+            Assert.Equal(DateTime.MaxValue, dest.Date);
+        }
+    }
 }
