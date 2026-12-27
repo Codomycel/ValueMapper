@@ -35,7 +35,7 @@
   "bug_detector": {
     "known_issues_path": ".claude/knowledge/known-issues.md",
     "include_vulnerability_warnings": true,
-    "include_nullable_warnings": true,
+    "include_nullable_warnings": false,
     "max_bugs_per_scan": 20
   },
   "impl_runner": {
