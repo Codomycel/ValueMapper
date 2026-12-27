@@ -349,6 +349,7 @@ namespace ValueMapperUtility
         internal static Action<TSource, TDestination, ISet<string>?> BuildMap<TSource, TDestination>()
         {
             var srcProps = GetTypeProperties(typeof(TSource))
+                              .Where(p => p.CanRead)
                               .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
             var dstProps = GetTypeProperties(typeof(TDestination));
             var alwaysIgnore = GetTypeIgnored(typeof(TDestination));
