@@ -68,8 +68,9 @@ def test_gh_cli_adapter_restricted_label():
         adapter.list_issues(label="some-other-label")
 
 
-def test_allowed_label_constant_is_ai_suggested():
-    assert _ALLOWED_LABEL == "ai-suggested"
+def test_allowed_label_constant_is_builtin_enhancement():
+    # 3bb8670 switched to a label every repository has, so no pre-creation is needed.
+    assert _ALLOWED_LABEL == "enhancement"
 
 
 # ── Repository targeting regression tests ────────────────────────────────────

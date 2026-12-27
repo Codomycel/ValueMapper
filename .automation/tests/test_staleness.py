@@ -153,3 +153,12 @@ def test_model_routing_escalates_only_with_justification():
     assert select_impl_model(high, rejected, {})[0] == "sonnet"
     assert select_impl_model(high, None, {"allow_opus_escalation": True})[0] == "sonnet"
     assert select_impl_model(high, rejected, {"allow_opus_escalation": True})[0] == "opus"
+
+
+def test_build_env_keeps_nuget_folders_and_drops_secrets(monkeypatch):
+    from core.build_runner import build_clean_env
+    monkeypatch.setenv("APPDATA", "x")
+    monkeypatch.setenv("ProgramFiles", "y")
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    keys = {k.upper() for k in build_clean_env()}
+    assert {"APPDATA", "PROGRAMFILES"} <= keys and "GH_TOKEN" not in keys
