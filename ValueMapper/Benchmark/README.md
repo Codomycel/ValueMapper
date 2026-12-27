@@ -48,7 +48,7 @@ for this reason. A new scenario must be added to `Comparison/Equivalence.cs`.
   not comparable CPU cost. Compare `ValueMapper_Sequential` with the other single-threaded rows.
   `MemoryDiagnoser` reports allocations from all threads.
 - **Not covered, because ValueMapper does not currently map them correctly:** lists, arrays or
-  dictionaries whose element type is a different class in the destination, and `int?` to `int`.
+  dictionaries whose element type is a different class in the destination.
 - **Not covered, because ValueMapper copies shallowly:** collections of objects with the same
   element type share the element instances.
 - Cold-start results have a much higher variance than warm results.
