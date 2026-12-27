@@ -1064,6 +1064,22 @@ namespace ValueMapperUtility
                     return (TDest)(object)source.ToString()!;
                 };
             }
+            else if (srcType == typeof(string) && dstType == typeof(TimeSpan))
+            {
+                return (TSource source) =>
+                {
+                    string? value = source as string;
+                    return (TDest)(object)(TimeSpan.TryParse(value, out var ts) ? ts : TimeSpan.Zero);
+                };
+            }
+            else if (srcType == typeof(TimeSpan) && dstType == typeof(string))
+            {
+                return (TSource source) =>
+                {
+                    if (source == null) return default!;
+                    return (TDest)(object)source.ToString()!;
+                };
+            }
             else if ((IsNumeric(srcType) || srcType == typeof(string)) &&
                      (IsNumeric(dstType) || dstType == typeof(string)))
             {
