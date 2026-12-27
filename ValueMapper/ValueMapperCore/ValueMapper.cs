@@ -860,8 +860,21 @@ namespace ValueMapperUtility
         {
             try
             {
+                object? value;
+                // For value-type destinations with TypeCode.Object (e.g. Guid, TimeSpan),
+                // the getter returns a value type and cannot be cast to Func<TSource,object>.
+                // Use DynamicInvoke to retrieve and box the value.
+                if (mapping.DestType.IsValueType && Type.GetTypeCode(mapping.DestType) == TypeCode.Object)
+                {
+                    value = mapping.Getter.DynamicInvoke(source);
+                    if (value == null && !mapping.IsNullable)
+                        return;
+                    mapping.Setter.DynamicInvoke(dest, value);
+                    return;
+                }
+
                 var getter = (Func<TSource, object>)mapping.Getter;
-                var value = getter(source);
+                value = getter(source);
 
                 // Skip null values for non-nullable destination types
                 if (value == null && !mapping.IsNullable)
@@ -1029,6 +1042,22 @@ namespace ValueMapperUtility
                 {
                     if (source == null)
                         return default!;
+                    return (TDest)(object)source.ToString()!;
+                };
+            }
+            else if (srcType == typeof(string) && dstType == typeof(Guid))
+            {
+                return (TSource source) =>
+                {
+                    string? value = source as string;
+                    return (TDest)(object)(Guid.TryParse(value, out var g) ? g : Guid.Empty);
+                };
+            }
+            else if (srcType == typeof(Guid) && dstType == typeof(string))
+            {
+                return (TSource source) =>
+                {
+                    if (source == null) return default!;
                     return (TDest)(object)source.ToString()!;
                 };
             }
