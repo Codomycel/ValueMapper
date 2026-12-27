@@ -24,22 +24,27 @@ dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Rele
 
 ## Architecture essentials
 
-- `ValueMapper` (static class) — sole public API; 5 methods (see below).
-- `StaticMapper<TSrc,TDst>` — per type-pair CLR-initialized cache holding one compiled
-  `Action<TSrc, TDst, ISet<string>>` delegate.
-- `Converter<TSrc,TDst>` — per conversion-pair immutable converter cache.
-- Two `ConcurrentDictionary` caches for `PropertyInfo[]` and ignored-property sets.
-- `MapList` uses `Parallel.For` for collections ≥ 200 items (max 8 threads).
+- `ValueMapper` (static class) is the public API; `MappingReport` is the only other public type
+  besides the attributes.
+- `StaticMapper<TSrc,TDst>` caches one compiled `Action<TSrc, TDst, ISet<string>?>` per pair.
+- `Converter<TSrc,TDst>` is an immutable per-conversion cache.
+- `MapList` / `MapToArray` use `Parallel.For` from 200 items (max 8 threads).
 
 ## Public API
 
 ```csharp
-T             Map<T>(T source)                                      // identity fast-path
-TDst          Map<TSrc,TDst>(TSrc source, ISet<string>? ignored)   // single object
-List<TDst>    MapList<TSrc,TDst>(IEnumerable<TSrc>, ISet<string>?) // collection
-void          PreWarmMapping<TSrc,TDst>()
-void          Clear<TSrc,TDst>()
-void          ClearCaches()
+T      Map<T>(T source)                                   // identity
+TDst   Map<TSrc,TDst>(src, ignored?)                      // + overload (src, afterMap, ignored?)
+bool   TryMap<TSrc,TDst>(src, out dst, ignored?)
+TDst   MapToExisting<TSrc,TDst>(src, dst, ignored?)
+List<TDst> MapList<TSrc,TDst>(items, ignored?)            // + overload (items, afterMap, ignored?)
+void   MapToExistingList<TSrc,TDst>(items, list, ignored?)
+TDst[] MapToArray<TSrc,TDst>(items, ignored?)
+MappingReport GetMappingReport<TSrc,TDst>()
+void   PreWarmMapping<TSrc,TDst>()
+void   Clear<TSrc,TDst>()
+void   ClearCaches()
+int    MaxMappingDepth { get; set; }                      // default 32
 ```
 
 ## Attributes
@@ -67,3 +72,6 @@ void          ClearCaches()
 - File responsibilities & test index: `.claude/knowledge/module-map.md`
 - Known issues & limitations: `.claude/knowledge/known-issues.md`
 - Automation pipeline (CLI, scheduling, monitoring, security): `.automation/README.md`
+
+Task procedures are skills in `.claude/skills/`: `mapping-implementation`,
+`testing-benchmarking`, `github-lifecycle`, `automation-pipeline`.

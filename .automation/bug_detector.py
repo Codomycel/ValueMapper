@@ -10,6 +10,7 @@ from core import state as state_mod
 from core.build_runner import SubprocessBuildAdapter
 from core.bug_store import get_all_bug_fingerprints, save_bug
 from core.runtime_paths import REPO_ROOT
+from core.staleness import known_issue_stale_reason
 from core.diagnostic_parser import (
     fingerprint_finding,
     parse_build_output,
@@ -76,7 +77,7 @@ def run_bug_scan(
 
         # 3. Test (only if build succeeded)
         if build_res.succeeded:
-            test_res = build_adapter.test(".", "Release")
+            test_res = build_adapter.test(solution_dir, "Release")
             all_findings.extend(parse_test_output(test_res.stdout + "\n" + test_res.stderr))
         else:
             log.log("bug_scan_skipped_tests", reason="build_failed")
@@ -86,7 +87,13 @@ def run_bug_scan(
         try:
             with open(ki_path, encoding="utf-8") as f:
                 ki_text = f.read()
-            all_findings.extend(parse_known_issues(ki_text))
+            # Entries whose cited evidence is already gone never become bugs.
+            for finding in parse_known_issues(ki_text):
+                reason = known_issue_stale_reason(finding.title, REPO_ROOT, ki_path)
+                if reason:
+                    log.log("bug_scan_stale_known_issue", title=finding.title, reason=reason)
+                else:
+                    all_findings.append(finding)
         except FileNotFoundError:
             log.log("bug_scan_warning", reason="known_issues_not_found", path=ki_path)
 
