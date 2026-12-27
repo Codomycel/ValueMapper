@@ -353,4 +353,28 @@ namespace UnitTestXUnitNet6
         public string Name { get; set; }
         public SharedAddress Location { get; set; }
     }
+
+    public class TimeSpanStringSource
+    {
+        public string Duration { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class TimeSpanStringDest
+    {
+        public TimeSpan Duration { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class TimeSpanToStringSource
+    {
+        public TimeSpan Duration { get; set; }
+        public string Name { get; set; }
+    }
+
+    public class TimeSpanToStringDest
+    {
+        public string Duration { get; set; }
+        public string Name { get; set; }
+    }
 }
