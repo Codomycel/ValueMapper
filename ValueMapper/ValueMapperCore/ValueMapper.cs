@@ -137,6 +137,18 @@ namespace ValueMapperUtility
         private const int PARALLEL_THRESHOLD = 200;
         private const int MAX_DEGREE_OF_PARALLELISM = 8;
 
+        // Circular-reference / depth guard. ThreadStatic so concurrent mappings
+        // on different threads never share depth state.
+        [ThreadStatic]
+        private static int _mappingDepth;
+
+        /// <summary>
+        /// Maximum recursion depth for deep (nested-object) mapping before the nested
+        /// property is mapped to null. Prevents StackOverflowException on cyclic graphs.
+        /// Default is 32. Set before calling Map to adjust for deeply nested models.
+        /// </summary>
+        public static int MaxMappingDepth { get; set; } = 32;
+
         /// <summary>
         /// Fast-path for mapping objects of the same type - zero overhead
         /// </summary>
@@ -459,7 +471,7 @@ namespace ValueMapperUtility
 
                 var iEnumerableT = typeof(IEnumerable<>).MakeGenericType(elementType);
                 // Use a direct cast only when the declared source type already implements
-                // IEnumerable<TElement>; otherwise use TypeAs (safe cast → null on failure)
+                // IEnumerable<TElement>; otherwise use TypeAs (safe cast â†’ null on failure)
                 // so that incompatible runtime types degrade to a null destination list
                 // instead of throwing InvalidCastException.
                 Expression castExpr = iEnumerableT.IsAssignableFrom(srcProp.PropertyType)
@@ -1045,31 +1057,34 @@ namespace ValueMapperUtility
                 return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
             }
 
-            // Compile a delegate that reads the source property and calls Map<srcType,dstType>
-            // using Expression trees so there is no per-call MethodInfo.Invoke overhead.
-            var nullObj = Expression.Constant(null, typeof(object));
-            var mapCallExpr = Expression.Convert(
-                Expression.Call(null, mapMethod,
-                    srcPropExpr,
-                    Expression.Constant(null, typeof(ISet<string>))),
-                typeof(object));
-
-            Expression getterBody;
-            if (srcType.IsValueType)
+            // Create getter that performs deep mapping with depth guard
+            Func<TSource, object> getter = source =>
             {
-                getterBody = Expression.TryCatch(
-                    mapCallExpr,
-                    Expression.Catch(typeof(Exception), nullObj));
-            }
-            else
-            {
-                getterBody = Expression.Condition(
-                    Expression.ReferenceEqual(srcPropExpr, Expression.Constant(null, srcType)),
-                    nullObj,
-                    Expression.TryCatch(mapCallExpr, Expression.Catch(typeof(Exception), nullObj)));
-            }
+                try
+                {
+                    var sourceValue = srcProp.GetValue(source);
+                    if (sourceValue == null)
+                        return null!;
 
-            var getter = Expression.Lambda<Func<TSource, object>>(getterBody, srcParam).Compile();
+                    // Guard against cyclic references / excessive recursion.
+                    if (_mappingDepth >= MaxMappingDepth)
+                        return null!;
+
+                    _mappingDepth++;
+                    try
+                    {
+                        return mapMethod.Invoke(null, new object[] { sourceValue, null! })!;
+                    }
+                    finally
+                    {
+                        _mappingDepth--;
+                    }
+                }
+                catch
+                {
+                    return null!;
+                }
+            };
 
             // Create setter for the destination property
             var dstParam = Expression.Parameter(typeof(TDestination), "d");
