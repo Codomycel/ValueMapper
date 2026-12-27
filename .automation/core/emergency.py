@@ -31,3 +31,15 @@ def check_emergency_stop() -> None:
             "Run 'python controller.py emergency-clear' then "
             "'python controller.py resume' to restart automation."
         )
+
+
+class StopTodayError(EmergencyStopError):
+    """Stop Today is active. Subclasses EmergencyStopError so in-flight work is
+    persisted as interrupted by the same handlers."""
+
+
+def check_stop_today() -> None:
+    """Call after taking the lock and before each item, AI call and GitHub write."""
+    from .subscription_quota import is_stopped_today
+    if is_stopped_today({}):
+        raise StopTodayError("Stop Today is active until midnight IST")

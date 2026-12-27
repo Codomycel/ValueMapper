@@ -6,7 +6,7 @@
 # Usage: .\install.ps1 [-SchedulesDir <path>] [-ConfigPath <path>]
 #
 # IMPORTANT: Do not run this script until live activation is confirmed.
-# See .automation/README.md -- Live Activation Checklist.
+# See .automation/README.md -- Isolation.
 
 param(
     [string]$SchedulesDir = "$PSScriptRoot\schedules",

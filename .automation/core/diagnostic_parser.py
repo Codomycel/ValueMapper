@@ -181,7 +181,9 @@ def parse_known_issues(text: str) -> list[RawFinding]:
         status_text = status_m.group("text").strip() if status_m else ""
         # Skip issues that are resolved/fixed (but not "not yet fixed")
         status_lower = status_text.lower()
-        is_resolved = "resolved" in raw_classif.lower() or (
+        is_resolved = "resolved" in raw_classif.lower() or bool(
+            re.search(r"✅|\b(FIXED|RESOLVED)\b", section.strip().split("\n", 1)[0])
+        ) or status_lower.lstrip("*✅ ").startswith(("fixed", "resolved")) or (
             "fixed" in status_lower and "not" not in status_lower and "yet" not in status_lower
         )
         if is_resolved:
