@@ -316,6 +316,46 @@ namespace ValueMapperUtility
             return result;
         }
 
+        /// Maps a collection of source objects to a TDestination[] array.
+        /// Avoids the extra allocation incurred by MapList + ToArray().
+        /// </summary>
+        public static TDestination[] MapToArray<TSource, TDestination>(IEnumerable<TSource> source, ISet<string>? ignoredProperties = null)
+            where TDestination : new()
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+
+            var array = source as TSource[] ?? source.ToArray();
+            var result = new TDestination[array.Length];
+
+            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+
+            if (array.Length < PARALLEL_THRESHOLD)
+            {
+                for (int i = 0; i < array.Length; i++)
+                {
+                    result[i] = new TDestination();
+                    mapFunc(array[i], result[i], ignoredProperties);
+                }
+                return result;
+            }
+
+            try
+            {
+                Parallel.For(0, array.Length,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
+                    i => {
+                        result[i] = new TDestination();
+                        mapFunc(array[i], result[i], ignoredProperties);
+                    });
+            }
+            catch (AggregateException ae)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
+            }
+
+            return result;
+        }
+
         /// <summary>
         /// Pre-warms the mapping cache for a specific TSource/TDestination pair
         /// </summary>
