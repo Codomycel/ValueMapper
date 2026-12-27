@@ -605,8 +605,17 @@ namespace ValueMapperUtility
                     if (ignored != null && ignored.Contains(mapping.Name))
                         continue;
 
-                    if (mapping.HasValue != null && !mapping.HasValue(source))
-                        continue;
+                    if (mapping.HasValue != null)
+                    {
+                        // Source getter failures are treated as in the invoke methods below
+                        try
+                        {
+                            if (!mapping.HasValue(source))
+                                continue;
+                        }
+                        catch (ArgumentException) { throw; }
+                        catch { continue; }
+                    }
 
                     // Use type-specific delegates to avoid boxing/unboxing
                     InvokeMapping(mapping, source, dest);
