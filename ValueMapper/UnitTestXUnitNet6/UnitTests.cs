@@ -895,7 +895,7 @@ namespace UnitTestXUnitNet6
                 Child = new NoDefaultCtorChild(42) { Name = "child" }
             };
 
-            // Must not throw ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â primitive properties should still be mapped
+            // Must not throw ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â primitive properties should still be mapped
             var dest = ValueMapper.Map<ParentWithNoDefaultCtorChild, ParentWithNoDefaultCtorChildDst>(source);
 
             Assert.NotNull(dest);
@@ -1005,7 +1005,7 @@ namespace UnitTestXUnitNet6
         [Fact]
         public void ClearCaches_ShouldInvalidateCompiledDelegates()
         {
-            // Prime the compiled delegate cache for SourceÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢Destination
+            // Prime the compiled delegate cache for SourceÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢Destination
             var before = ValueMapper.Map<Source, Destination>(
                 new Source { Name = "original", Age = 10, City = "A" });
             Assert.Equal("original", before.Name);
@@ -1156,8 +1156,8 @@ namespace UnitTestXUnitNet6
 
                 var dest = ValueMapper.Map<CyclicNode, CyclicNodeDto>(n0);
                 Assert.Equal("d0", dest.Name);
-                Assert.NotNull(dest.Child);        // depth 1 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within limit
-                Assert.NotNull(dest.Child.Child);  // depth 2 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within limit
+                Assert.NotNull(dest.Child);        // depth 1 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â within limit
+                Assert.NotNull(dest.Child.Child);  // depth 2 ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â within limit
                 // depth 3 would exceed MaxMappingDepth=2; Child.Child.Child should be null
                 Assert.Null(dest.Child.Child.Child);
             }
@@ -1244,6 +1244,43 @@ namespace UnitTestXUnitNet6
             Assert.Equal(1, destination.Count);
             Assert.Equal("Alice", destination[0].Name);
             Assert.Equal(0, destination[0].Age);
+        }
+
+        [Fact]
+        public void MapList_NullItemAtIndex0_ThrowsArgumentNullException()
+        {
+            var list = new List<Source> { null, new Source { Name = "B", Age = 2, City = "X" } };
+            var ex = Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(list));
+            Assert.Contains("0", ex.Message);
+        }
+
+        [Fact]
+        public void MapList_NullItemInMiddle_ThrowsArgumentNullExceptionWithIndex()
+        {
+            var list = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                null,
+                new Source { Name = "C", Age = 3, City = "Z" }
+            };
+            var ex = Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Source, Destination>(list));
+            Assert.Contains("1", ex.Message);
+        }
+
+        [Fact]
+        public void MapList_AllNonNull_MapsCorrectly()
+        {
+            var list = new List<Source>
+            {
+                new Source { Name = "A", Age = 1, City = "X" },
+                new Source { Name = "B", Age = 2, City = "Y" }
+            };
+            var result = ValueMapper.MapList<Source, Destination>(list);
+            Assert.Equal(2, result.Count);
+            Assert.Equal("A", result[0].Name);
+            Assert.Equal("B", result[1].Name);
         }
     }
 
