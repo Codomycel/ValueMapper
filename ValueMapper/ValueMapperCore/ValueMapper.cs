@@ -101,6 +101,8 @@ namespace ValueMapperUtility
             public readonly string Name;
             public readonly Type DestType;
             public readonly bool IsNullable;
+            // Set when a null source value must leave the destination property untouched
+            public Func<TSrc, bool>? HasValue;
 
             public MappingEntry(string name, Delegate getter, Delegate setter, Type destType, bool isNullable)
             {
@@ -109,6 +111,7 @@ namespace ValueMapperUtility
                 Setter = setter;
                 DestType = destType;
                 IsNullable = isNullable;
+                HasValue = null;
             }
         }
 
@@ -592,6 +595,12 @@ namespace ValueMapperUtility
                     isNullable
                 );
 
+                if (Nullable.GetUnderlyingType(srcType) != null && IsNonNullable(dstType))
+                {
+                    mapping.HasValue = Expression.Lambda<Func<TSource, bool>>(
+                        Expression.Property(propExpr, "HasValue"), parSrc).Compile();
+                }
+
                 mappings.Add(mapping);
             }
 
@@ -606,6 +615,18 @@ namespace ValueMapperUtility
 
                     if (ignored != null && ignored.Contains(mapping.Name))
                         continue;
+
+                    if (mapping.HasValue != null)
+                    {
+                        // Source getter failures are treated as in the invoke methods below
+                        try
+                        {
+                            if (!mapping.HasValue(source))
+                                continue;
+                        }
+                        catch (ArgumentException) { throw; }
+                        catch { continue; }
+                    }
 
                     // Use type-specific delegates to avoid boxing/unboxing
                     InvokeMapping(mapping, source, dest);
@@ -924,10 +945,10 @@ namespace ValueMapperUtility
             try
             {
                 object? value;
-                // For value-type destinations with TypeCode.Object (e.g. Guid, TimeSpan),
-                // the getter returns a value type and cannot be cast to Func<TSource,object>.
+                // For value-type destinations (e.g. Guid, TimeSpan, enums), a getter typed to the
+                // value type cannot be cast to Func<TSource,object>.
                 // Use DynamicInvoke to retrieve and box the value.
-                if (mapping.DestType.IsValueType && Type.GetTypeCode(mapping.DestType) == TypeCode.Object)
+                if (mapping.DestType.IsValueType && !(mapping.Getter is Func<TSource, object>))
                 {
                     value = mapping.Getter.DynamicInvoke(source);
                     if (value == null && !mapping.IsNullable)
@@ -1076,6 +1097,16 @@ namespace ValueMapperUtility
                 return BuildNullableConverter<TSource, TDest>(dstNullable);
             }
 
+            // Nullable source to non-nullable destination: convert the underlying value
+            Type? srcNullable = Nullable.GetUnderlyingType(srcType);
+            if (srcNullable != null)
+            {
+                return (Func<TSource, TDest>?)typeof(ValueMapper)
+                    .GetMethod(nameof(BuildFromNullableConverter), BindingFlags.NonPublic | BindingFlags.Static)!
+                    .MakeGenericMethod(srcNullable, typeof(TDest))
+                    .Invoke(null, null);
+            }
+
             // Handle special cases
             if (dstType.IsEnum && srcType == typeof(string))
             {
@@ -1178,6 +1209,16 @@ namespace ValueMapperUtility
             var innerConverter = Converter<TSource, TDest>.Convert;
 
             return x => x == null ? (TDest?)null : innerConverter!(x);
+        }
+
+        private static Func<TSource?, TDest>? BuildFromNullableConverter<TSource, TDest>()
+            where TSource : struct
+        {
+            var innerConverter = Converter<TSource, TDest>.Convert;
+            if (innerConverter == null)
+                return null;
+
+            return x => x.HasValue ? innerConverter(x.Value) : default!;
         }
 
         // Builds a numeric or string converter
