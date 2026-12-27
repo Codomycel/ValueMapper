@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from core import circuit_breaker as cb_mod
 from core import scope_guard, state as state_mod, worktree_manager
 from core.build_runner import MockBuildAdapter, SubprocessBuildAdapter
-from core.emergency import EmergencyStopError, check_emergency_stop
+from core.emergency import EmergencyStopError, check_emergency_stop, check_stop_today
 from core.bug_store import (
     get_last_attempt_diagnostics,
     save_attempt_diagnostics,
@@ -101,6 +101,7 @@ def run_implementation(
 
     # Emergency stop pre-lock guard
     check_emergency_stop()
+    check_stop_today()
 
     # Dry-run exits before isolation check, quota, and DB writes
     if dry_run:
@@ -127,6 +128,7 @@ def run_implementation(
 
     # ── Acquire global ControllerLock ─────────────────────────────────────────
     with ControllerLock(cfg["lock_path"]):
+        check_stop_today()
 
         # Re-check all guards inside the lock (state may have changed)
         task = task_mod.get_task(conn, task_id)
@@ -146,6 +148,7 @@ def run_implementation(
 
         # Emergency stop re-check inside lock
         check_emergency_stop()
+        check_stop_today()
 
         prior_attempts = task_mod.count_attempts(conn, task_id)
         if prior_attempts >= max_attempts:
@@ -225,6 +228,7 @@ def run_implementation(
 
         # ── Invoke Claude ─────────────────────────────────────────────────────
         check_emergency_stop()  # re-check before every Claude invocation
+        check_stop_today()
         impl_timeout = ir_cfg.get("timeout_seconds", 1200)
         result = claude_adapter.invoke(prompt, model, max_turns, timeout=impl_timeout)
 
@@ -290,6 +294,7 @@ def run_implementation(
 
         # ── Build validation ──────────────────────────────────────────────────
         check_emergency_stop()  # re-check before build
+        check_stop_today()
         build_res = build_adapter.build(worktree_path, "Release")
         if not build_res.succeeded:
             save_attempt_diagnostics(
@@ -306,6 +311,7 @@ def run_implementation(
 
         # ── Test validation ───────────────────────────────────────────────────
         check_emergency_stop()  # re-check before tests
+        check_stop_today()
         test_res = build_adapter.test(worktree_path, "Release")
         save_attempt_diagnostics(
             conn, attempt_id,

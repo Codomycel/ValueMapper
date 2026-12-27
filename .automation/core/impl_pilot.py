@@ -29,7 +29,7 @@ from core.claude_adapter import (
     verify_subscription_auth,
 )
 from core.diff_classifier import classify_diff
-from core.emergency import check_emergency_stop
+from core.emergency import check_emergency_stop, check_stop_today
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.model_routing import select_impl_model
@@ -347,6 +347,7 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
 
     # Pre-lock guards
     check_emergency_stop()
+    check_stop_today()
 
     try:
         task = task_mod.get_task(conn, task_id)
@@ -388,6 +389,7 @@ def run_impl_pilot(conn, cfg: dict, task_id: str, adapter=None, previous_review:
     with ControllerLock(cfg["lock_path"]):
 
         check_emergency_stop()
+        check_stop_today()
         task = task_mod.get_task(conn, task_id)
         if task["status"] not in ("approved", "reviewed"):
             return _blocked(

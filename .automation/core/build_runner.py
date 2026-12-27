@@ -14,7 +14,9 @@ _SAFE_ENV_KEYS = {
     "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER",
     "USERNAME", "LANG", "LC_ALL", "LC_CTYPE",
     # NuGet resolves its folders from these; without them restore fails with
-    # "Value cannot be null. (Parameter 'path1')". None of them hold credentials.
+    # "Value cannot be null. (Parameter 'path1')". APPDATA and LOCALAPPDATA also
+    # contain gh configuration, so build and test code can read it: this allowlist
+    # keeps token variables out, it is not a sandbox.
     "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "ProgramData",
     "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
 }

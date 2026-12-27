@@ -97,7 +97,7 @@ Parked tasks are never retried automatically.
 | Action | Effect | Undo |
 |--------|--------|------|
 | `pause` | blocks automated work | `resume` |
-| Stop Today shortcut | blocks model calls and GitHub writes until IST midnight | run shortcut, confirm |
+| Stop Today shortcut | blocks model calls and GitHub writes until IST midnight, including runs already in progress | run shortcut, confirm |
 | `emergency-stop` or `emergency-stop.bat` (run from repo root) | blocks all but read-only commands | `emergency-clear`, then `resume` |
 
 ## Troubleshooting

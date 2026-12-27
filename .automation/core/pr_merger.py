@@ -86,7 +86,8 @@ def check_ci_passing(github_adapter, pr_number: int) -> dict:
     if not checks:
         return {"passing": False, "checks": [], "reason": "no checks found"}
 
-    _failing = {"failure", "cancelled", "timed_out", "action_required"}
+    _failing = {"failure", "cancelled", "timed_out", "action_required",
+                "startup_failure", "stale"}
     failing = [c for c in checks if c.get("conclusion") in _failing]
     pending = [c for c in checks if c.get("status") in ("in_progress", "queued")]
 
