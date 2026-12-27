@@ -377,4 +377,23 @@ namespace UnitTestXUnitNet6
         public string Duration { get; set; }
         public string Name { get; set; }
     }
+
+    // Models for testing GetMappingReport (#78)
+    public class MappingReportSource
+    {
+        public string Name { get; set; }
+        public int Age { get; set; }
+        public string FullName { get; set; }
+    }
+
+    public class MappingReportDest
+    {
+        public string Name { get; set; }
+        public int Age { get; set; }
+        [ValueMapperIgnore]
+        public string IgnoredProp { get; set; }
+        public string NoSourceProp { get; set; }
+        [ValueMapperMapping("FullName")]
+        public string DisplayName { get; set; }
+    }
 }

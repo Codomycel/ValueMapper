@@ -1682,6 +1682,26 @@ namespace UnitTestXUnitNet6
             Assert.Equal("3.14", dest.DoubleValue);
             Assert.Equal(1_000_000, dest.LongValue);
         }
+
+        [Fact]
+        public void GetMappingReport_ReturnsCorrectlyClassifiedProperties()
+        {
+            var report = ValueMapper.GetMappingReport<MappingReportSource, MappingReportDest>();
+
+            Assert.Contains("Name", report.MappedProperties);
+            Assert.Contains("Age", report.MappedProperties);
+            Assert.Contains("IgnoredProp", report.IgnoredProperties);
+            Assert.Contains("NoSourceProp", report.UnmappedProperties);
+        }
+
+        [Fact]
+        public void GetMappingReport_RenamedProperty_AppearsInMapped()
+        {
+            var report = ValueMapper.GetMappingReport<MappingReportSource, MappingReportDest>();
+
+            Assert.Contains("DisplayName", report.MappedProperties);
+            Assert.DoesNotContain("DisplayName", report.UnmappedProperties);
+        }
     }
 
     public class NumericConversionSource
