@@ -283,4 +283,17 @@ namespace UnitTestXUnitNet6
         private string _secret;
         public string Secret { set { _secret = value; } }
     }
+
+    // Models for testing array property copy (bug #72)
+    public class ArraySourceObject
+    {
+        public int Id { get; set; }
+        public string[] Tags { get; set; }
+    }
+
+    public class ArrayDestObject
+    {
+        public int Id { get; set; }
+        public string[] Tags { get; set; }
+    }
 }
