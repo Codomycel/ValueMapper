@@ -38,8 +38,6 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 - `TDestination : new()` is required; no constructor injection.
 - Cycles are not detected. `MaxMappingDepth` (default 32) caps cross-type deep mapping only;
   same-type nested mapping (`MapComplexSameType`) has no depth guard.
-- Cross-type nested objects are mapped through `PropertyInfo.GetValue` / `MethodInfo.Invoke`
-  (`CreateDeepMapping`), slower than the compiled path.
 - `List<T>`, array and `Dictionary` copies are new containers with shallow elements. Other
   collection types are reference-copied.
 - Most conversion and nested-mapping errors are swallowed and leave a default value;
