@@ -566,7 +566,10 @@ namespace ValueMapperUtility
             {
                 var copy = BuildCollectionCopy(read, dstType)
                     ?? Expression.Convert(read, typeof(object));
-                return Guard(Assign(Expression.Convert(copy, dstType)), rethrowArgument: true);
+                // Through object, so an incompatible copy (for example into int[,]) fails at run
+                // time inside the guard instead of while the map is built
+                return Guard(Assign(Expression.Convert(Expression.Convert(copy, typeof(object)), dstType)),
+                    rethrowArgument: true);
             }
 
             // Same-type pairs are deep-mapped too, so the destination never shares the instance

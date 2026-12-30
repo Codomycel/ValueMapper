@@ -2154,5 +2154,17 @@ namespace UnitTestXUnitNet6
             Assert.Null(dest.Home);
             Assert.Same(tag, dest.Tag);
         }
+
+        public class Grid { public int Id { get; set; } public int[,] Cells { get; set; } }
+        public class GridDto { public int Id { get; set; } public int[,] Cells { get; set; } }
+
+        [Fact]
+        public void Map_MultidimensionalArray_IsLeftUnsetAndOtherPropertiesMapped()
+        {
+            var dest = ValueMapper.Map<Grid, GridDto>(new Grid { Id = 7, Cells = new int[2, 2] });
+
+            Assert.Equal(7, dest.Id);
+            Assert.Null(dest.Cells);
+        }
     }
 }
