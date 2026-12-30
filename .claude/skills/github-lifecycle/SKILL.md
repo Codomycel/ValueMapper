@@ -26,6 +26,25 @@ gh issue list --repo Codomycel/ValueMapper --state open
    admin bypass. `auto_merge_enabled` stays `false`.
 5. Verify the merge commit on `origin/main` before closing or reporting the issue.
 
+## Project board
+
+Org project "ValueMapper — Development Roadmap" is the roadmap's source of truth.
+`project-board.ps1` (this folder) manages it without AI calls; it needs the `project` scope.
+
+```powershell
+.\.claude\skills\github-lifecycle\project-board.ps1 -Action setup  # first run; safe to repeat
+.\.claude\skills\github-lifecycle\project-board.ps1                # sync issues and PRs
+```
+
+- Run sync after opening, merging or closing an issue or PR. It adds open issues and moves items
+  to PR Review or Done (merged, or issue closed as completed). The project's built-in close and
+  merge workflows are off, so nothing else moves them.
+- Set the other states by hand when they happen: In Progress when work starts, Research,
+  Validation, Blocked (only when truly blocked). Keep a parent item in step with its subtasks.
+- Deferred work (P7-P11) stays a draft item. Convert it to an issue only when the user activates
+  it, and do not label a deferred issue `bug`: the pipeline imports `bug` issues.
+- `roadmap.json` only seeds missing items; after setup the board wins.
+
 ## Known failure patterns
 
 - PRs are squash-merged, so a merged local branch still looks "ahead" of `main`. Confirm with

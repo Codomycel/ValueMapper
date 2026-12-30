@@ -1,0 +1,101 @@
+{
+  "items": [
+    {
+      "title": "P0 - Local Repository Audit and Cleanup",
+      "phase": "P0", "status": "Ready", "priority": "Medium", "category": "Automation",
+      "eligibility": "Requires Verification", "depends": "",
+      "body": ["- Pending changes and obsolete branch cleanup.", "- Worktree and stash verification.", "- Local and remote synchronization.", "- Preserve personal configuration and credentials."]
+    },
+    {
+      "title": "P1 - Existing Automation Verification",
+      "phase": "P1", "status": "Validation", "priority": "High", "category": "Automation",
+      "eligibility": "Requires Verification", "depends": "",
+      "body": ["- Scheduled and manual workflow verification.", "- Desktop shortcuts.", "- Authentication isolation.", "- Quotas and approval gates.", "- Existing configuration and database validation."]
+    },
+    {
+      "title": "P2 - AI Orchestration",
+      "phase": "P2", "status": "Backlog", "priority": "Medium", "category": "Automation",
+      "eligibility": "Requires Verification", "depends": "P1",
+      "body": ["- Task routing and dependencies.", "- Independent parallel execution.", "- Persistent state and atomic claims.", "- Model routing.", "- Duplicate prevention.", "- Sequential merge coordination.", "", "Verify against .automation before implementing anything. Persistent state, model routing and duplicate prevention already exist. A single global lock serialises runs."]
+    },
+    {
+      "title": "P3 - Claude Token Efficiency",
+      "phase": "P3", "status": "Backlog", "priority": "Medium", "category": "Automation",
+      "eligibility": "Requires Verification", "depends": "P1",
+      "body": ["- Deterministic routine operations.", "- Incremental context building.", "- Context reuse.", "- Token and request tracking.", "- Budget and quota management.", "- Risk-based reviews.", "- Avoid repeated research and validation.", "", "Verify against .automation first. Deterministic operations, daily quotas and risk-based review already exist. Subscription usage is reported as unavailable."]
+    },
+    {
+      "title": "P4 - Automation Reliability and Recovery",
+      "phase": "P4", "status": "Validation", "priority": "High", "category": "Automation",
+      "eligibility": "Requires Verification", "depends": "P1",
+      "body": ["- Persistent checkpoints.", "- Interrupted execution recovery.", "- Idempotent task execution.", "- Stale lock recovery.", "- Controlled retries.", "- Circuit breaker and emergency stop.", "- Database and quota preservation.", "", "Implementation and unit tests exist. Recovery from a real interrupted scheduled run is not yet confirmed."]
+    },
+    {
+      "title": "P5 - Complete Autonomous Workflow Validation",
+      "phase": "P5", "status": "Backlog", "priority": "Medium", "category": "Testing",
+      "eligibility": "Requires Verification", "depends": "P1, P2, P3, P4",
+      "body": ["- End-to-end workflow testing.", "- Scheduled and manual execution consistency.", "- Failure and recovery scenarios.", "- Authentication and quota validation.", "- CI, review and merge validation.", "- Incremental project knowledge maintenance.", "", "auto_merge_enabled stays false."]
+    },
+    {
+      "title": "P7 - Optional Mockable and DI-friendly API",
+      "phase": "P7", "status": "Backlog", "priority": "Low", "category": "Feature",
+      "eligibility": "Deferred", "depends": "P6, P10",
+      "body": ["Acceptance criteria:", "- Preserve the existing static API.", "- Optional IValueMapper abstraction.", "- Dependency injection support.", "- Mocking support.", "- Shared optimized mapping engine and cache.", "- No static API performance regression.", "- No additional runtime dependencies.", "- Unit tests, benchmarks and usage examples."]
+    },
+    {
+      "title": "P8 - Professional Developer Documentation",
+      "phase": "P8", "status": "Backlog", "priority": "Low", "category": "Documentation",
+      "eligibility": "Deferred", "depends": "P6, P10, P7, final performance regression validation",
+      "body": ["Acceptance criteria:", "- Evaluate DocFX, Docusaurus, Material for MkDocs, VitePress and other GitHub-compatible frameworks; select on readability, API reference support, GitHub compatibility and maintenance effort.", "- Installation and Quick Start; complete API reference.", "- All supported mapping usage examples: simple, complex, nested, collections, dictionaries, nullable and type conversions, attributes, custom mapping, circular references and edge cases.", "- Real-world ASP.NET Core, mocking and dependency injection examples.", "- Migration guides, troubleshooting, searchable documentation.", "- Validate examples automatically where practical.", "- Non-technical benchmark summary with visual comparisons; link the technical and non-technical reports.", "", "Ranking rules (shared with P11):", "- Rank comparable implementations fastest to slowest for time and allocation, highest to lowest for throughput.", "- Show the actual ValueMapper position; ties only when the evidence justifies them.", "- Manual C# mapping is the reference baseline; no misleading overall averages.", "- All reports use one verified benchmark dataset."]
+    },
+    {
+      "title": "P9 - ValueMapper MCP Server",
+      "phase": "P9", "status": "Backlog", "priority": "Low", "category": "MCP",
+      "eligibility": "Deferred", "depends": "P8, P11",
+      "body": ["Acceptance criteria:", "- Separate optional MCP server.", "- API discovery and documentation search.", "- Verified working usage examples, mapping guidance, troubleshooting and migration guidance.", "- Verified performance information and version-aware API knowledge.", "- Local execution without mandatory hosting.", "- MCP tests and documentation.", "- No dependencies added to the ValueMapper core."]
+    },
+    {
+      "title": "P10 - Reusability and Maintainability",
+      "phase": "P10", "status": "Backlog", "priority": "Low", "category": "Reusability",
+      "eligibility": "Deferred", "depends": "P6",
+      "body": ["Acceptance criteria:", "- Remove duplicated implementation and improve reusable internal components.", "- Reuse mapping metadata and compiled delegates; share the engine across supported APIs.", "- Better separation of concerns and extensibility; SOLID and DRY where beneficial.", "- Reusable test fixtures and benchmark infrastructure.", "- No unnecessary abstraction or runtime overhead.", "- Verify performance before and after refactoring."]
+    },
+    {
+      "title": "P11.1 - Non-Technical Benchmark Report",
+      "phase": "P11", "status": "Backlog", "priority": "Low", "category": "Documentation",
+      "eligibility": "Deferred", "depends": "P6, P10, P7, final performance regression validation",
+      "body": ["Acceptance criteria:", "- Standalone report with simple explanations and visual competitor comparisons.", "- Percentage improvements and practical application benefits.", "- Memory efficiency, execution speed and scenario-wise winners.", "- Honest performance limitations.", "", "Ranking rules: fastest to slowest (time, allocation), highest to lowest (throughput), actual ValueMapper position, ties only with evidence, manual C# baseline, no misleading averages, one verified dataset across all reports."]
+    },
+    {
+      "title": "P11.2 - Technical Benchmark Report",
+      "phase": "P11", "status": "Backlog", "priority": "Low", "category": "Documentation",
+      "eligibility": "Deferred", "depends": "P6, P10, P7, final performance regression validation",
+      "body": ["Acceptance criteria:", "- Standalone report with complete reproducible results.", "- Execution time, allocation, throughput; mean, median, error, standard deviation; GC measurements.", "- Separate cold-start and warm performance.", "- Hardware, OS, runtime, exact competitor package versions and tested commit SHA.", "- Reproducible commands and source; historical comparisons; optimization methodology.", "", "Ranking rules: fastest to slowest (time, allocation), highest to lowest (throughput), actual ValueMapper position, ties only with evidence, manual C# baseline, no misleading averages, one verified dataset across all reports."]
+    }
+  ],
+  "content": [
+    { "number": 11, "kind": "issues", "phase": "P6", "status": "In Progress", "priority": "Critical", "category": "Performance", "eligibility": "Active", "depends": "" },
+    { "number": 128, "kind": "issues", "phase": "P6", "status": "In Progress", "priority": "High", "category": "Performance", "eligibility": "Active", "depends": "#11" },
+    { "number": 129, "kind": "issues", "phase": "P6", "status": "Ready", "priority": "High", "category": "Performance", "eligibility": "Active", "depends": "#11" },
+    { "number": 130, "kind": "issues", "phase": "P6", "status": "Ready", "priority": "Medium", "category": "Performance", "eligibility": "Active", "depends": "#11" },
+    { "number": 131, "kind": "issues", "phase": "P6", "status": "Backlog", "priority": "Medium", "category": "Performance", "eligibility": "Active", "depends": "#11" },
+    { "number": 115, "kind": "issues", "phase": "", "status": "Backlog", "priority": "Medium", "category": "Feature", "eligibility": "Deferred", "depends": "" },
+    { "number": 116, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 117, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 118, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 122, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 124, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 126, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 105, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 119, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 120, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 121, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 123, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 125, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 127, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 132, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 133, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 134, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" },
+    { "number": 135, "kind": "pull", "phase": "P6", "status": "Done", "category": "Performance" }
+  ]
+}
