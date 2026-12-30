@@ -2459,6 +2459,30 @@ namespace UnitTestXUnitNet6
             Assert.All(mapped, Assert.False);
         }
 
+        public class EvensOnly : List<int>, IEnumerable<int>
+        {
+            IEnumerator<int> IEnumerable<int>.GetEnumerator()
+            {
+                for (var i = 0; i < Count; i++)
+                    if (this[i] % 2 == 0)
+                        yield return this[i];
+            }
+        }
+
+        public class Filtered { public EvensOnly Values { get; set; } }
+        public class FilteredDto { public List<long> Values { get; set; } }
+
+        [Fact]
+        public void Map_ListSubclassWithItsOwnEnumeration_IsHonoured()
+        {
+            var values = new EvensOnly();
+            values.AddRange(new[] { 1, 2, 3, 4 });
+
+            var dest = ValueMapper.Map<Filtered, FilteredDto>(new Filtered { Values = values });
+
+            Assert.Equal(new long[] { 2, 4 }, dest.Values);
+        }
+
         public enum Grade { Low, High }
 
         public class Raw
