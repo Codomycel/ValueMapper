@@ -2482,5 +2482,86 @@ namespace UnitTestXUnitNet6
 
             Assert.Equal(new long[] { 2, 4 }, dest.Values);
         }
+
+        public enum Grade { Low, High }
+
+        public class Raw
+        {
+            public byte B { get; set; }
+            public int I { get; set; }
+            public long L { get; set; }
+            public float F { get; set; }
+            public decimal M { get; set; }
+            public int ToText { get; set; }
+            public double DoubleText { get; set; }
+            public decimal MoneyText { get; set; }
+            public Grade Grade { get; set; }
+            public Grade Unnamed { get; set; }
+            public Guid Id { get; set; }
+            public TimeSpan Span { get; set; }
+            public int Wrapped { get; set; }
+            public Grade WrappedGrade { get; set; }
+        }
+
+        public class Cooked
+        {
+            public long B { get; set; }
+            public double I { get; set; }
+            public decimal L { get; set; }
+            public double F { get; set; }
+            public double M { get; set; }
+            public string ToText { get; set; }
+            public string DoubleText { get; set; }
+            public string MoneyText { get; set; }
+            public string Grade { get; set; }
+            public string Unnamed { get; set; }
+            public string Id { get; set; }
+            public string Span { get; set; }
+            public int? Wrapped { get; set; }
+            public Grade? WrappedGrade { get; set; }
+        }
+
+        [Fact]
+        public void Map_BuiltInConversionsAfterRepeatedUse_MatchTheFirstResult()
+        {
+            var results = MapRepeatedly<Raw, Cooked>(() => new Raw
+            {
+                B = 200, I = -7, L = long.MaxValue, F = 0.1f, M = 12.5m, ToText = -42, DoubleText = 0.1,
+                MoneyText = 3.10m, Grade = Grade.High, Unnamed = (Grade)9, Id = Guid.Empty,
+                Span = TimeSpan.FromSeconds(61), Wrapped = 4, WrappedGrade = Grade.High
+            });
+
+            var first = System.Text.Json.JsonSerializer.Serialize(results[0]);
+            Assert.All(results, r => Assert.Equal(first, System.Text.Json.JsonSerializer.Serialize(r)));
+            Assert.Equal("High", results[99].Grade);
+            Assert.Equal("9", results[99].Unnamed);
+            Assert.Equal((double)0.1f, results[99].F);
+        }
+
+        private sealed class FailingCulture : System.Globalization.CultureInfo
+        {
+            public FailingCulture() : base("en-US") { }
+            public override object GetFormat(Type formatType) => throw new InvalidOperationException("culture");
+        }
+
+        public class Amount { public int Value { get; set; } }
+        public class AmountDto { public string Value { get; set; } = "initial"; }
+
+        [Fact]
+        public void Map_CultureThatThrowsAfterRepeatedUse_StillYieldsNull()
+        {
+            MapRepeatedly<Amount, AmountDto>(() => new Amount { Value = -5 });
+            var original = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new FailingCulture();
+
+                Assert.Null(ValueMapper.Map<Amount, AmountDto>(new Amount { Value = -5 }).Value);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = original;
+            }
+        }
     }
 }
