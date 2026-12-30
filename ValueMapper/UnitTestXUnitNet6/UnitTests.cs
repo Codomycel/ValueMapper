@@ -2371,5 +2371,92 @@ namespace UnitTestXUnitNet6
             Assert.Equal(0, appended[500].Value);
             Assert.Throws<ArgumentNullException>(() => ValueMapper.MapList<BulkItem, BulkItemDto>(new BulkItem[] { null }));
         }
+
+        // Cases found in review where a compiled second tier must not change behaviour
+
+        public class Owner { public Kid Kid { get; set; } }
+        public class Kid { public Owner Owner { get; set; } public object Back => ValueMapper.Map<Owner, OwnerDto>(Owner); }
+        public class OwnerDto { public KidDto Kid { get; set; } }
+        public class KidDto { public object Back { get; set; } }
+
+        [Fact]
+        public void Map_ReentrantGetterAfterRepeatedUse_StillStopsAtDepthLimit()
+        {
+            var owner = new Owner { Kid = new Kid() };
+            owner.Kid.Owner = owner;
+
+            for (var i = 0; i < 50; i++)
+                Assert.NotNull(ValueMapper.Map<Owner, OwnerDto>(owner).Kid);
+        }
+
+        public class ShadowBase { public object Id { get; set; } }
+        public class ShadowDerived : ShadowBase { public new int Id { get; set; } }
+        public class ShadowHolder { public ShadowDerived C { get; set; } public int N { get; set; } }
+        public class ShadowDto { public int Id { get; set; } }
+        public class ShadowHolderDto { public ShadowDto C { get; set; } public int N { get; set; } }
+
+        [Fact]
+        public void Map_ChildThatCannotBeBuilt_StaysNullAfterRepeatedUse()
+        {
+            var results = MapRepeatedly<ShadowHolder, ShadowHolderDto>(
+                () => new ShadowHolder { C = new ShadowDerived(), N = 2 });
+
+            Assert.All(results, r => { Assert.Null(r.C); Assert.Equal(2, r.N); });
+        }
+
+        public class Fan<T> { public T A { get; set; } public T B { get; set; } }
+        public class FanDto<T> { public T A { get; set; } public T B { get; set; } }
+        public class FanEnd { public int V { get; set; } }
+        public class FanEndDto { public int V { get; set; } }
+
+        [Fact]
+        public void Map_WideTypeGraphAfterRepeatedUse_KeepsWorking()
+        {
+            var results = MapRepeatedly<
+                Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>,
+                FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanEndDto>>>>>>>>>>>>>>>(
+                () => new Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>());
+
+            Assert.All(results, r => Assert.Null(r.A));
+        }
+
+        public class Reentrant
+        {
+            [ThreadStatic] public static Func<bool> Check;
+            public static bool Allowed = true;
+            public Reentrant() { if (Check != null) Allowed = Check(); }
+            public int V { get; set; }
+        }
+        public class ReentrantHolder { public FanEnd Child { get; set; } }
+        public class ReentrantHolderDto { public Reentrant Child { get; set; } }
+
+        [Fact]
+        public void Map_NestedConstructorThatMaps_SeesTheSameDepthAfterRepeatedUse()
+        {
+            var original = ValueMapper.MaxMappingDepth;
+            var mapped = new List<bool>();
+            try
+            {
+                ValueMapper.MaxMappingDepth = 1;
+                for (var i = 0; i < 50; i++)
+                {
+                    Reentrant.Check = () =>
+                    {
+                        Reentrant.Check = null;
+                        return ValueMapper.Map<ReentrantHolder, ReentrantHolderDto>(
+                            new ReentrantHolder { Child = new FanEnd() }).Child != null;
+                    };
+                    ValueMapper.Map<ReentrantHolder, ReentrantHolderDto>(new ReentrantHolder { Child = new FanEnd() });
+                    mapped.Add(Reentrant.Allowed);
+                }
+            }
+            finally
+            {
+                Reentrant.Check = null;
+                ValueMapper.MaxMappingDepth = original;
+            }
+
+            Assert.All(mapped, Assert.False);
+        }
     }
 }
