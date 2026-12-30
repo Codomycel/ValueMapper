@@ -2755,5 +2755,38 @@ namespace UnitTestXUnitNet6
             Assert.Throws<ArgumentNullException>(() =>
                 ValueMapper.MapList<Coin, CoinDto>(new[] { coins[0], null }));
         }
+
+        public class Readings { public List<int> Counts { get; set; } public List<float> Levels { get; set; } }
+        public class ReadingsDto { public List<long> Counts { get; set; } public List<double> Levels { get; set; } }
+
+        // Enumerates in reverse through the interface
+        public class ReversedList : List<int>, IEnumerable<int>
+        {
+            IEnumerator<int> IEnumerable<int>.GetEnumerator()
+            {
+                for (var i = Count - 1; i >= 0; i--)
+                    yield return this[i];
+            }
+        }
+
+        [Fact]
+        public void Map_HotPairWithWideningLists_MatchesFirstCall()
+        {
+            var readings = new Readings { Counts = new List<int> { 1, int.MaxValue }, Levels = new List<float> { 1.5f } };
+
+            var results = MapRepeatedly<Readings, ReadingsDto>(() => readings);
+            var reversed = MapRepeatedly<Readings, ReadingsDto>(() => new Readings { Counts = new ReversedList { 1, 2 } });
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(new long[] { 1, int.MaxValue }, r.Counts);
+                Assert.Equal(new[] { 1.5 }, r.Levels);
+            });
+            Assert.All(reversed, r =>
+            {
+                Assert.Equal(new long[] { 2, 1 }, r.Counts);
+                Assert.Empty(r.Levels);
+            });
+        }
     }
 }
