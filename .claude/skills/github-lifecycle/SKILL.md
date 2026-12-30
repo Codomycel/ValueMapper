@@ -41,7 +41,8 @@ Org project "ValueMapper — Development Roadmap" is the roadmap's source of tru
   merge workflows are off, so nothing else moves them.
 - Set the other states by hand when they happen: In Progress when work starts, Research,
   Validation, Blocked (only when truly blocked). Keep a parent item in step with its subtasks.
-- Deferred work (P7-P11) stays a draft item. Convert it to an issue only when the user activates
+- P12 drafts are pointers: defect details stay in `.claude/knowledge/known-issues.md`.
+- Deferred work (P7-P12) stays a draft item. Convert it to an issue only when the user activates
   it, and do not label a deferred issue `bug`: the pipeline imports `bug` issues.
 - `roadmap.json` only seeds missing items; after setup the board wins.
 
