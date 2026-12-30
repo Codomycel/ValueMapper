@@ -45,10 +45,17 @@ else attribute on a source property. Then, in order:
 After 32 uses `BuildDirect` compiles `Func<TSrc,TDst>`: inlined constructor, unguarded
 auto-property copies, never-failing conversions written out, acyclic nested objects inlined.
 It must give the same results and exceptions as `BuildMap`; **change both together**.
-Eligible only when no user code can run inside (auto-properties, conversions between built-in
-values), with no collections, cycles, abstract or struct destination, and at most 16 objects /
+Eligible only when no user code but constructors can run inside (auto-properties, conversions
+between built-in values), with no cycles, abstract or struct destination, and at most 16 objects /
 256 properties. Nested differing types still count towards `MaxMappingDepth`. Test any change
 by mapping a pair more than 32 times and comparing with the first result.
+
+Collections (#140, #144): built-in-value collections reuse the `BuildMap` statement (lossless list
+widening is a compiled loop); `List<A>` to `List<B>` of flat objects uses `MapFlatElements`, only
+at the root of an operation. Not eligible: a destination element type that is also an ancestor, the
+same element type in two lists, object lists inside elements, object arrays and dictionaries.
+`List<T>` subclasses take the first-tier copy. Review traps: compile recursion on self-referencing
+element types, custom enumerators, and state changed by element constructors.
 
 ## Caches
 
@@ -69,7 +76,8 @@ Behavioural limits are listed in `known-issues.md`.
 ## Performance history (#11)
 
 Done: compiled per-pair delegate (#116), direct nested calls (#117), presized collection
-copies (#122), single ignored-set branch (#124). Numbers: `ValueMapper/Benchmark/RESULTS.md`.
+copies (#122), single ignored-set branch (#124), hot mapper for collection pairs (#140), direct
+delegate calls in list loops (#143), inlined list widening (#144). Numbers: `ValueMapper/Benchmark/RESULTS.md`.
 
 Tried and rejected:
 - Removing per-property `try` regions from the existing delegate alone: no measurable gain.
@@ -78,7 +86,10 @@ Tried and rejected:
 - Conversions scenario and `Map` overhead: most of the gap was shared-generic static lookups;
   keeping `Map` small and `AggressiveInlining` removed it (#127). Keep it inlinable.
 - Compiled constructor guard: no measurable cost, kept.
-- Inlining the per-item `CreateMapped` helper in collection loops: no measurable gain.
+- Inlining the per-item `CreateMapped` helper gained nothing while every item still did shared
+  generic lookups; calling the cached delegate from the loop did (#143).
+- Never write a field shared by parallel workers on every item: it made `MapList` of 1,000 items
+  several times slower through cache-line contention.
 
 Open: #128 collections, #129 object lists, #130 conversions, #131 cold start.
 
