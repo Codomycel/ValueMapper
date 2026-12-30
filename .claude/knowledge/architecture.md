@@ -11,11 +11,12 @@ Map<TSrc,TDst>(source, ignored)
   same type and no ignored set -> return source (reference fast path)
   StaticMapper<TSrc,TDst>.GetMap()      cached Action<TSrc,TDst,ISet<string>?>
   new TDst(); action(source, dest, ignored)
-    per MappingEntry, skipping ignored names:
+    one compiled expression tree per pair; for each destination property:
+      skip if the name is in the ignored set
       HasValue false (null T? into non-nullable) -> destination left untouched
-      Nullable<T> destination      -> InvokeMappingNullable (DynamicInvoke)
-      enum / TypeCode.Object       -> InvokeMappingObject (DynamicInvoke for value types)
-      primitive TypeCode           -> InvokeMappingTyped<T> (unboxed)
+      try { dest.P = read / convert / copy / deep-map } catch -> property left as constructed
+      ArgumentException propagates, except for non-nullable enum/struct destinations
+      converted from a non-string source
 ```
 
 ## Building a map (`BuildMap`)
@@ -24,14 +25,15 @@ Writable destination properties minus `[ValueMapperIgnore]`, readable source pro
 indexers excluded. Source resolution: attribute on destination, else case-insensitive name,
 else attribute on a source property. Then, in order:
 
-1. string to enum: `Enum.Parse` (ignore case); empty gives the zero value.
-2. Both collections (`CreateCollectionMapping`): `List<>` via `CopyList` or
+1. `BuildAssignment` emits one guarded statement per property (no run-time type dispatch, no
+   `DynamicInvoke`; see #116).
+2. Both collections (`BuildCollectionCopy`): `List<>` via `CopyList` or
    `CopyListWithConvert`; `Dictionary<,>`/`IDictionary<,>` via `CopyDictionary`; arrays via
    `CopyArray`; anything else is a reference copy.
 3. Both complex (`IsComplexType`: class with parameterless ctor and properties): same type uses
    `MapComplexSameType` (compiled); different types reflectively call the two-parameter
    `Map<,>` under the `MaxMappingDepth` guard (`[ThreadStatic]` counter).
-4. Otherwise `CreatePropertyMapping` with `Converter<S,D>` (`BuildConverter`): identity,
+4. Otherwise a direct assignment, converted by `Converter<S,D>` (`BuildConverter`): identity,
    nullable destination, nullable source (`BuildFromNullableConverter`), enum, Guid and
    TimeSpan with string, numeric/string (compiled
    `Convert.ToXxx`), then `Convert.ChangeType`.

@@ -38,4 +38,4 @@ mappers), `Models.cs`, `Program.cs` (`quick` argument for a stopwatch run).
 ## High-risk areas
 
 `StaticMapper.GetMap`/`MarkCleared` (concurrency); `CreateDeepMapping` (finds `Map` by
-reflection on name and parameter count); `InvokeMapping*` catch blocks (hide errors).
+reflection on name and parameter count); the per-property catch blocks built by `Guard` (hide errors).
