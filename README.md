@@ -403,11 +403,12 @@ allocations and cold start are in [RESULTS.md](ValueMapper/Benchmark/RESULTS.md)
 
 | Warm scenario | Manual | ValueMapper | AutoMapper | Mapster | Mapperly |
 |---|---:|---:|---:|---:|---:|
-| Flat | 9.7 ns | 10.6 ns | 56 ns | 10 ns | 9.8 ns |
-| Nested | 34 ns | 40 ns | 82 ns | 33 ns | 34 ns |
-| Type conversions | 38 ns | 42 ns | 81 ns | 32 ns | 31 ns |
-| Two 50-entry dictionaries | 796 ns | 810 ns | 3,353 ns | 2,149 ns | 808 ns |
-| Object with a list of ten objects | 138 ns | 947 ns | 245 ns | 134 ns | 138 ns |
+| Flat | 9.2 ns | 10.9 ns | 56 ns | 10 ns | 9.6 ns |
+| Nested | 33 ns | 38 ns | 85 ns | 32 ns | 36 ns |
+| Type conversions | 39 ns | 43 ns | 84 ns | 32 ns | 30 ns |
+| Two 50-entry dictionaries | 747 ns | 739 ns | 3,287 ns | 2,166 ns | 720 ns |
+| Object with a list of ten objects | 133 ns | 194 ns | 255 ns | 134 ns | 153 ns |
+| 1,000 items, one thread | 12 us | 17 us | 15 us | 12 us | 13 us |
 
 ## Roadmap
 
