@@ -16,7 +16,24 @@ public static class TestData
         Score = i / 3.0
     };
 
-    public static List<FlatSource> Bulk() => Enumerable.Range(1, BulkCount).Select(Flat).ToList();
+    public static List<FlatSource> Bulk(int count = BulkCount) => Enumerable.Range(1, count).Select(Flat).ToList();
+
+    public static Level1Source Deep() => new()
+    {
+        Value = 1,
+        Child = new Level2Source { Value = 2, Child = new Level3Source { Value = 3, Child = new Level4Source { Value = 4, Child = new Level5Source { Value = 5, Name = "Leaf" } } } }
+    };
+
+    public static OrderSource Order() => new()
+    {
+        Id = 1,
+        Placed = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        Status = Status.Active,
+        Customer = Nested().Customer,
+        Lines = Enumerable.Range(1, 10).Select(i => new LineSource { ProductId = i, Product = $"Product {i}", Quantity = i, Price = i * 1.5m }).ToList()
+    };
+
+    public static RenamedSource Renamed() => new() { UserId = 7, FullName = "Full Name", Email = "user@example.invalid", Secret = "secret" };
 
     public static NestedSource Nested() => new()
     {
