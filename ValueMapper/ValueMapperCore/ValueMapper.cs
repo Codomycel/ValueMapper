@@ -451,6 +451,7 @@ namespace ValueMapperUtility
             var destination = Expression.Parameter(typeof(TDestination), "d");
             var ignoredSet = Expression.Parameter(typeof(ISet<string>), "ignored");
             var statements = new List<Expression>();
+            var unconditional = new List<Expression>();
 
             foreach (var dst in dstProps)
             {
@@ -480,17 +481,23 @@ namespace ValueMapperUtility
                 if (assignment == null)
                     continue;
 
+                unconditional.Add(assignment);
                 statements.Add(Expression.IfThen(
-                    Expression.OrElse(
-                        Expression.ReferenceEqual(ignoredSet, Expression.Constant(null, typeof(ISet<string>))),
-                        Expression.Not(Expression.Call(ignoredSet, SetContains, Expression.Constant(dst.Name)))),
+                    Expression.Not(Expression.Call(ignoredSet, SetContains, Expression.Constant(dst.Name))),
                     assignment));
             }
 
             statements.Add(Expression.Empty());
+            unconditional.Add(Expression.Empty());
+
+            // One test for the usual no-ignored-set case instead of one per property
+            var body = Expression.IfThenElse(
+                Expression.ReferenceEqual(ignoredSet, Expression.Constant(null, typeof(ISet<string>))),
+                Expression.Block(typeof(void), unconditional),
+                Expression.Block(typeof(void), statements));
 
             var map = Expression.Lambda<Action<TSource, TDestination, ISet<string>?>>(
-                Expression.Block(typeof(void), statements), source, destination, ignoredSet).Compile();
+                body, source, destination, ignoredSet).Compile();
 
             // Flat mappings cannot take part in a cycle and are left untracked
             if (typeof(TSource).IsValueType || !srcProps.Values.Any(p => IsComplexType(p.PropertyType) || IsCollection(p.PropertyType)))
