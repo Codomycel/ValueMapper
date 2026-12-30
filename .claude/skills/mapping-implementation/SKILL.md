@@ -5,7 +5,7 @@ description: Use when fixing a bug or adding a feature in the ValueMapper C# lib
 
 # Mapping implementation
 
-Read `.claude/knowledge/architecture.md`; all code is in `ValueMapper/ValueMapperCore/ValueMapper.cs`.
+Read `.claude/knowledge/architecture.md`; code is in `ValueMapper/ValueMapperCore/` (`ValueMapper.cs`, `DirectMapping.cs`).
 
 ## Before writing code
 
@@ -18,10 +18,10 @@ the "Resolved" table in `.claude/knowledge/known-issues.md`.
 | Change | Method |
 |--------|--------|
 | New type conversion | `BuildConverter` (before the numeric and `Convert.ChangeType` fallbacks); also exclude value types from `IsComplexType` |
-| Collection shape | `CreateCollectionMapping` and its `Copy*` helpers |
-| Nested objects | `CreateDeepMapping`, `MapComplexSameType` |
-| Property matching or attributes | `BuildMap` and `GetMappingReport` (they duplicate the logic; change both) |
-| Delegate dispatch | `InvokeMapping`, `InvokeMappingObject`, `InvokeMappingNullable` |
+| Collection shape | `BuildCollectionCopy` and its `Copy*` helpers |
+| Nested objects | `BuildAssignment`, `MapNested`, `MapComplexSameType`, and `BuildDirectObject` |
+| Property matching or attributes | `FindSourceProperty` (mapping) and `GetMappingReport` (duplicates it) |
+| What one property does | `BuildAssignment`; check `BuildDirectObject` and `InlineConversion` still agree |
 
 ## Constraints
 
@@ -30,10 +30,8 @@ list in `CLAUDE.md` when the public surface changes.
 
 ## Known failure patterns
 
-- Delegates are typed exactly (`Func<TSrc,T>`); casting to `Func<TSrc,object>` for a value type
-  throws, the catch swallows it, and the property silently stays default. Assert real values.
-- `CreateDeepMapping` picks `Map` by name, two generic arguments and two parameters. A new
-  `Map` overload with that shape would break it.
+- Hot pairs run different code after 32 uses. A test that maps a pair once does not cover it.
+- Failures are swallowed per property, so a broken mapping looks like a default value. Assert real values.
 - A new API that loops over items must decide on null items (`MapList` throws) and on the
   parallel threshold.
 
