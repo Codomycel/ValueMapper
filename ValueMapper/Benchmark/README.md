@@ -10,7 +10,7 @@ dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- verify
 # Smoke test: every benchmark runs, numbers are meaningless
 dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- --filter "*Comparison*" --job Dry
 
-# Full comparison measurement (about 20-30 minutes, quiet machine, on mains power)
+# Full comparison measurement (about 45 minutes, quiet machine, on mains power)
 dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- --filter "*Comparison*"
 
 # ValueMapper-only benchmarks
