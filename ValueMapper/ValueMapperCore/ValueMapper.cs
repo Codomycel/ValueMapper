@@ -345,9 +345,13 @@ namespace ValueMapperUtility
                 Func<TSource, TDestination>? hot = null;
                 foreach (var item in array)
                 {
-                    if (!typeof(TSource).IsValueType && item == null)
+                    // Tested in this order so that shared generic code looks the type up only for nulls
+                    if (item == null && !typeof(TSource).IsValueType)
                         throw new ArgumentNullException(nameof(list), $"Item at index {idx} is null.");
-                    result.Add(CreateMapped(mapFunc, item, ignoredProperties, ref hot));
+                    // Once the delegate is known, call it without going through the shared helper
+                    result.Add(hot != null && item != null
+                        ? hot(item)
+                        : CreateMapped(mapFunc, item, ignoredProperties, ref hot));
                     idx++;
                 }
                 return result;
@@ -357,6 +361,9 @@ namespace ValueMapperUtility
             // Using a partitioner that respects order
             var destinations = new TDestination[array.Length];
 
+            // Shared by the workers. Written once: writing on every item makes the cores contend
+            Func<TSource, TDestination>? shared = null;
+
             try
             {
                 Parallel.For(0, array.Length,
@@ -364,8 +371,10 @@ namespace ValueMapperUtility
                     i => {
                         if (!typeof(TSource).IsValueType && array[i] == null)
                             throw new ArgumentNullException(nameof(list), $"Item at index {i} is null.");
-                        Func<TSource, TDestination>? hot = null;
+                        var hot = shared;
                         destinations[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref hot);
+                        if (shared == null && hot != null)
+                            shared = hot;
                     });
             }
             catch (AggregateException ae)
@@ -390,9 +399,23 @@ namespace ValueMapperUtility
 
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
             Func<TSource, TDestination>? hot = null;
-            foreach (var item in source)
+
+            void Append(TSource item)
+                => destination.Add(hot != null && item != null
+                    ? hot(item)
+                    : CreateMapped(mapFunc, item, ignoredProperties, ref hot));
+
+            // Same enumeration rules, without the interface calls. Exact type only: a subclass may
+            // define its own enumeration.
+            if (source.GetType() == typeof(List<TSource>))
             {
-                destination.Add(CreateMapped(mapFunc, item, ignoredProperties, ref hot));
+                foreach (var item in (List<TSource>)source)
+                    Append(item);
+            }
+            else
+            {
+                foreach (var item in source)
+                    Append(item);
             }
         }
 
@@ -429,7 +452,7 @@ namespace ValueMapperUtility
             bool keepNulls = typeof(TSource) == typeof(TDestination) &&
                              (ignoredProperties == null || ignoredProperties.Count == 0);
 
-            // Shared by parallel workers: every writer stores the same delegate
+            // Shared by parallel workers. Written once: writing on every item makes the cores contend
             Func<TSource, TDestination>? hot = null;
 
             void MapItem(int i)
@@ -441,7 +464,8 @@ namespace ValueMapperUtility
                 }
                 var current = hot;
                 result[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref current);
-                hot = current;
+                if (hot == null && current != null)
+                    hot = current;
             }
 
             if (array.Length < PARALLEL_THRESHOLD)
