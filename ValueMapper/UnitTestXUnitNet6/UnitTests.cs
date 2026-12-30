@@ -2351,5 +2351,25 @@ namespace UnitTestXUnitNet6
             Assert.All(results, r => Assert.Equal(2, r.Value));
             Assert.Equal(3, ValueMapper.Map<Toggle, ToggleDto>(new Toggle { Value = 3 }).Value);
         }
+
+        public class BulkItem { public int Value { get; set; } }
+        public class BulkItemDto { public int Value { get; set; } }
+
+        [Fact]
+        public void CollectionApis_OnHotPair_MapEveryItemAndKeepNullRules()
+        {
+            var items = System.Linq.Enumerable.Range(0, 500).Select(i => new BulkItem { Value = i }).ToList();
+
+            var list = ValueMapper.MapList<BulkItem, BulkItemDto>(items);
+            var array = ValueMapper.MapToArray<BulkItem, BulkItemDto>(items);
+            var appended = new List<BulkItemDto>();
+            ValueMapper.MapToExistingList<BulkItem, BulkItemDto>(items.Append(null), appended);
+
+            Assert.Equal(499, list[499].Value);
+            Assert.Equal(499, array[499].Value);
+            Assert.Equal(501, appended.Count);
+            Assert.Equal(0, appended[500].Value);
+            Assert.Throws<ArgumentNullException>(() => ValueMapper.MapList<BulkItem, BulkItemDto>(new BulkItem[] { null }));
+        }
     }
 }
