@@ -2735,5 +2735,25 @@ namespace UnitTestXUnitNet6
                 ValueMapper.MaxMappingDepth = original;
             }
         }
+
+        public class Coin { public int Value { get; set; } }
+        public class CoinDto { public long Value { get; set; } }
+
+        [Fact]
+        public void ListApis_AfterPairIsHot_KeepItemOrderAndNullHandling()
+        {
+            var coins = Enumerable.Range(0, 500).Select(i => new Coin { Value = i }).ToList();
+            var expected = coins.Select(c => (long)c.Value).ToArray();
+            MapRepeatedly<Coin, CoinDto>(() => coins[0]);
+
+            var appended = new List<CoinDto>();
+            ValueMapper.MapToExistingList<Coin, CoinDto>(coins, appended);
+
+            Assert.Equal(expected, appended.Select(c => c.Value));
+            Assert.Equal(expected, ValueMapper.MapList<Coin, CoinDto>(coins).Select(c => c.Value));
+            Assert.Equal(expected, ValueMapper.MapToArray<Coin, CoinDto>(coins).Select(c => c.Value));
+            Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Coin, CoinDto>(new[] { coins[0], null }));
+        }
     }
 }
