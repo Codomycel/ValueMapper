@@ -923,8 +923,18 @@ namespace ValueMapperUtility
         {
             if (source == null || convert == null) return new List<TDst>();
             var result = source.TryGetNonEnumeratedCount(out var count) ? new List<TDst>(count) : new List<TDst>();
-            foreach (var item in source)
-                result.Add(convert(item));
+            if (source.GetType() == typeof(List<TSrc>))
+            {
+                // Same enumeration rules, without the interface calls. Exact type only: a subclass
+                // may define its own enumeration.
+                foreach (var item in (List<TSrc>)source)
+                    result.Add(convert(item));
+            }
+            else
+            {
+                foreach (var item in source)
+                    result.Add(convert(item));
+            }
             return result;
         }
 
