@@ -2563,5 +2563,27 @@ namespace UnitTestXUnitNet6
                 System.Globalization.CultureInfo.CurrentCulture = original;
             }
         }
+
+        public class Part { public int Id { get; set; } }
+        public class PartDto { public long Id { get; set; } }
+        public class Kit { public List<Part> Parts { get; set; } }
+        public class KitDto { public List<PartDto> Parts { get; set; } }
+
+        [Fact]
+        public void Map_ElementsOfHotPair_ShareInstancesWithinOneCallOnly()
+        {
+            var part = new Part { Id = 5 };
+            var kit = new Kit { Parts = new List<Part> { part, part, null } };
+
+            var results = MapRepeatedly<Kit, KitDto>(() => kit);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(5L, r.Parts[0].Id);
+                Assert.Same(r.Parts[0], r.Parts[1]);
+                Assert.Null(r.Parts[2]);
+            });
+            Assert.NotSame(results[0].Parts[0], results[99].Parts[0]);
+        }
     }
 }
