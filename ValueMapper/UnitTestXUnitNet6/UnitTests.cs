@@ -2513,5 +2513,31 @@ namespace UnitTestXUnitNet6
             Assert.Equal("9", results[99].Unnamed);
             Assert.Equal((double)0.1f, results[99].F);
         }
+
+        private sealed class FailingCulture : System.Globalization.CultureInfo
+        {
+            public FailingCulture() : base("en-US") { }
+            public override object GetFormat(Type formatType) => throw new InvalidOperationException("culture");
+        }
+
+        public class Amount { public int Value { get; set; } }
+        public class AmountDto { public string Value { get; set; } = "initial"; }
+
+        [Fact]
+        public void Map_CultureThatThrowsAfterRepeatedUse_StillYieldsNull()
+        {
+            MapRepeatedly<Amount, AmountDto>(() => new Amount { Value = -5 });
+            var original = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new FailingCulture();
+
+                Assert.Null(ValueMapper.Map<Amount, AmountDto>(new Amount { Value = -5 }).Value);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = original;
+            }
+        }
     }
 }
