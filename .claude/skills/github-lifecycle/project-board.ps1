@@ -70,14 +70,26 @@ if ($Action -eq 'setup') {
     $null = Invoke-Gh project link $num --owner $Org --repo $Repo
 
     $wanted = [ordered]@{
-        'Roadmap Phase'         = (0..11 | ForEach-Object { "P$_" }) -join ','
+        'Roadmap Phase'         = (0..12 | ForEach-Object { "P$_" }) -join ','
         'Priority'              = 'Critical,High,Medium,Low'
-        'Category'              = 'Automation,Performance,Feature,Reusability,Documentation,Testing,MCP'
+        'Category'              = 'Automation,Performance,Feature,Reusability,Documentation,Testing,MCP,Correctness,API Consistency'
         'Execution Eligibility' = 'Active,Deferred,Requires Verification'
         'Dependencies'          = ''
     }
+    $optionQuery = 'query($id:ID!){node(id:$id){... on ProjectV2SingleSelectField{options{id name color description}}}}'
+    $updateQuery = 'mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){clientMutationId}}'
     foreach ($name in $wanted.Keys) {
-        if ($fields | Where-Object { $_.name -eq $name }) { continue }
+        $field = $fields | Where-Object { $_.name -eq $name }
+        if ($field) {
+            if (-not $wanted[$name]) { continue }
+            $missing = @($wanted[$name] -split ',' | Where-Object { $field.options.name -notcontains $_ })
+            if (-not $missing) { continue }
+            # Sending each existing option with its id keeps the values already assigned to items.
+            $options = @((Invoke-GhBody @{ query = $optionQuery; variables = @{ id = $field.id } } 'graphql').data.node.options)
+            $options += @($missing | ForEach-Object { @{ name = $_; color = 'GRAY'; description = '' } })
+            $null = Invoke-GhBody @{ query = $updateQuery; variables = @{ f = $field.id; o = $options } } 'graphql'
+            continue
+        }
         if ($wanted[$name]) {
             $null = Invoke-Gh project field-create $num --owner $Org --name $name --data-type SINGLE_SELECT --single-select-options $wanted[$name]
         } else {
