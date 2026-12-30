@@ -315,7 +315,8 @@ namespace ValueMapperUtility
                         if (mapped == null && _mappingDepth <= MaxMappingDepth)
                         {
                             mapped = map(item);
-                            seen?.Add(item, mapped);
+                            if (seen != null)
+                                seen[item] = mapped!; // may repeat after a depth-limited null
                         }
                     }
 
