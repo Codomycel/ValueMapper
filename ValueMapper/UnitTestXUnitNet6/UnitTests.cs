@@ -2665,5 +2665,75 @@ namespace UnitTestXUnitNet6
 
             Assert.All(results, r => Assert.Equal(2L, r.Trees[0].Children[0].Id));
         }
+
+        public class Entry { public string Name { get; set; } }
+        public class Folder : Entry { public List<Entry> Items { get; set; } }
+        public class EntryDto { public string Name { get; set; } public List<EntryDto> Items { get; set; } }
+
+        [Fact]
+        public void Map_HotPairWithRootInItsOwnList_CutsTheCycle()
+        {
+            var folder = new Folder { Name = "root", Items = new List<Entry> { new Entry { Name = "a" } } };
+            folder.Items.Add(folder);
+
+            var results = MapRepeatedly<Folder, EntryDto>(() => folder);
+
+            Assert.All(results, r => Assert.Null(r.Items[1]));
+        }
+
+        // Enumerates by handing out one object with a new value each time
+        public class ReusingList : List<Sku>, IEnumerable<Sku>
+        {
+            IEnumerator<Sku> IEnumerable<Sku>.GetEnumerator()
+            {
+                var shared = new Sku();
+                for (var i = 0; i < Count; i++)
+                {
+                    shared.Id = i;
+                    yield return shared;
+                }
+            }
+        }
+
+        [Fact]
+        public void Map_HotPairWithCustomListEnumeration_MatchesFirstCall()
+        {
+            var items = new ReusingList { new Sku(), new Sku(), new Sku() };
+
+            var results = MapRepeatedly<Cart, CartDto>(() => new Cart { Items = items });
+
+            Assert.All(results, r => Assert.Equal(new long[] { 0, 0, 0 }, r.Items.Select(i => i.Id)));
+        }
+
+        public class Shelf { public List<Sku> Items { get; set; } }
+        public class LimitingDto
+        {
+            public static bool Lower;
+            public LimitingDto() { if (Lower) ValueMapper.MaxMappingDepth = 0; }
+            public long Id { get; set; }
+        }
+        public class ShelfDto { public List<LimitingDto> Items { get; set; } }
+
+        [Fact]
+        public void Map_HotPair_HonoursDepthLimitLoweredByElementConstructor()
+        {
+            var original = ValueMapper.MaxMappingDepth;
+            var shelf = new Shelf { Items = new List<Sku> { new Sku(), new Sku() } };
+            try
+            {
+                MapRepeatedly<Shelf, ShelfDto>(() => shelf);
+                LimitingDto.Lower = true;
+
+                var result = ValueMapper.Map<Shelf, ShelfDto>(shelf);
+
+                Assert.NotNull(result.Items[0]);
+                Assert.Null(result.Items[1]);
+            }
+            finally
+            {
+                LimitingDto.Lower = false;
+                ValueMapper.MaxMappingDepth = original;
+            }
+        }
     }
 }

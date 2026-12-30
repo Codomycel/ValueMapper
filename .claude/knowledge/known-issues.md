@@ -66,3 +66,6 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 | Automation spent quota on already-resolved tasks | #113: staleness check before quota; empty diffs parked |
 | Automation GitHub identity not isolated | #113: isolated gh profile, login and remote verified before writes |
 | Stop Today ignored by the controller | #113: controller honours the flag |
+
+- Hot-pair mapping of object lists (#140): an element constructor that maps the same root object
+  again gets destination instances separate from the outer call, unlike the first 32 calls.
