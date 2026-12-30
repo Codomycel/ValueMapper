@@ -2232,5 +2232,231 @@ namespace UnitTestXUnitNet6
             Assert.IsType<object[]>(dest.Covariant);
             Assert.Null(dest.Missing);
         }
+
+        // Second-tier (compiled after repeated use) mapping must behave like the first call
+
+        public class TierLeaf { public int Value { get; set; } public string Name { get; set; } }
+        public class TierLeafDto { public long Value { get; set; } public string Name { get; set; } }
+        public class TierRoot { public TierLeaf Leaf { get; set; } public TierLeaf Missing { get; set; } public int? Count { get; set; } public Uri Home { get; set; } }
+        public class TierRootDto { public TierLeafDto Leaf { get; set; } public TierLeafDto Missing { get; set; } = new TierLeafDto(); public int Count { get; set; } = 5; public Uri Home { get; set; } }
+
+        private static TDst[] MapRepeatedly<TSrc, TDst>(Func<TSrc> source) where TDst : new()
+        {
+            var results = new TDst[100];
+            for (var i = 0; i < results.Length; i++)
+                results[i] = ValueMapper.Map<TSrc, TDst>(source());
+            return results;
+        }
+
+        [Fact]
+        public void Map_RepeatedUse_KeepsProducingTheSameResult()
+        {
+            var results = MapRepeatedly<TierRoot, TierRootDto>(() => new TierRoot
+            {
+                Leaf = new TierLeaf { Value = 3, Name = "leaf" },
+                Home = new Uri("https://example.invalid")
+            });
+
+            Assert.All(results, dest =>
+            {
+                Assert.Equal(3L, dest.Leaf.Value);
+                Assert.Equal("leaf", dest.Leaf.Name);
+                Assert.Null(dest.Missing);
+                Assert.Equal(5, dest.Count);
+                Assert.Null(dest.Home);
+            });
+        }
+
+        public class Explodes { public int Value { get; set; } public Explodes() { if (Armed) throw new InvalidOperationException("ctor"); } [ThreadStatic] public static bool Armed; }
+        public class ExplodesHolder { public TierLeaf Leaf { get; set; } }
+        public class ExplodesHolderDto { public Explodes Leaf { get; set; } }
+
+        [Fact]
+        public void Map_ThrowingConstructor_FailsTheSameWayAfterRepeatedUse()
+        {
+            Exception Capture()
+            {
+                Explodes.Armed = true;
+                try { return Record.Exception(() => ValueMapper.Map<TierLeaf, Explodes>(new TierLeaf())); }
+                finally { Explodes.Armed = false; }
+            }
+
+            var first = Capture();
+            MapRepeatedly<TierLeaf, Explodes>(() => new TierLeaf());
+            var later = Capture();
+
+            Assert.NotNull(first);
+            Assert.IsType(first.GetType(), later);
+            Assert.IsType<InvalidOperationException>(later.GetBaseException());
+
+            var source = new Func<ExplodesHolder>(() => new ExplodesHolder { Leaf = new TierLeaf() });
+            MapRepeatedly<ExplodesHolder, ExplodesHolderDto>(source);
+            Explodes.Armed = true;
+            try { Assert.Null(ValueMapper.Map<ExplodesHolder, ExplodesHolderDto>(source()).Leaf); }
+            finally { Explodes.Armed = false; }
+        }
+
+        public class Deep3 { public int V { get; set; } }
+        public class Deep2 { public Deep3 C { get; set; } }
+        public class Deep1 { public Deep2 C { get; set; } }
+        public class Deep3Dto { public int V { get; set; } }
+        public class Deep2Dto { public Deep3Dto C { get; set; } }
+        public class Deep1Dto { public Deep2Dto C { get; set; } }
+
+        [Fact]
+        public void Map_DepthLimitLoweredAfterRepeatedUse_IsHonoured()
+        {
+            Deep1 Source() => new Deep1 { C = new Deep2 { C = new Deep3 { V = 1 } } };
+            MapRepeatedly<Deep1, Deep1Dto>(Source);
+            var original = ValueMapper.MaxMappingDepth;
+            try
+            {
+                ValueMapper.MaxMappingDepth = 1;
+                var limited = ValueMapper.Map<Deep1, Deep1Dto>(Source());
+
+                Assert.NotNull(limited.C);
+                Assert.Null(limited.C.C);
+            }
+            finally
+            {
+                ValueMapper.MaxMappingDepth = original;
+            }
+        }
+
+        [Fact]
+        public void Map_ConcurrentUseWithClear_AlwaysMapsCompletely()
+        {
+            System.Threading.Tasks.Parallel.For(0, 5000, i =>
+            {
+                if (i % 500 == 0)
+                    ValueMapper.Clear<TierLeaf, TierLeafDto>();
+                var dest = ValueMapper.Map<TierLeaf, TierLeafDto>(new TierLeaf { Value = i, Name = "n" });
+                Assert.Equal(i, dest.Value);
+                Assert.Equal("n", dest.Name);
+            });
+        }
+
+        public class Toggle { public int Value { get; set; } }
+        public class ToggleDto { public int Value { get; set; } }
+
+        [Fact]
+        public void Map_AfterClearCachesOfHotPair_StillMaps()
+        {
+            MapRepeatedly<Toggle, ToggleDto>(() => new Toggle { Value = 1 });
+            ValueMapper.ClearCaches();
+
+            var results = MapRepeatedly<Toggle, ToggleDto>(() => new Toggle { Value = 2 });
+            ValueMapper.Clear<Toggle, ToggleDto>();
+
+            Assert.All(results, r => Assert.Equal(2, r.Value));
+            Assert.Equal(3, ValueMapper.Map<Toggle, ToggleDto>(new Toggle { Value = 3 }).Value);
+        }
+
+        public class BulkItem { public int Value { get; set; } }
+        public class BulkItemDto { public int Value { get; set; } }
+
+        [Fact]
+        public void CollectionApis_OnHotPair_MapEveryItemAndKeepNullRules()
+        {
+            var items = System.Linq.Enumerable.Range(0, 500).Select(i => new BulkItem { Value = i }).ToList();
+
+            var list = ValueMapper.MapList<BulkItem, BulkItemDto>(items);
+            var array = ValueMapper.MapToArray<BulkItem, BulkItemDto>(items);
+            var appended = new List<BulkItemDto>();
+            ValueMapper.MapToExistingList<BulkItem, BulkItemDto>(items.Append(null), appended);
+
+            Assert.Equal(499, list[499].Value);
+            Assert.Equal(499, array[499].Value);
+            Assert.Equal(501, appended.Count);
+            Assert.Equal(0, appended[500].Value);
+            Assert.Throws<ArgumentNullException>(() => ValueMapper.MapList<BulkItem, BulkItemDto>(new BulkItem[] { null }));
+        }
+
+        // Cases found in review where a compiled second tier must not change behaviour
+
+        public class Owner { public Kid Kid { get; set; } }
+        public class Kid { public Owner Owner { get; set; } public object Back => ValueMapper.Map<Owner, OwnerDto>(Owner); }
+        public class OwnerDto { public KidDto Kid { get; set; } }
+        public class KidDto { public object Back { get; set; } }
+
+        [Fact]
+        public void Map_ReentrantGetterAfterRepeatedUse_StillStopsAtDepthLimit()
+        {
+            var owner = new Owner { Kid = new Kid() };
+            owner.Kid.Owner = owner;
+
+            for (var i = 0; i < 50; i++)
+                Assert.NotNull(ValueMapper.Map<Owner, OwnerDto>(owner).Kid);
+        }
+
+        public class ShadowBase { public object Id { get; set; } }
+        public class ShadowDerived : ShadowBase { public new int Id { get; set; } }
+        public class ShadowHolder { public ShadowDerived C { get; set; } public int N { get; set; } }
+        public class ShadowDto { public int Id { get; set; } }
+        public class ShadowHolderDto { public ShadowDto C { get; set; } public int N { get; set; } }
+
+        [Fact]
+        public void Map_ChildThatCannotBeBuilt_StaysNullAfterRepeatedUse()
+        {
+            var results = MapRepeatedly<ShadowHolder, ShadowHolderDto>(
+                () => new ShadowHolder { C = new ShadowDerived(), N = 2 });
+
+            Assert.All(results, r => { Assert.Null(r.C); Assert.Equal(2, r.N); });
+        }
+
+        public class Fan<T> { public T A { get; set; } public T B { get; set; } }
+        public class FanDto<T> { public T A { get; set; } public T B { get; set; } }
+        public class FanEnd { public int V { get; set; } }
+        public class FanEndDto { public int V { get; set; } }
+
+        [Fact]
+        public void Map_WideTypeGraphAfterRepeatedUse_KeepsWorking()
+        {
+            var results = MapRepeatedly<
+                Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>,
+                FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanEndDto>>>>>>>>>>>>>>>(
+                () => new Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>());
+
+            Assert.All(results, r => Assert.Null(r.A));
+        }
+
+        public class Reentrant
+        {
+            [ThreadStatic] public static Func<bool> Check;
+            public static bool Allowed = true;
+            public Reentrant() { if (Check != null) Allowed = Check(); }
+            public int V { get; set; }
+        }
+        public class ReentrantHolder { public FanEnd Child { get; set; } }
+        public class ReentrantHolderDto { public Reentrant Child { get; set; } }
+
+        [Fact]
+        public void Map_NestedConstructorThatMaps_SeesTheSameDepthAfterRepeatedUse()
+        {
+            var original = ValueMapper.MaxMappingDepth;
+            var mapped = new List<bool>();
+            try
+            {
+                ValueMapper.MaxMappingDepth = 1;
+                for (var i = 0; i < 50; i++)
+                {
+                    Reentrant.Check = () =>
+                    {
+                        Reentrant.Check = null;
+                        return ValueMapper.Map<ReentrantHolder, ReentrantHolderDto>(
+                            new ReentrantHolder { Child = new FanEnd() }).Child != null;
+                    };
+                    ValueMapper.Map<ReentrantHolder, ReentrantHolderDto>(new ReentrantHolder { Child = new FanEnd() });
+                    mapped.Add(Reentrant.Allowed);
+                }
+            }
+            finally
+            {
+                Reentrant.Check = null;
+                ValueMapper.MaxMappingDepth = original;
+            }
+
+            Assert.All(mapped, Assert.False);
+        }
     }
 }
