@@ -40,6 +40,9 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
   same-type nested mapping (`MapComplexSameType`) has no depth guard.
 - Second tier only: a nested destination constructor that maps a collection does not see the outer
   root on the cycle path, and a root constructor lowering `MaxMappingDepth` applies one call later.
+- Second tier, object lists (#140): an element constructor that maps the same root object again gets
+  destination instances separate from the outer call, and one that lowers `MaxMappingDepth` does not
+  affect nested objects mapped after the list in that call.
 - `List<T>`, array and `Dictionary` copies are new containers with shallow elements. Other
   collection types are reference-copied.
 - Most conversion and nested-mapping errors are swallowed and leave a default value;
