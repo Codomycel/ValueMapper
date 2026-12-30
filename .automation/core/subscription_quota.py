@@ -49,17 +49,28 @@ def _stop_flag_path(cfg: dict) -> str:
     return os.path.join(REPO_ROOT, ".automation", "runtime", "stop-today.flag")
 
 
-def is_stopped_today(cfg: dict) -> bool:
-    """Return True if a valid stop-today flag exists for the current IST date."""
-    path = _stop_flag_path(cfg)
-    if not os.path.isfile(path):
-        return False
+def _flag_date(path: str) -> str:
+    """IST date the flag applies to.
+
+    An unreadable flag counts for the day it was written: it stops automation
+    (fails closed) and still expires at midnight.
+    """
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return data.get("date_ist") == _now_ist().strftime("%Y-%m-%d")
-    except Exception:
-        return False
+        # Windows PowerShell 5.1 writes UTF-8 with a BOM.
+        with open(path, encoding="utf-8-sig") as f:
+            return str(json.load(f)["date_ist"])
+    except (OSError, ValueError, KeyError, TypeError):
+        try:
+            written = os.path.getmtime(path)
+        except OSError:
+            return _now_ist().strftime("%Y-%m-%d")
+        return datetime.datetime.fromtimestamp(written, tz=_IST).strftime("%Y-%m-%d")
+
+
+def is_stopped_today(cfg: dict) -> bool:
+    """Return True if a stop-today flag applies to the current IST date."""
+    path = _stop_flag_path(cfg)
+    return os.path.isfile(path) and _flag_date(path) == _now_ist().strftime("%Y-%m-%d")
 
 
 def set_stop_today(cfg: dict, reason: str = "manual") -> None:
@@ -81,18 +92,13 @@ def clear_stop_today(cfg: dict) -> None:
 def expire_stop_today_if_stale(cfg: dict) -> bool:
     """Remove stop-today flag if it's from a previous IST date. Returns True if expired."""
     path = _stop_flag_path(cfg)
-    if not os.path.isfile(path):
+    if not os.path.isfile(path) or _flag_date(path) == _now_ist().strftime("%Y-%m-%d"):
         return False
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        today = _now_ist().strftime("%Y-%m-%d")
-        if data.get("date_ist") != today:
-            os.remove(path)
-            return True
-    except Exception:
-        pass
-    return False
+        os.remove(path)
+    except OSError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------

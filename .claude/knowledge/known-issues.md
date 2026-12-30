@@ -1,6 +1,6 @@
 # ValueMapper — Known Issues
 
-**Assessed commit**: `a0af6b4`
+**Assessed commit**: `a8d9f39`
 
 **Format rule**: `.automation/core/diagnostic_parser.py::parse_known_issues` turns every level-2
 heading of the form `## Issue N — title` into an implementation task unless its
@@ -12,6 +12,17 @@ add a row under "Resolved".
 
 ---
 
+## Known limitation tracked on GitHub (not fixed in `main`)
+
+Issue #107 (fix proposed in PR #110, **not merged**): collection elements are lost when source
+and destination element types differ (`CreateCollectionMapping`, `CopyListWithConvert`).
+
+- `List<A>` to `List<B>` with complex element types yields a list of nulls.
+- Arrays or dictionaries with differing element or value types (e.g. `int[]` to `long[]`) are
+  set to null.
+
+---
+
 ## Candidate defects (observed, not queued)
 
 Reproduced against the assessed commit with a throwaway console probe; no tests or GitHub
@@ -19,13 +30,13 @@ issues were created for them. Check open issues before promoting one.
 
 | Behaviour | Where in `ValueMapper.cs` |
 |-----------|---------------------------|
-| `List<A>` to `List<B>` with complex element types yields a list of nulls (`Convert.ChangeType` failure is swallowed) | `CopyListWithConvert`, `BuildChangeTypeConverter` |
-| Array property with a different element type (`int[]` to `long[]`) is set to null (`TypeAs` yields null) | `CreateCollectionMapping`, array branch |
-| `GetMappingReport` lists a write-only source property as mapped; `BuildMap` skips it | `GetMappingReport` (no `CanRead` filter) |
-| `MapToArray` maps a null item to a default object; `MapList` throws `ArgumentNullException` | `MapToArray` (`MapToExistingList` has no null check either) |
+| An enum mapped to a different enum type gives the zero value | `BuildConverter` falls through to `Convert.ChangeType` |
+| A struct destination is returned unpopulated although `new()` allows it | setters receive the struct by value |
+| `MapToExistingList` appends a default object for a null item; `MapList` and `MapToArray` reject it | `MapToExistingList` |
 
-The library also still emits nullable warnings (CS8600/8601/8603/8604/8625/8714). The bug
-scan reads those from build output itself, so they are not listed as an issue here.
+The XML doc of `ValueMapperMappingAttribute` says it has no effect on source properties, but
+`BuildMap` honours it there. The library also still emits nullable warnings (CS86xx/CS8714);
+the bug scan records them only if `include_nullable_warnings` is enabled.
 
 ---
 
@@ -55,3 +66,9 @@ scan reads those from build output itself, so they are not listed as an issue he
 | Dictionary properties reference-copied | `CopyDictionary` |
 | AutoMapper vulnerability warnings in Benchmark | Dependency removed |
 | Silent failures: `Nullable<T>`, Guid, TimeSpan, same-type nested, array sharing | Fixed with regression tests |
+| `Nullable<T>` source to non-nullable destination not mapped | #111: value converted; null leaves the destination's initial value |
+| `GetMappingReport` listed write-only sources as mapped | #112: `CanRead` filter |
+| `MapToArray` mapped null items to default objects | #112: throws like `MapList`; keeps nulls for identical types with no ignore set |
+| Automation spent quota on already-resolved tasks | #113: staleness check before quota; empty diffs parked |
+| Automation GitHub identity not isolated | #113: isolated gh profile, login and remote verified before writes |
+| Stop Today ignored by the controller | #113: controller honours the flag |
