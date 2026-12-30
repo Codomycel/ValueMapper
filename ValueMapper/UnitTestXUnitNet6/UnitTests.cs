@@ -2166,5 +2166,36 @@ namespace UnitTestXUnitNet6
             Assert.Equal(7, dest.Id);
             Assert.Null(dest.Cells);
         }
+
+        public class Leaf { public int Value { get; set; } }
+        public class LeafDto
+        {
+            public int Value { get; set; }
+        }
+        public class FaultyLeafDto
+        {
+            public int Value { get => 0; set => throw new ArgumentException("setter"); }
+        }
+        public class Branch { public Leaf Leaf { get; set; } public Leaf Missing { get; set; } public int Id { get; set; } }
+        public class BranchDto { public LeafDto Leaf { get; set; } public LeafDto Missing { get; set; } = new LeafDto(); public int Id { get; set; } }
+        public class FaultyBranchDto { public FaultyLeafDto Leaf { get; set; } = new FaultyLeafDto(); public int Id { get; set; } }
+
+        [Fact]
+        public void Map_NestedObjectOfDifferentType_IsMappedAndNullStaysNull()
+        {
+            var dest = ValueMapper.Map<Branch, BranchDto>(new Branch { Leaf = new Leaf { Value = 4 }, Id = 1 });
+
+            Assert.Equal(4, dest.Leaf.Value);
+            Assert.Null(dest.Missing);
+        }
+
+        [Fact]
+        public void Map_NestedMappingFailure_NullsThePropertyWithoutThrowing()
+        {
+            var dest = ValueMapper.Map<Branch, FaultyBranchDto>(new Branch { Leaf = new Leaf { Value = 4 }, Id = 1 });
+
+            Assert.Null(dest.Leaf);
+            Assert.Equal(1, dest.Id);
+        }
     }
 }

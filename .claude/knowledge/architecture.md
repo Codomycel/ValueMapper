@@ -31,8 +31,9 @@ else attribute on a source property. Then, in order:
    `CopyListWithConvert`; `Dictionary<,>`/`IDictionary<,>` via `CopyDictionary`; arrays via
    `CopyArray`; anything else is a reference copy.
 3. Both complex (`IsComplexType`: class with parameterless ctor and properties): same type uses
-   `MapComplexSameType` (compiled); different types reflectively call the two-parameter
-   `Map<,>` under the `MaxMappingDepth` guard (`[ThreadStatic]` counter).
+   `MapComplexSameType`; different types use `MapNested`, which calls `Map<,>` under the
+   `MaxMappingDepth` guard (`[ThreadStatic]` counter). Both are called directly by the
+   compiled tree (#117).
 4. Otherwise a direct assignment, converted by `Converter<S,D>` (`BuildConverter`): identity,
    nullable destination, nullable source (`BuildFromNullableConverter`), enum, Guid and
    TimeSpan with string, numeric/string (compiled
