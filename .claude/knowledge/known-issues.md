@@ -38,6 +38,8 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 - `TDestination : new()` is required; no constructor injection.
 - Cycles are not detected. `MaxMappingDepth` (default 32) caps cross-type deep mapping only;
   same-type nested mapping (`MapComplexSameType`) has no depth guard.
+- Second tier only: a nested destination constructor that maps a collection does not see the outer
+  root on the cycle path, and a root constructor lowering `MaxMappingDepth` applies one call later.
 - `List<T>`, array and `Dictionary` copies are new containers with shallow elements. Other
   collection types are reference-copied.
 - Most conversion and nested-mapping errors are swallowed and leave a default value;

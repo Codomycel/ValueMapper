@@ -27,7 +27,8 @@ dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Rele
 
 - `ValueMapper` (static class) is the public API; `MappingReport` is the only other public type
   besides the attributes.
-- `StaticMapper<TSrc,TDst>` caches one compiled `Action<TSrc, TDst, ISet<string>?>` per pair.
+- `StaticMapper<TSrc,TDst>` caches one compiled `Action<TSrc, TDst, ISet<string>?>` per pair, and
+  after 32 uses an eligible `Func<TSrc,TDst>` (`DirectMapping.cs`) that must behave identically.
 - `Converter<TSrc,TDst>` is an immutable per-conversion cache.
 - `MapList` / `MapToArray` use `Parallel.For` from 200 items (max 8 threads).
 

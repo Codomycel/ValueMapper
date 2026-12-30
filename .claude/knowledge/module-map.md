@@ -1,12 +1,13 @@
 # ValueMapper — Module Map
 
-**Assessed commit**: `a8d9f39`
+**Assessed commit**: `c0ea867`
 
 ## Library
 
 | File (under `ValueMapper/`) | Responsibility |
 |------|----------------|
 | `ValueMapperCore/ValueMapper.cs` | `StaticMapper<,>`, `Converter<,>`, public `ValueMapper` class, `MappingReport` |
+| `ValueMapperCore/DirectMapping.cs` | Second-tier compiled mapper for hot pairs (`BuildDirect`) |
 | `ValueMapperCore/Attribute/*.cs` | `[ValueMapperMapping]`, `[ValueMapperIgnore]` |
 | `ValueMapperCore/README.md` | NuGet package readme (update for public API changes) |
 
@@ -14,7 +15,7 @@
 
 | File (under `ValueMapper/UnitTestXUnitNet6/`) | Responsibility |
 |------|----------------|
-| `UnitTests.cs` | 105 test cases (`[Fact]` and `[Theory]`) (`ValueMapperTests`) plus test-local model classes at the end |
+| `UnitTests.cs` | Test cases (`[Fact]` and `[Theory]`) (`ValueMapperTests`) plus test-local model classes at the end |
 | `TestModels.cs`, `Source*.cs`, `Destination*.cs` | Shared models |
 
 Test names are prefixed by the API or feature under test (`Map_`, `MapList_`, `MapToArray_`,
@@ -22,8 +23,9 @@ Test names are prefixed by the API or feature under test (`Map_`, `MapList_`, `M
 
 ## Benchmarks (`ValueMapper/Benchmark/`)
 
-`ValueMapperBenchmarks.cs` (micro), `MapperComparisonBenchmarks.cs` (vs Mapster and manual
-mappers), `Models.cs`, `Program.cs` (`quick` argument for a stopwatch run).
+`Comparison/` (ValueMapper against AutoMapper, Mapster, Mapperly and manual code, with
+equivalence checks), `ValueMapperBenchmarks.cs` (micro). Commands in its `README.md`,
+latest numbers in `RESULTS.md`.
 
 ## CI and other
 
@@ -37,5 +39,4 @@ mappers), `Models.cs`, `Program.cs` (`quick` argument for a stopwatch run).
 
 ## High-risk areas
 
-`StaticMapper.GetMap`/`MarkCleared` (concurrency); `CreateDeepMapping` (finds `Map` by
-reflection on name and parameter count); the per-property catch blocks built by `Guard` (hide errors).
+`StaticMapper.GetMap`/`MarkCleared` (concurrency); `BuildAssignment` (decides what each property does); the per-property catch blocks built by `Guard` (hide errors).
