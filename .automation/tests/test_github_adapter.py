@@ -68,8 +68,9 @@ def test_gh_cli_adapter_restricted_label():
         adapter.list_issues(label="some-other-label")
 
 
-def test_allowed_label_constant_is_ai_suggested():
-    assert _ALLOWED_LABEL == "ai-suggested"
+def test_allowed_label_constant_is_builtin_enhancement():
+    # 3bb8670 switched to a label every repository has, so no pre-creation is needed.
+    assert _ALLOWED_LABEL == "enhancement"
 
 
 # ── Repository targeting regression tests ────────────────────────────────────
@@ -78,12 +79,12 @@ def test_upstream_repo_is_codomycel():
     assert _UPSTREAM_REPO == "Codomycel/ValueMapper"
 
 
-def test_fork_repo_is_jeevanandanj():
-    assert _FORK_REPO == "Jeevanandanj/ValueMapper"
+def test_candidate_branches_target_the_allowed_repo():
+    assert _FORK_REPO == "Codomycel/ValueMapper"
 
 
-def test_fork_owner_derived_from_fork_repo():
-    assert _FORK_OWNER == "USER"
+def test_owner_derived_from_repo():
+    assert _FORK_OWNER == "Codomycel"
 
 
 def test_allowed_repo_alias_matches_upstream():

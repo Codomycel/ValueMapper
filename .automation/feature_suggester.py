@@ -12,7 +12,7 @@ from core import state as state_mod
 from core.claude_adapter import ClaudeNotInstalledError, SubprocessClaudeAdapter
 from core.context_builder import build_context, render_context
 from core.github_adapter import GhCliAdapter
-from core.emergency import EmergencyStopError, check_emergency_stop
+from core.emergency import EmergencyStopError, check_emergency_stop, check_stop_today
 from core.lock import ControllerLock
 from core.logger import StructuredLogger
 from core.quota import _now_ist, ist_date_str, ist_week_start_str
@@ -77,6 +77,17 @@ def run_daily_suggestion(
         return {"status": "quota_exhausted", "error": "Daily analysis session already used today"}
 
     with ControllerLock(cfg["lock_path"]):
+        check_stop_today()
+
+        # Re-check under the lock: a run that waited must see the other run's reservation.
+        used_sessions = conn.execute(
+            "SELECT COUNT(*) FROM quota_log "
+            "WHERE date_ist=? AND counter_type IN ('daily_analysis', 'weekly_analysis')",
+            (date_str,),
+        ).fetchone()[0]
+        if used_sessions >= max_sessions:
+            log.log("feature_suggest_blocked", reason="daily_analysis_quota_exhausted")
+            return {"status": "quota_exhausted", "error": "Daily analysis session already used today"}
 
         # 4. Build context
         last_session = conn.execute(
@@ -164,6 +175,7 @@ def run_daily_suggestion(
 
         # 13. Invoke Claude
         check_emergency_stop()  # re-check before every Claude invocation
+        check_stop_today()
         result = claude_adapter.invoke(
             prompt=prompt_text,
             model=fs_cfg.get("model", "haiku"),

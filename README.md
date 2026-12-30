@@ -1,51 +1,13 @@
 # ValueMapper
 
-A high-performance, lightweight object-to-object mapper for .NET with zero dependencies. ValueMapper provides fast mapping capabilities with a simple API, making it easy to map between different object types while maintaining good performance.   
+A lightweight object-to-object mapper for .NET with no third-party runtime dependencies.
+Namespace: `ValueMapperUtility`. License: MIT.
 
-## Feature Comparison
-
-| Feature                      | ValueMapper         | Mapster       | AutoMapper     |
-| ---------------------------- | ------------------- | ------------- | -------------- |
-| Zero Dependencies            | ✅                  | ✅            | ❌             |
-| Basic Property Mapping       | ✅                  | ✅            | ✅             |
-| Flattening                   | ❌                  | ✅            | ✅             |
-| Deep Object Mapping          | ✅                  | ✅            | ✅             |
-| Collection Mapping           | ✅                  | ✅            | ✅             |
-| Enum Mapping                 | ✅                  | ✅            | ✅             |
-| Custom Property Mapping      | ✅ (attr)           | ✅            | ✅             |
-| Property Ignoring            | ✅                  | ✅            | ✅             |
-| Type Conversion              | ✅                  | ✅            | ✅             |
-| Nullable Handling            | ✅                  | ✅            | ✅             |
-| Configuration API            | ❌                  | ✅            | ✅             |
-| Custom Value Resolvers       | ❌                  | ✅            | ✅             |
-| Conditional Mapping          | ❌                  | ✅            | ✅             |
-| Circular Reference Handling  | ❌                  | ✅            | ✅             |
-| Before/After Mapping Actions | ❌                  | ✅            | ✅             |
-| Runtime Configuration        | ❌                  | ✅            | ✅             |
-| Mapping Validation           | ❌                  | ✅            | ✅             |
-| Collection Type Conversion   | ❌ (List→List only) | ✅            | ✅             |
-| Parallel Collection Mapping  | ✅ (built-in)       | ❌+           | ❌+            |
-| Compile-time Type Safety     | ✅                  | ❌‡           | ❌‡            |
-| Mapping Cache                | ✅                  | ✅            | ✅             |
-| Performance (vs Manual)\*    | ~11.95x slower      | ~8.11x slower | ~12.67x slower |
-
-\* Based on benchmark results for single object mapping. For collection mapping (100,000 items), ValueMapper performs better: ValueMapper (39.84ms), Mapster (65.34ms), AutoMapper (70.80ms).
-
-- Can be implemented manually
-
-## Features
-
-- ✨ Zero dependencies
-- 🚀 High performance
-- 💡 Simple API
-- 🔄 Automatic type conversion
-- 🏷️ Custom property mapping via attributes
-- ⏭️ Property ignoring
-- 📝 Collection mapping
-- 🔄 Enum mapping (case-insensitive)
-- 🧵 Parallel collection mapping for large datasets
-- 🔒 Thread-safe operation
-- 🔥 Mapping compilation caching
+It copies public properties from one object to another, matching them by name
+(case-insensitive) or by attribute. The mapping for each source/destination pair is built on
+first use with reflection and compiled expression trees, then cached. Flat primitive properties
+run through compiled delegates; some paths (nullable, enum and value-type properties, and
+nested objects of differing types) still use reflection-based invocation.
 
 ## Installation
 
@@ -53,301 +15,427 @@ A high-performance, lightweight object-to-object mapper for .NET with zero depen
 dotnet add package ValueMapper
 ```
 
-## Usage Examples
+The library targets **.NET 6** (`net6.0`) and can be referenced from .NET 6 or later.
 
-### Basic Property Mapping
+> **This README describes the `main` branch, which is ahead of the latest NuGet release
+> (1.2.7).** The `afterMap` overloads, `TryMap`, `MapToExisting`, `MapToExistingList`,
+> `MapToArray`, `GetMappingReport` and `MaxMappingDepth` are not in 1.2.7, and some behaviour
+> described below may differ there. To use them now, reference
+> `ValueMapper/ValueMapperCore/ValueMapper.csproj` from a clone of this repository.
+
+## Quick start
 
 ```csharp
-var source = new Source
+using ValueMapperUtility;
+
+var person = new Person { Name = "Ada", Age = 36 };
+PersonDto dto = ValueMapper.Map<Person, PersonDto>(person);
+
+Console.WriteLine($"{dto.Name}, {dto.Age}"); // Ada, 36
+
+public class Person
 {
-    Name = "John Doe",
-    Age = 30,
-    City = "New York"
+    public string Name { get; set; } = "";
+    public int Age { get; set; }
+}
+
+public class PersonDto
+{
+    public string Name { get; set; } = "";
+    public int Age { get; set; }
+}
+```
+
+Mapping rules:
+
+- The destination type needs a public parameterless constructor (`new()`). Use classes: struct
+  destinations are not populated.
+- Only public instance properties are considered, not fields or indexers.
+- Destination properties without a setter, or without a matching source, keep their initial value.
+- A `null` source object throws `ArgumentNullException`.
+- When `TSource` and `TDestination` are the same type and nothing is ignored, `Map` returns the
+  **source instance itself**, not a copy.
+
+## Nested objects
+
+Nested classes are mapped property by property into new instances.
+
+```csharp
+using ValueMapperUtility;
+
+var order = new Order { Id = 1, Customer = new Customer { Name = "Ada" } };
+var dto = ValueMapper.Map<Order, OrderDto>(order);
+
+Console.WriteLine(dto.Customer?.Name); // Ada
+
+public class Order
+{
+    public int Id { get; set; }
+    public Customer? Customer { get; set; }
+}
+
+public class Customer
+{
+    public string Name { get; set; } = "";
+}
+
+public class OrderDto
+{
+    public int Id { get; set; }
+    public CustomerDto? Customer { get; set; }
+}
+
+public class CustomerDto
+{
+    public string Name { get; set; } = "";
+}
+```
+
+`MaxMappingDepth` (default 32) limits recursion between **different** nested types; beyond it
+the nested property is `null`. A nested property whose type is the **same** on both sides has no
+depth guard, so a cycle through such properties causes a stack overflow.
+
+## Collections and dictionaries
+
+### Mapping a collection of objects
+
+```csharp
+using ValueMapperUtility;
+
+var items = new[] { new Item { Name = "a" }, new Item { Name = "b" } };
+
+List<ItemDto> list = ValueMapper.MapList<Item, ItemDto>(items);
+ItemDto[] array = ValueMapper.MapToArray<Item, ItemDto>(items);
+
+var existing = new List<ItemDto> { new ItemDto { Name = "kept" } };
+ValueMapper.MapToExistingList<Item, ItemDto>(items, existing);
+
+Console.WriteLine($"{list.Count} {array.Length} {existing.Count}"); // 2 2 3
+
+public class Item
+{
+    public string Name { get; set; } = "";
+}
+
+public class ItemDto
+{
+    public string Name { get; set; } = "";
+}
+```
+
+- `MapList` and `MapToArray` process 200 or more items in parallel (at most 8 threads),
+  preserving order. `MapToExistingList` is sequential and appends to the list.
+- `null` items: `MapList` and `MapToArray` throw `ArgumentNullException`; `MapToExistingList`
+  appends an object with default values.
+- With identical types and nothing ignored, `MapList` returns a new list holding the **original
+  instances** (including any `null` items). `MapToArray` creates new objects, keeping `null` items.
+
+### Collection properties
+
+```csharp
+using ValueMapperUtility;
+
+var source = new Basket
+{
+    Tags = new List<string> { "new" },
+    Codes = new[] { 1, 2 },
+    Stock = new Dictionary<string, int> { ["apple"] = 3 },
+    Sizes = new List<int> { 4, 5 }
 };
+var copy = ValueMapper.Map<Basket, BasketDto>(source);
 
-var destination = ValueMapper.Map<Source, Destination>(source);
-```
+Console.WriteLine(ReferenceEquals(source.Tags, copy.Tags));   // False
+Console.WriteLine(ReferenceEquals(source.Stock, copy.Stock)); // False
+Console.WriteLine(string.Join(",", copy.Codes!));             // 1,2
+Console.WriteLine(string.Join(",", copy.Sizes!));             // 4,5
+Console.WriteLine(ValueMapper.Map<Basket, BasketDto>(new Basket()).Tags is null); // True
 
-### Custom Property Mapping Using Attributes
-
-```csharp
-public class Source
+public class Basket
 {
-    [ValueMapperMapping("CustomName")]
-    public string SourceProperty { get; set; }
+    public List<string>? Tags { get; set; }
+    public int[]? Codes { get; set; }
+    public Dictionary<string, int>? Stock { get; set; }
+    public List<int>? Sizes { get; set; }
 }
 
-public class Destination
+public class BasketDto
 {
-    public string CustomName { get; set; }
+    public List<string>? Tags { get; set; }
+    public int[]? Codes { get; set; }
+    public Dictionary<string, int>? Stock { get; set; }
+    public int[]? Sizes { get; set; } // List<int> to int[]
 }
-
-var source = new Source { SourceProperty = "Custom Value" };
-var destination = ValueMapper.Map<Source, Destination>(source);
-// destination.CustomName will contain "Custom Value"
 ```
 
-### Ignoring Properties
+With matching element types, `List<T>`, arrays and `Dictionary<TKey,TValue>` properties (also
+`IDictionary<TKey,TValue>` destinations) become new containers holding the **same element
+instances**, and a `null` source stays `null`. Other collection types are assigned by reference
+when compatible. See [Limitations](#limitations) before mapping between different element types.
+
+## Type conversions and nullables
 
 ```csharp
-public class Source
+using ValueMapperUtility;
+
+var source = new Raw
 {
-    public string Name { get; set; }
+    Count = 7,
+    Price = "42",
+    Color = "green",
+    Key = "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+    Bad = "not a number",
+    Score = null
+};
+var result = ValueMapper.Map<Raw, Typed>(source);
+
+Console.WriteLine($"{result.Count} {result.Price} {result.Color}"); // 7 42 Green
+Console.WriteLine(result.Key);             // 3f2504e0-4f89-11d3-9a0c-0305e82c3301
+Console.WriteLine(result.Bad);             // 0
+Console.WriteLine(result.Score);           // -1
+Console.WriteLine(result.Missing is null); // True
+
+public enum Color { Red, Green }
+
+public class Raw
+{
+    public int Count { get; set; }
+    public string Price { get; set; } = "";
+    public string Color { get; set; } = "";
+    public string Key { get; set; } = "";
+    public string Bad { get; set; } = "";
+    public int? Score { get; set; }
+    public string? Missing { get; set; }
+}
+
+public class Typed
+{
+    public long Count { get; set; }
+    public int? Price { get; set; }
+    public Color Color { get; set; }
+    public Guid Key { get; set; }
+    public int Bad { get; set; }
+    public int Score { get; set; } = -1;
+    public int? Missing { get; set; }
+}
+```
+
+| From / to | Behaviour |
+|-----------|-----------|
+| Numeric and `string` | `System.Convert` (current culture); a failed conversion gives the default value |
+| `string` to enum | Case-insensitive; empty gives the zero value; an unknown name throws `ArgumentException` |
+| Number to enum, enum to number or `string` | Supported |
+| `Guid`, `TimeSpan` and `string` | Unparseable input gives `Guid.Empty` / `TimeSpan.Zero` |
+| `string` to `U?` | A `null` source gives `null` |
+| `T?` to non-nullable | A `null` source leaves the destination's initial value |
+| Anything else | `Convert.ChangeType`; a failed conversion gives the default value |
+
+Most conversion failures are silent. Converting one enum type to a different enum type is one
+of them: it produces the zero value.
+
+## Attributes
+
+Namespace `ValueMapperUtility.Attribute`. Put both on the **destination** type.
+
+```csharp
+using ValueMapperUtility;
+using ValueMapperUtility.Attribute;
+
+var user = new User { FirstName = "Ada", Password = "secret" };
+var view = ValueMapper.Map<User, UserView>(user);
+
+Console.WriteLine(view.GivenName);      // Ada
+Console.WriteLine(view.Password == ""); // True
+
+public class User
+{
+    public string FirstName { get; set; } = "";
+    public string Password { get; set; } = "";
+}
+
+public class UserView
+{
+    [ValueMapperMapping("FirstName")] // source property to read
+    public string GivenName { get; set; } = "";
+
     [ValueMapperIgnore]
-    public string IgnoredProperty { get; set; }
+    public string Password { get; set; } = "";
 }
-
-// Or ignore properties at runtime
-var ignoredProperties = new HashSet<string> { "Age" };
-var destination = ValueMapper.Map<Source, Destination>(source, ignoredProperties);
 ```
 
-### Collection Mapping
+`[ValueMapperIgnore]` on a source property has no effect (unless source and destination are the
+same class). `[ValueMapperMapping]` on a source property, naming the destination property, is
+also honoured when no source property matches by name; prefer the destination form.
+
+## Run-time ignores, `afterMap`, `TryMap` and existing instances
 
 ```csharp
-var sourceList = new List<Source>
-{
-    new Source { Name = "John", Age = 30 },
-    new Source { Name = "Jane", Age = 25 }
-};
+using ValueMapperUtility;
 
-var destinationList = ValueMapper.MapList<Source, Destination>(sourceList);
-```
+var source = new Source { Name = "Ada", Age = 36 };
+var ignored = new HashSet<string> { nameof(Target.Age) };
 
-### Enum Mapping (Case-Insensitive)
+var partial = ValueMapper.Map<Source, Target>(source, ignored);
+Console.WriteLine($"{partial.Name} {partial.Age}"); // Ada 0
 
-```csharp
-public enum SampleEnum
-{
-    None,
-    Value1,
-    Value2
-}
+var custom = ValueMapper.Map<Source, Target>(source, (s, d) => d.Label = $"{s.Name} ({s.Age})");
+Console.WriteLine(custom.Label); // Ada (36)
+
+var list = ValueMapper.MapList<Source, Target>(new[] { source }, (s, d) => d.Label = s.Name);
+Console.WriteLine(list[0].Label); // Ada
+
+bool ok = ValueMapper.TryMap<Source, Target>(source, out var mapped);
+Console.WriteLine($"{ok} {mapped!.Name}"); // True Ada
+
+var target = new Target { Label = "keep me" };
+ValueMapper.MapToExisting<Source, Target>(source, target);
+Console.WriteLine($"{target.Name}, {target.Label}"); // Ada, keep me
 
 public class Source
 {
-    public string EnumValue { get; set; }  // Can be "Value1" or "value1"
+    public string Name { get; set; } = "";
+    public int Age { get; set; }
 }
 
-public class Destination
+public class Target
 {
-    public SampleEnum EnumValue { get; set; }
+    public string Name { get; set; } = "";
+    public int Age { get; set; }
+    public string Label { get; set; } = "";
 }
 ```
 
-### Type Conversion Support
+Ignored names are **destination** property names, compared using the set's own comparer
+(case-sensitive for a default `HashSet<string>`), and apply to the top-level object only.
+`afterMap` callbacks for `MapList` run sequentially, after all items are mapped.
+
+## Diagnostics and cache management
 
 ```csharp
+using ValueMapperUtility;
+
+MappingReport report = ValueMapper.GetMappingReport<Source, Target>();
+Console.WriteLine(string.Join(",", report.MappedProperties));   // Name
+Console.WriteLine(report.IgnoredProperties.Count);              // 0
+Console.WriteLine(string.Join(",", report.UnmappedProperties)); // Nickname
+
+ValueMapper.PreWarmMapping<Source, Target>(); // build now instead of on first use
+ValueMapper.Clear<Source, Target>();          // rebuild this pair on next use
+ValueMapper.ClearCaches();                    // rebuild all pairs on next use
+
 public class Source
 {
-    public int IntValue { get; set; }
-    public double DoubleValue { get; set; }
-    public string StringNumber { get; set; }
+    public string Name { get; set; } = "";
 }
 
-public class Destination
+public class Target
 {
-    public long LongValue { get; set; }      // Converts from int
-    public float FloatValue { get; set; }    // Converts from double
-    public int IntFromString { get; set; }   // Converts from string
+    public string Name { get; set; } = "";
+    public string Nickname { get; set; } = "";
 }
 ```
 
-### Nullable Handling
+`GetMappingReport` reports whether each settable destination property has a readable source. It
+does not check that the types can be converted. `ClearCaches` does not discard the cached value
+converters.
 
-```csharp
-public class Source
-{
-    public string Value { get; set; }  // Can be null
-}
+## API reference
 
-public class Destination
-{
-    public int? NullableValue { get; set; }  // Will be null if source is null
-}
+All members are static, on `ValueMapper`. Every `TDestination` except in `Map<T>` requires
+`new()`. `ignored` stands for the optional `ISet<string>` parameter `ignoredProperties`.
+
+| Member | Returns |
+|--------|---------|
+| `Map<T>(T source)` | `source` unchanged |
+| `Map<TSource,TDestination>(source, ignored)` | `TDestination` |
+| `Map<TSource,TDestination>(source, Action<TSource,TDestination> afterMap, ignored)` | `TDestination` |
+| `TryMap<TSource,TDestination>(source, out destination, ignored)` | `bool`; `false` instead of throwing |
+| `MapToExisting<TSource,TDestination>(source, destination, ignored)` | the same `destination` |
+| `MapList<TSource,TDestination>(IEnumerable<TSource> list, ignored)` | `List<TDestination>` |
+| `MapList<TSource,TDestination>(list, afterMap, ignored)` | `List<TDestination>` |
+| `MapToExistingList<TSource,TDestination>(source, List<TDestination> destination, ignored)` | `void` |
+| `MapToArray<TSource,TDestination>(source, ignored)` | `TDestination[]` |
+| `GetMappingReport<TSource,TDestination>()` | `MappingReport` |
+| `PreWarmMapping<TSource,TDestination>()` | `void` |
+| `Clear<TSource,TDestination>()` | `void` |
+| `ClearCaches()` | `void` |
+| `MaxMappingDepth` | `int` property, default 32 |
+
+## Thread safety
+
+Mapping calls and cache operations can be used concurrently. You are still responsible for:
+
+- not mutating a source, or writing to the same destination instance or list, from other threads
+  while it is being mapped;
+- property getters and setters that are safe to run on thread-pool threads, since large
+  collections are mapped in parallel;
+- treating `MaxMappingDepth` as a process-wide setting, ideally set once at start-up.
+
+## Limitations
+
+- Collections with **different element types** are only partly supported
+  ([#107](https://github.com/Codomycel/ValueMapper/issues/107)): `List<A>` to `List<B>` with
+  object elements gives a list of `null`s; arrays and dictionaries whose element or value types
+  differ (including `int[]` to `long[]`) give `null`. Map such collections with `MapList` or
+  `MapToArray` and assign the result, for example in `afterMap`.
+- Cycles are not detected (see [Nested objects](#nested-objects)).
+- No constructor injection, so types without a parameterless constructor (such as positional
+  records) cannot be destinations. No struct destinations.
+- No flattening, configuration API, custom converters or conditional mapping.
+- Most conversion and nested-mapping errors are swallowed and leave a default value.
+
+## Building, testing and benchmarking
+
+Run from the repository root. Building needs the .NET 8 SDK or later (for the benchmark
+project); the tests also need the .NET 6 runtime.
+
+```sh
+dotnet build ValueMapper/ValueMapper.sln --configuration Release
+dotnet test  ValueMapper/ValueMapper.sln --configuration Release
+
+# BenchmarkDotNet suites (Release required)
+dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Release
+# Rough stopwatch run
+dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Release -- quick
 ```
 
-### Deep Object Mapping
-
-ValueMapper supports mapping nested objects with multiple levels of depth, including collections and dictionaries:
-
-```csharp
-public class DeepSourceObject
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public DeepSourceChild Child { get; set; }
-}
-
-public class DeepSourceChild
-{
-    public int ChildId { get; set; }
-    public string Description { get; set; }
-    public Dictionary<string, string> Metadata { get; set; }
-    public List<string> Tags { get; set; }
-    public DeepSourceGrandChild GrandChild { get; set; }
-}
-
-public class DeepSourceGrandChild
-{
-    public int GrandChildId { get; set; }
-    public bool IsActive { get; set; }
-    public DateTime CreatedDate { get; set; }
-}
-
-// Destination classes with matching structure
-public class DeepDestinationObject
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public DeepDestinationChild Child { get; set; }
-}
-
-// ... similar structure for DeepDestinationChild and DeepDestinationGrandChild
-
-var source = new DeepSourceObject
-{
-    Id = 1,
-    Name = "Root Object",
-    Child = new DeepSourceChild
-    {
-        ChildId = 100,
-        Description = "Child Object",
-        Metadata = new Dictionary<string, string> { { "key1", "value1" } },
-        Tags = new List<string> { "tag1", "tag2" },
-        GrandChild = new DeepSourceGrandChild
-        {
-            GrandChildId = 1000,
-            IsActive = true,
-            CreatedDate = new DateTime(2024, 1, 1)
-        }
-    }
-};
-
-var destination = ValueMapper.Map<DeepSourceObject, DeepDestinationObject>(source);
-// All nested objects are automatically mapped
-```
-
-**Collection Mapping Behavior:**
-- **Lists**: Creates new List instances (shallow copy - same objects, new container)
-  - Null sources become empty lists `[]`
-- **Dictionaries**: Copies references (same instance)
-  - Null sources remain null
-- **Complex Objects**: Deep mapping with new instances
-- **Primitive Types**: Direct value copying
+This README makes no performance comparisons; measure with your own models and hardware.
 
 ## Performance
 
-ValueMapper is designed for high performance. Here are some benchmark results comparing it with other popular mappers:
+Measured 2026-12-28 on an Intel Core Ultra 7 155H, .NET 8. Times vary by machine. Full tables, including allocations and cold start, are in [RESULTS.md](ValueMapper/Benchmark/RESULTS.md).
 
-### Performance Comparison
+| Warm scenario | Manual | ValueMapper | Mapster | Mapperly |
+|---|---:|---:|---:|---:|
+| Flat | 9.6 ns / 72 B | 102 ns / 72 B | 11.0 ns / 72 B | 10.0 ns / 72 B |
+| Nested | 36 ns / 208 B | 260 ns / 288 B | 36 ns / 208 B | 39 ns / 208 B |
+| Conversions | 39 ns / 208 B | 1,642 ns / 688 B | 37 ns / 184 B | 34 ns / 184 B |
+| Collections | 358 ns / 1.56 KB | 793 ns / 3.35 KB | 289 ns / 1.56 KB | 458 ns / 1.60 KB |
+| Dictionaries | 769 ns / 3.67 KB | 829 ns / 3.67 KB | 2,168 ns / 6.55 KB | 771 ns / 3.67 KB |
 
-#### Single Object Mapping
+AutoMapper is not included in the benchmark suite.
 
-| Mapper                | Mean Time (ns) | Allocated (B) | Relative Speed |
-| --------------------- | -------------- | ------------- | -------------- |
-| ManuallyImplemented   | **10.70 ns**   | 72 B          | 1x (baseline)  |
-| Manual                | 11.35 ns       | 72 B          | 1.06x          |
-| Mapster               | 49.65 ns       | 120 B         | 4.6x slower    |
-| AutoMapper            | 92.11 ns       | 120 B         | 8.1x slower    |
-| ValueMapper           | 108.08 ns      | 72 B          | 9.6x slower    |
+## Roadmap
 
-#### Collection Mapping (100,000 items)
-
-| Mapper Collection     | Mean Time (ms) | Allocated (MB) | Relative Speed |
-| --------------------- | -------------- | -------------- | -------------- |
-| ManuallyImplemented   | **18.86 ms**   | 8 MB           | 1x (baseline)  |
-| ValueMapper           | 20.43 ms       | 9.6 MB         | 1.08x slower   |
-| AutoMapper            | 28.49 ms       | 13.3 MB        | 1.51x slower   |
-| Mapster               | 30.66 ms       | 12 MB          | 1.63x slower   |
-
-#### Warmup Performance (First-time Use)
-
-| Mapper Warmup | Mean Time     | Notes       |
-| ------------- | ------------- | ----------- |
-| ValueMapper   | **615.91 ns** | Fastest     |
-| Mapster       | 720.70 µs     | Slower      |
-| AutoMapper    | 1.398 ms      | Much slower |
-
-### Key Performance Insights:
-
-1. **Single Object Mapping**:
-
-   - All mappers show minimal overhead for single object mapping
-   - Mapster shows the best performance among the automated mappers
-   - ValueMapper performs similarly to other popular mappers
-
-2. **Collection Mapping**:
-
-   - ValueMapper shows strong performance with large collections
-   - ~43% faster than Mapster
-   - ~77% faster than AutoMapper
-   - Close to manually implemented mapping performance
-
-3. **Warmup Time**:
-   - ValueMapper has excellent cold start performance
-   - No significant warmup overhead
-   - Better startup time compared to both Mapster and AutoMapper
-
-### Other Observations
-
-- **Bimodal distribution** in AutoMapper, Mapster, and ManuallyImplementedMapper suggests occasional performance variability.
-- **AutoMapper and Mapster** have significantly higher memory allocations (up to 1.67×).
-- **ManuallyImplemented** options consistently perform best in both speed and memory.
-
-### ✅ Recommendation
-
-For **maximum performance**, prefer:
-
-- **`ManuallyImplemented`** mapper (best for both individual and collection mapping).
-- If needing flexibility with a balance of performance: **`ValueMapper`**.
-- **Avoid `Mapster` and `AutoMapper`** in large collection transformations if performance is critical.
-
-Run the benchmarks yourself:
-
-```shell
-cd ValueMapper/Benchmark
-dotnet run         # Full benchmarks
-dotnet run quick   # Quick benchmarks
-```
-
-## Cache Management
-
-```csharp
-// Clear all caches
-ValueMapper.ClearCaches();
-
-// Pre-warm mapping for specific types
-ValueMapper.PreWarmMapping<Source, Destination>();
-
-// Clear cache for specific types
-ValueMapper.Clear<Source, Destination>();
-```
-
-## Known Limitations
-
-1. No circular reference detection
-2. No support for mapping private properties
-3. Collection type conversion (e.g., List<T> to Array<T>) is not supported
-4. No support for custom value converters
-5. No support for conditional mapping
+Roadmap only, not yet delivered: reproducible benchmarks against other mappers,
+benchmark-backed optimisations and a performance regression check in CI
+([#11](https://github.com/Codomycel/ValueMapper/issues/11)).
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+1. Open or pick an [issue](https://github.com/Codomycel/ValueMapper/issues), then branch from
+   `main`.
+2. Keep `ValueMapperCore` free of package references and existing public signatures unchanged.
+3. Add a regression test in `ValueMapper/UnitTestXUnitNet6/UnitTests.cs` for every fix.
+4. Open a pull request against `main`; CI builds and runs the tests.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT. See [LICENSE](LICENSE).
 
----
-
-## 🧑‍💻 Author
+## Author
 
 Created and maintained by **Jeevanandan J**
 
-🔗 [LinkedIn](https://www.linkedin.com/in/jeevanandan-j-07b43b91/)  
-📦 [GitHub](https://github.com/jeevasusej)  
-📧 [jeevasusej@outlook.com](mailto:jeevasusej@outlook.com)
-
-
+[LinkedIn](https://www.linkedin.com/in/jeevanandan-j-07b43b91/) |
+[GitHub](https://github.com/jeevasusej) |
+[jeevasusej@outlook.com](mailto:jeevasusej@outlook.com)

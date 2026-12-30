@@ -23,6 +23,9 @@ python -m pytest .automation/tests -q
 
 ## Constraints
 
+- GitHub writes go only through the isolated `ValueMapper-gh` profile
+  (`core/github_identity.py`); a login or remote mismatch must fail, not be worked around.
+- Stop Today blocks model calls and GitHub writes until IST midnight; do not clear it unasked.
 - AI calls are quota-limited. Do not reset quota history, clear `EMERGENCY_STOP`, or delete
   runtime databases. Never commit runtime files.
 - Keep `auto_merge_enabled=false` and `isolation_verified` flags unchanged unless the user
@@ -30,11 +33,14 @@ python -m pytest .automation/tests -q
 
 ## Known failure patterns
 
-- **Already fixed**: verify the task against `origin/main` before spending AI on it. Stale
-  `known-issues.md` entries produced empty diffs; follow that file's format rule.
+- **Already fixed**: `core/staleness.py` parks provably stale tasks before quota is reserved,
+  but fails open. Still verify against `origin/main`, and follow the format rule in
+  `known-issues.md`.
 - **No patch**: the model has returned an 11-character empty `diff` fence, or prose instead of
-  a patch. Treat as failure; do not apply or retry blindly past the retry limit.
+  a patch. The task is parked (`blocked`) or ends `exhausted` at the retry limit; neither retries
+  automatically.
 - **`git apply` fails**: the prompt held stale source context. Regenerate from current
   `origin/main` rather than forcing the patch.
-- `context_builder.py` excerpts `ValueMapper.cs` by fixed line numbers; they drift as the file
-  changes.
+- `core/impl_pilot.py` locates implementation excerpts by identifier, but
+  `core/context_builder.py` (suggestions) still uses fixed `ValueMapper.cs` line numbers that
+  drift as the file changes.
