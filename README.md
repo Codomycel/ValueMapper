@@ -392,33 +392,27 @@ project); the tests also need the .NET 6 runtime.
 dotnet build ValueMapper/ValueMapper.sln --configuration Release
 dotnet test  ValueMapper/ValueMapper.sln --configuration Release
 
-# BenchmarkDotNet suites (Release required)
-dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Release
-# Rough stopwatch run
-dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Release -- quick
+# BenchmarkDotNet comparison suite (Release required)
+dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- --filter "*Comparison*"
 ```
-
-This README makes no performance comparisons; measure with your own models and hardware.
 
 ## Performance
 
-Measured 2026-12-28 on an Intel Core Ultra 7 155H, .NET 8. Times vary by machine. Full tables, including allocations and cold start, are in [RESULTS.md](ValueMapper/Benchmark/RESULTS.md).
+Measured on an Intel Core Ultra 7 155H, .NET 8. Times vary by machine. All scenarios,
+allocations and cold start are in [RESULTS.md](ValueMapper/Benchmark/RESULTS.md).
 
-| Warm scenario | Manual | ValueMapper | Mapster | Mapperly |
-|---|---:|---:|---:|---:|
-| Flat | 9.6 ns / 72 B | 102 ns / 72 B | 11.0 ns / 72 B | 10.0 ns / 72 B |
-| Nested | 36 ns / 208 B | 260 ns / 288 B | 36 ns / 208 B | 39 ns / 208 B |
-| Conversions | 39 ns / 208 B | 1,642 ns / 688 B | 37 ns / 184 B | 34 ns / 184 B |
-| Collections | 358 ns / 1.56 KB | 793 ns / 3.35 KB | 289 ns / 1.56 KB | 458 ns / 1.60 KB |
-| Dictionaries | 769 ns / 3.67 KB | 829 ns / 3.67 KB | 2,168 ns / 6.55 KB | 771 ns / 3.67 KB |
-
-AutoMapper is not included in the benchmark suite.
+| Warm scenario | Manual | ValueMapper | AutoMapper | Mapster | Mapperly |
+|---|---:|---:|---:|---:|---:|
+| Flat | 10 ns | 96 ns | 59 ns | 10 ns | 10 ns |
+| Nested | 32 ns | 294 ns | 91 ns | 34 ns | 38 ns |
+| Type conversions | 51 ns | 1,862 ns | 93 ns | 34 ns | 33 ns |
+| Two 50-entry dictionaries | 888 ns | 949 ns | 3,846 ns | 2,280 ns | 755 ns |
 
 ## Roadmap
 
-Roadmap only, not yet delivered: reproducible benchmarks against other mappers,
-benchmark-backed optimisations and a performance regression check in CI
-([#11](https://github.com/Codomycel/ValueMapper/issues/11)).
+Benchmark-backed optimisations are tracked in
+[#11](https://github.com/Codomycel/ValueMapper/issues/11). There is no automated performance
+regression check in CI yet.
 
 ## Contributing
 

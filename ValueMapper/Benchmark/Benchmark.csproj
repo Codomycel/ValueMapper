@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AutoMapper" Version="17.0.0" />
     <PackageReference Include="BenchmarkDotNet" Version="0.15.1" />
     <PackageReference Include="Mapster" Version="7.4.0" />
     <PackageReference Include="Riok.Mapperly" Version="4.2.1" />

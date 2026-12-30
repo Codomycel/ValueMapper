@@ -1,6 +1,6 @@
 # ValueMapper benchmarks
 
-BenchmarkDotNet comparison of ValueMapper with Mapster, Mapperly and a hand-written baseline.
+BenchmarkDotNet comparison of ValueMapper with AutoMapper, Mapster, Mapperly and a hand-written baseline.
 Run all commands from the repository root. Release configuration and a .NET 8 SDK are required.
 
 ```sh
@@ -10,7 +10,7 @@ dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- verify
 # Smoke test: every benchmark runs, numbers are meaningless
 dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- --filter "*Comparison*" --job Dry
 
-# Full comparison measurement (about 20-30 minutes, quiet machine, on mains power)
+# Full comparison measurement (about 45 minutes, quiet machine, on mains power)
 dotnet run -c Release --project ValueMapper/Benchmark/Benchmark.csproj -- --filter "*Comparison*"
 
 # ValueMapper-only benchmarks
@@ -29,7 +29,11 @@ Running without arguments runs every benchmark. Reports are written to
 | `CollectionBenchmarks` | `List<string>`, `int[]`, `List<int>` to `List<long>` |
 | `DictionaryBenchmarks` | two dictionaries of 50 entries |
 | `ConversionBenchmarks` | nullables, `int` to `long`/`string`, `string` to `int`, `decimal` to `double`, enum and `Guid` to `string` |
-| `BulkBenchmarks` | 10,000 flat objects |
+| `BulkBenchmarks` | 100, 1,000 and 10,000 flat objects |
+| `DeepBenchmarks` | five levels of nesting |
+| `OrderBenchmarks` | scalars, a nested graph and a list of ten objects |
+| `CustomBenchmarks` | two renamed and one ignored property |
+| `ConcurrentBenchmarks` | flat mapping from every core at once |
 | `ColdFlatBenchmarks`, `ColdNestedBenchmarks` | first mapping in a fresh process |
 
 All classes except the `Cold*` ones measure the warm path. All report allocations.
@@ -42,13 +46,12 @@ for this reason. A new scenario must be added to `Comparison/Equivalence.cs`.
 
 ## Limitations
 
-- **AutoMapper is not included.** It was deliberately removed from this repository because of
-  package vulnerability warnings.
+- **AutoMapper** is referenced by this project only. Version 15 and later is dual-licensed
+  (commercial or reciprocal open source) and logs a warning when no license key is set.
+  Never add it to `ValueMapperCore`.
 - **Bulk:** `ValueMapper.MapList` is multi-threaded for 200 or more items, so its elapsed time is
   not comparable CPU cost. Compare `ValueMapper_Sequential` with the other single-threaded rows.
   `MemoryDiagnoser` reports allocations from all threads.
-- **Not covered, because ValueMapper does not currently map them correctly:** lists, arrays or
-  dictionaries whose element type is a different class in the destination.
-- **Not covered, because ValueMapper copies shallowly:** collections of objects with the same
-  element type share the element instances.
+- **Not covered:** collections of objects with the same element type, because ValueMapper
+  shares the element instances.
 - Cold-start results have a much higher variance than warm results.

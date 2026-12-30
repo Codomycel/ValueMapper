@@ -23,6 +23,9 @@ public class ColdFlatBenchmarks
     public FlatDto ValueMapper() => VM.Map<FlatSource, FlatDto>(_source);
 
     [Benchmark]
+    public FlatDto AutoMapper() => AutoMap.Instance.Map<FlatDto>(_source);
+
+    [Benchmark]
     public FlatDto Mapster() => _source.Adapt<FlatSource, FlatDto>();
 
     [Benchmark]
@@ -40,6 +43,9 @@ public class ColdNestedBenchmarks
 
     [Benchmark]
     public NestedDto ValueMapper() => VM.Map<NestedSource, NestedDto>(_source);
+
+    [Benchmark]
+    public NestedDto AutoMapper() => AutoMap.Instance.Map<NestedDto>(_source);
 
     [Benchmark]
     public NestedDto Mapster() => _source.Adapt<NestedSource, NestedDto>();
