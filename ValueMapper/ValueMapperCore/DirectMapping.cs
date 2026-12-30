@@ -11,8 +11,9 @@ namespace ValueMapperUtility
     // Second-tier mapping for hot type pairs: one Func shaped like handwritten code, with the
     // constructor inlined, no guard around copies that cannot throw and nested objects inlined.
     // It is compiled only after a pair has been used repeatedly, so first-call cost is unchanged.
-    // Results and exceptions must match the BuildMap path, which remains in use for everything
-    // that is not eligible.
+    // Results and exceptions must match the BuildMap path. A pair is eligible only if no user code
+    // other than destination constructors can run inside it (auto-properties and conversions
+    // between built-in values), because cycle tracking is not maintained here.
     internal sealed class DirectMapper<TSource, TDestination>
     {
         public readonly Func<TSource, TDestination> Map;
@@ -33,10 +34,19 @@ namespace ValueMapperUtility
     {
         internal const int DirectCompileThreshold = 32;
 
+        // Bounds on one compiled method; type graphs that fan out would otherwise grow exponentially
+        private const int MaxDirectObjects = 16;
+        private const int MaxDirectProperties = 256;
+
+        private static readonly FieldInfo MappingDepthField =
+            typeof(ValueMapper).GetField(nameof(_mappingDepth), BindingFlags.NonPublic | BindingFlags.Static)!;
+
         private sealed class DirectState
         {
             public readonly HashSet<(Type, Type)> Ancestors = new HashSet<(Type, Type)>();
             public bool HasNested;
+            public int Objects;
+            public int Properties;
         }
 
         // Nested objects are inlined without the cycle and depth bookkeeping, which is only
@@ -50,14 +60,22 @@ namespace ValueMapperUtility
             if (typeof(TDestination).IsValueType)
                 return null;
 
-            var source = Expression.Parameter(typeof(TSource), "s");
-            var state = new DirectState();
-            var body = BuildDirectObject(source, typeof(TDestination), state, out var depth);
-            if (body == null)
-                return null;
+            try
+            {
+                var source = Expression.Parameter(typeof(TSource), "s");
+                var state = new DirectState();
+                var body = BuildDirectObject(source, typeof(TDestination), state, out var depth);
+                if (body == null)
+                    return null;
 
-            var map = Expression.Lambda<Func<TSource, TDestination>>(body, source).Compile();
-            return new DirectMapper<TSource, TDestination>(map, state.HasNested, depth, version);
+                var map = Expression.Lambda<Func<TSource, TDestination>>(body, source).Compile();
+                return new DirectMapper<TSource, TDestination>(map, state.HasNested, depth, version);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // This is only an optimisation: the BuildMap path already works for the pair
+                return null;
+            }
         }
 
         // An expression that constructs dstType from a non-null source, or null if not eligible
@@ -65,8 +83,9 @@ namespace ValueMapperUtility
         {
             depth = 0;
             var srcType = source.Type;
-            if (dstType.IsAbstract || !state.Ancestors.Add((srcType, dstType)))
-                return null; // the types form a cycle
+            if (dstType.IsAbstract || ++state.Objects > MaxDirectObjects ||
+                !state.Ancestors.Add((srcType, dstType))) // already an ancestor: the types form a cycle
+                return null;
 
             var srcProps = GetTypeProperties(srcType)
                               .Where(p => p.CanRead)
@@ -105,7 +124,18 @@ namespace ValueMapperUtility
                         return null;
 
                     state.HasNested = true;
-                    depth = Math.Max(depth, inner + (propSrc == propDst ? 0 : 1));
+                    var counted = propSrc != propDst;
+                    depth = Math.Max(depth, inner + (counted ? 1 : 0));
+
+                    // Differing types count towards MaxMappingDepth, also for anything a nested
+                    // constructor maps in turn
+                    if (counted)
+                    {
+                        var level = Expression.Field(null, MappingDepthField);
+                        mapped = Expression.TryFinally(
+                            Expression.Block(propDst, Expression.PreIncrementAssign(level), mapped),
+                            Expression.PreDecrementAssign(level));
+                    }
 
                     var value = Expression.Condition(
                         Expression.ReferenceEqual(nested, Expression.Constant(null, propSrc)),
@@ -122,13 +152,20 @@ namespace ValueMapperUtility
                 if (isAuto && propSrc == propDst &&
                     (propDst.IsValueType || propDst == StringType || propDst == ObjectType))
                 {
+                    if (++state.Properties > MaxDirectProperties)
+                        return null;
                     statements.Add(Expression.Call(destination, dst.GetSetMethod(true)!, Expression.Property(source, src)));
                     continue;
                 }
 
                 var assignment = BuildAssignment(source, destination, src, dst);
-                if (assignment != null)
-                    statements.Add(assignment);
+                if (assignment == null)
+                    continue;
+
+                if (!isAuto || (propSrc != propDst && !(IsBuiltInValue(propSrc) && IsBuiltInValue(propDst))) ||
+                    ++state.Properties > MaxDirectProperties)
+                    return null;
+                statements.Add(assignment);
             }
 
             state.Ancestors.Remove((srcType, dstType));
@@ -144,6 +181,15 @@ namespace ValueMapperUtility
             return Expression.TryCatch(
                 Expression.New(type),
                 Expression.Catch(error, Expression.Throw(Expression.New(wrap, error), type)));
+        }
+
+        // Types whose conversion runs framework code only
+        private static bool IsBuiltInValue(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return type.IsPrimitive || type.IsEnum || type == StringType || type == typeof(decimal) ||
+                   type == typeof(DateTime) || type == typeof(DateTimeOffset) ||
+                   type == typeof(TimeSpan) || type == typeof(Guid);
         }
 
         private static bool IsAutoAccessor(MethodInfo? accessor)

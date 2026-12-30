@@ -95,6 +95,17 @@ namespace ValueMapperUtility
             return false;
         }
 
+        // The delegate for a collection call to keep: flat pairs only, because whether a nested one
+        // may run depends on the thread and the depth at the time of each item
+        public static Func<TSource, TDestination>? ReusableDirect()
+        {
+            var direct = _direct;
+            return direct != null && !direct.HasNested &&
+                   direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion)
+                ? direct.Map
+                : null;
+        }
+
         // The second-tier delegate if it is current and may run here, otherwise null
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Func<TSource, TDestination>? CurrentDirect()
@@ -234,9 +245,11 @@ namespace ValueMapperUtility
             // A null source (MapToExistingList) keeps the guarded path
             if (ignoredProperties == null && source != null)
             {
-                hot ??= StaticMapper<TSource, TDestination>.CurrentDirect();
+                hot ??= StaticMapper<TSource, TDestination>.ReusableDirect();
                 if (hot != null)
                     return hot(source);
+                if (StaticMapper<TSource, TDestination>.TryMapDirect(source, out var mapped))
+                    return mapped;
             }
 
             return CreateGuarded(map, source, ignoredProperties);
@@ -345,7 +358,7 @@ namespace ValueMapperUtility
                     i => {
                         if (!typeof(TSource).IsValueType && array[i] == null)
                             throw new ArgumentNullException(nameof(list), $"Item at index {i} is null.");
-                        var hot = ignoredProperties == null ? StaticMapper<TSource, TDestination>.CurrentDirect() : null;
+                        Func<TSource, TDestination>? hot = null;
                         destinations[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref hot);
                     });
             }
