@@ -12,17 +12,6 @@ add a row under "Resolved".
 
 ---
 
-## Known limitation tracked on GitHub (not fixed in `main`)
-
-Issue #107 (fix proposed in PR #110, **not merged**): collection elements are lost when source
-and destination element types differ (`CreateCollectionMapping`, `CopyListWithConvert`).
-
-- `List<A>` to `List<B>` with complex element types yields a list of nulls.
-- Arrays or dictionaries with differing element or value types (e.g. `int[]` to `long[]`) are
-  set to null.
-
----
-
 ## Candidate defects (observed, not queued)
 
 Reproduced against the assessed commit with a throwaway console probe; no tests or GitHub
@@ -33,6 +22,10 @@ issues were created for them. Check open issues before promoting one.
 | An enum mapped to a different enum type gives the zero value | `BuildConverter` falls through to `Convert.ChangeType` |
 | A struct destination is returned unpopulated although `new()` allows it | setters receive the struct by value |
 | `MapToExistingList` appends a default object for a null item; `MapList` and `MapToArray` reject it | `MapToExistingList` |
+| A reference destination that is not a string, `object`, collection or mappable class (`Uri`, `Version`, interfaces, no parameterless constructor) is never assigned, yet the report lists it as mapped | `BuildAssignment` |
+| Narrowing dictionary keys out of range become 0 instead of nulling the dictionary | `CopyDictionaryWithConvert` |
+| A source with several `IEnumerable<T>` interfaces uses the first, not the matching one | `GetSourceElementType` |
+| A dictionary subclass mapped to an unrelated list yields `[null]` | `GetSourceElementType` |
 
 The XML doc of `ValueMapperMappingAttribute` says it has no effect on source properties, but
 `BuildMap` honours it there. The library also still emits nullable warnings (CS86xx/CS8714);
@@ -60,11 +53,12 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 | Topic | Resolution |
 |-------|------------|
+| Collection elements lost when element types differ | #110 |
 | CI ignored test failures | `build.yml` propagates the `dotnet test` exit code |
 | Non-atomic `StaticMapper.GetMap()` rebuild / lost `Clear` signal | Double-checked lock; `MarkCleared` takes the same lock |
 | `ClearCaches()` did not rebuild delegates | Global cache-version counter |
 | Dictionary properties reference-copied | `CopyDictionary` |
-| AutoMapper vulnerability warnings in Benchmark | Dependency removed |
+| AutoMapper vulnerability warnings in Benchmark | Removed, then re-added to the benchmark project only at 17.0.0 (#118) |
 | Silent failures: `Nullable<T>`, Guid, TimeSpan, same-type nested, array sharing | Fixed with regression tests |
 | `Nullable<T>` source to non-nullable destination not mapped | #111: value converted; null leaves the destination's initial value |
 | `GetMappingReport` listed write-only sources as mapped | #112: `CanRead` filter |

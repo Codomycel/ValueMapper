@@ -2066,5 +2066,105 @@ namespace UnitTestXUnitNet6
             Assert.Null(dest.Keys);
             Assert.Null(dest.Names);
         }
+
+        // Per-property failure rules of the compiled mapping delegate
+
+        public enum Shade { None, Dark }
+
+        public class FailingSource
+        {
+            public int ArgumentInt => throw new ArgumentException("argument");
+            public int InvalidInt => throw new InvalidOperationException("invalid");
+            public Guid ArgumentGuid => throw new ArgumentException("argument");
+            public int Id { get; set; }
+        }
+
+        public class ArgumentIntDto { public int ArgumentInt { get; set; } }
+        public class ArgumentNullableDto { public long? ArgumentInt { get; set; } }
+        public class SwallowedDto
+        {
+            public int InvalidInt { get; set; } = 5;
+            public Guid ArgumentGuid { get; set; }
+            public int Id { get; set; }
+        }
+
+        [Fact]
+        public void Map_GetterThrowsArgumentException_Propagates()
+        {
+            Assert.Throws<ArgumentException>(() => ValueMapper.Map<FailingSource, ArgumentIntDto>(new FailingSource()));
+            Assert.Throws<ArgumentException>(() => ValueMapper.Map<FailingSource, ArgumentNullableDto>(new FailingSource()));
+        }
+
+        [Fact]
+        public void Map_SwallowedPropertyFailures_LeaveOtherPropertiesMapped()
+        {
+            var dest = ValueMapper.Map<FailingSource, SwallowedDto>(new FailingSource { Id = 3 });
+
+            Assert.Equal(5, dest.InvalidInt);
+            Assert.Equal(Guid.Empty, dest.ArgumentGuid);
+            Assert.Equal(3, dest.Id);
+        }
+
+        public class CountingSource
+        {
+            public int Reads;
+            public int? Value { get { Reads++; return null; } }
+            public string Shade { get; set; }
+        }
+
+        public class CountingDto
+        {
+            public int Value { get; private set; } = 9;
+            public Shade Shade { get; private set; }
+        }
+
+        [Fact]
+        public void Map_NullableWithoutValueAndPrivateSetters_KeepsDefaultsAndReadsOnce()
+        {
+            var source = new CountingSource { Shade = "dark" };
+
+            var dest = ValueMapper.Map<CountingSource, CountingDto>(source);
+
+            Assert.Equal(9, dest.Value);
+            Assert.Equal(Shade.Dark, dest.Shade);
+            Assert.Equal(1, source.Reads);
+        }
+
+        [Fact]
+        public void Map_CompiledDelegateUsedConcurrently_MapsEveryObject()
+        {
+            var results = new CountingDto[2000];
+
+            System.Threading.Tasks.Parallel.For(0, results.Length,
+                i => results[i] = ValueMapper.Map<CountingSource, CountingDto>(new CountingSource { Shade = "dark" }));
+
+            Assert.All(results, r => Assert.Equal(Shade.Dark, r.Shade));
+        }
+
+        public class Links { public Uri Home { get; set; } public object Tag { get; set; } }
+        public class LinksDto { public Uri Home { get; set; } public object Tag { get; set; } }
+
+        [Fact]
+        public void Map_UnmappableReferenceProperty_IsLeftUnsetAndObjectIsAssigned()
+        {
+            var tag = new object();
+
+            var dest = ValueMapper.Map<Links, LinksDto>(new Links { Home = new Uri("https://example.invalid"), Tag = tag });
+
+            Assert.Null(dest.Home);
+            Assert.Same(tag, dest.Tag);
+        }
+
+        public class Grid { public int Id { get; set; } public int[,] Cells { get; set; } }
+        public class GridDto { public int Id { get; set; } public int[,] Cells { get; set; } }
+
+        [Fact]
+        public void Map_MultidimensionalArray_IsLeftUnsetAndOtherPropertiesMapped()
+        {
+            var dest = ValueMapper.Map<Grid, GridDto>(new Grid { Id = 7, Cells = new int[2, 2] });
+
+            Assert.Equal(7, dest.Id);
+            Assert.Null(dest.Cells);
+        }
     }
 }

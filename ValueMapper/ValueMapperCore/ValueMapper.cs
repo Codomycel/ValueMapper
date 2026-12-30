@@ -93,28 +93,6 @@ namespace ValueMapperUtility
     /// </summary>
     public static class ValueMapper
     {
-        // Struct to avoid allocating for property mappings
-        private struct MappingEntry<TSrc, TDst>
-        {
-            public readonly Delegate Getter;
-            public readonly Delegate Setter;
-            public readonly string Name;
-            public readonly Type DestType;
-            public readonly bool IsNullable;
-            // Set when a null source value must leave the destination property untouched
-            public Func<TSrc, bool>? HasValue;
-
-            public MappingEntry(string name, Delegate getter, Delegate setter, Type destType, bool isNullable)
-            {
-                Name = name;
-                Getter = getter;
-                Setter = setter;
-                DestType = destType;
-                IsNullable = isNullable;
-                HasValue = null;
-            }
-        }
-
         // Global cache-version counter. Incremented by ClearCaches() so that every
         // StaticMapper<TSrc,TDst>.GetMap() can detect the invalidation without a
         // shared registry of all type pairs.
@@ -467,8 +445,12 @@ namespace ValueMapperUtility
             var dstProps = GetTypeProperties(typeof(TDestination));
             var alwaysIgnore = GetTypeIgnored(typeof(TDestination));
 
-            // Use array for faster iteration
-            var mappings = new List<MappingEntry<TSource, TDestination>>();
+            // The whole mapping is compiled into one delegate: each property is read, converted
+            // and assigned directly, with no per-property type dispatch at run time.
+            var source = Expression.Parameter(typeof(TSource), "s");
+            var destination = Expression.Parameter(typeof(TDestination), "d");
+            var ignoredSet = Expression.Parameter(typeof(ISet<string>), "ignored");
+            var statements = new List<Expression>();
 
             foreach (var dst in dstProps)
             {
@@ -494,166 +476,33 @@ namespace ValueMapperUtility
                 if (src == null)
                     continue;
 
-                // Create strongly-typed getter and setter with appropriate conversion
-                var srcType = src.PropertyType;
-                var dstType = dst.PropertyType;
-
-                // Special case for string to enum mapping
-                if (dstType.IsEnum && srcType == typeof(string))
-                {
-                    // Create a getter for the source string property
-                    var srcParam = Expression.Parameter(typeof(TSource), "s");
-                    var srcPropExpr = Expression.Property(srcParam, src);
-                    var getterExpr = Expression.Lambda<Func<TSource, string>>(srcPropExpr, srcParam);
-                    var getter = getterExpr.Compile();
-
-                    // Create a setter for the destination enum property
-                    var dstParam = Expression.Parameter(typeof(TDestination), "d");
-                    var valParam = Expression.Parameter(typeof(object), "v");
-                    var setterExpr = Expression.Lambda<Action<TDestination, object>>(
-                        Expression.Call(
-                            dstParam,
-                            dst.GetSetMethod(true)!,
-                            Expression.Convert(valParam, dstType)
-                        ),
-                        dstParam,
-                        valParam
-                    );
-                    var setter = setterExpr.Compile();
-
-                    // Create a function that converts string to enum and handles exceptions
-                    Func<TSource, object> convertingGetter = source =>
-                    {
-                        string value = getter(source);
-
-                        if (string.IsNullOrEmpty(value))
-                            return Enum.ToObject(dstType, 0); // Default enum value
-
-                        // This will throw ArgumentException for invalid values
-                        return Enum.Parse(dstType, value, true);
-                    };
-
-                    // Add the mapping entry
-                    mappings.Add(new MappingEntry<TSource, TDestination>(
-                        dst.Name,
-                        convertingGetter,
-                        setter,
-                        dstType,
-                        false
-                    ));
-
-                    continue; // Skip the normal conversion process for this property
-                }
-
-                // Special case for collections
-                if (IsCollection(srcType) && IsCollection(dstType))
-                {
-                    // Handle List<T> by creating a new instance and copying items
-                    var mapping1 = CreateCollectionMapping<TSource, TDestination>(dst.Name, src, dst, srcType, dstType);
-                    if (mapping1.Getter != null && mapping1.Setter != null)
-                    {
-                        mappings.Add(mapping1);
-                        continue;
-                    }
-                }
-
-                // Check if this is a complex object that needs deep mapping.
-                // Same-type pairs are also deep-mapped; skipping them causes a delegate type
-                // mismatch in InvokeMappingObject (Func<TSrc,T> vs Func<TSrc,object>) that
-                // is silently swallowed, leaving the destination property always null.
-                if (IsComplexType(srcType) && IsComplexType(dstType))
-                {
-                    // Create deep mapping for complex objects
-                    var deepMapping = CreateDeepMapping<TSource, TDestination>(dst.Name, src, dst, srcType, dstType);
-                    if (deepMapping.Getter != null && deepMapping.Setter != null)
-                    {
-                        mappings.Add(deepMapping);
-                        continue;
-                    }
-                }
-
-                // Normal property mapping
-                var converter = CreateConverter(srcType, dstType);
-                if (converter == null)
+                var assignment = BuildAssignment<TSource>(source, destination, src, dst);
+                if (assignment == null)
                     continue;
 
-                // Compile getter
-                var parSrc = Expression.Parameter(typeof(TSource), "s");
-                var propExpr = Expression.Property(parSrc, src);
-
-                // Compile setter
-                var parDst = Expression.Parameter(typeof(TDestination), "d");
-                var parVal = Expression.Parameter(dstType, "v");
-                var setterCall = Expression.Call(parDst, dst.GetSetMethod(true)!, parVal);
-
-                // Get or create the conversion function
-                var isNullable = !IsNonNullable(dstType);
-
-                // Create strongly-typed property mapping via dynamic delegate creation
-                var mapping = CreatePropertyMapping<TSource, TDestination>(
-                    dst.Name,
-                    src,
-                    dst,
-                    srcType,
-                    dstType,
-                    parSrc,
-                    propExpr,
-                    parDst,
-                    parVal,
-                    setterCall,
-                    converter,
-                    isNullable
-                );
-
-                if (Nullable.GetUnderlyingType(srcType) != null && IsNonNullable(dstType))
-                {
-                    mapping.HasValue = Expression.Lambda<Func<TSource, bool>>(
-                        Expression.Property(propExpr, "HasValue"), parSrc).Compile();
-                }
-
-                mappings.Add(mapping);
+                statements.Add(Expression.IfThen(
+                    Expression.OrElse(
+                        Expression.ReferenceEqual(ignoredSet, Expression.Constant(null, typeof(ISet<string>))),
+                        Expression.Not(Expression.Call(ignoredSet, SetContains, Expression.Constant(dst.Name)))),
+                    assignment));
             }
 
-            // Convert to array for faster iteration
-            var mappingsArray = mappings.ToArray();
+            statements.Add(Expression.Empty());
 
-            Action<TSource, TDestination, ISet<string>?> map = (source, dest, ignored) =>
-            {
-                for (int i = 0; i < mappingsArray.Length; i++)
-                {
-                    ref readonly var mapping = ref mappingsArray[i];
-
-                    if (ignored != null && ignored.Contains(mapping.Name))
-                        continue;
-
-                    if (mapping.HasValue != null)
-                    {
-                        // Source getter failures are treated as in the invoke methods below
-                        try
-                        {
-                            if (!mapping.HasValue(source))
-                                continue;
-                        }
-                        catch (ArgumentException) { throw; }
-                        catch { continue; }
-                    }
-
-                    // Use type-specific delegates to avoid boxing/unboxing
-                    InvokeMapping(mapping, source, dest);
-                }
-            };
+            var map = Expression.Lambda<Action<TSource, TDestination, ISet<string>?>>(
+                Expression.Block(typeof(void), statements), source, destination, ignoredSet).Compile();
 
             // Flat mappings cannot take part in a cycle and are left untracked
             if (typeof(TSource).IsValueType || !srcProps.Values.Any(p => IsComplexType(p.PropertyType) || IsCollection(p.PropertyType)))
                 return map;
 
-            return (source, dest, ignored) =>
+            return (src, dest, ignored) =>
             {
                 var path = _mappingPath ??= new List<(object? Source, Type Destination)>();
-                path.Add((source, typeof(TDestination)));
+                path.Add((src, typeof(TDestination)));
                 try
                 {
-                    map(source, dest, ignored);
+                    map(src, dest, ignored);
                 }
                 finally
                 {
@@ -696,53 +545,92 @@ namespace ValueMapperUtility
             mapped[source] = destination;
         }
 
-        // Create mapping for collection properties
-        private static MappingEntry<TSource, TDestination> CreateCollectionMapping<TSource, TDestination>(
-            string name, PropertyInfo srcProp, PropertyInfo dstProp, Type srcType, Type dstType)
+        private static readonly MethodInfo SetContains =
+            typeof(ICollection<string>).GetMethod(nameof(ICollection<string>.Contains))!;
+
+        // Builds the statement that maps one source property onto one destination property,
+        // or returns null when the pair cannot be mapped.
+        private static Expression? BuildAssignment<TSource>(
+            ParameterExpression source, ParameterExpression destination, PropertyInfo src, PropertyInfo dst)
         {
-            // List<T>, Dictionary<TKey,TValue> and arrays are copied into new instances
-            var srcParam = Expression.Parameter(typeof(TSource), "s");
-            var copy = BuildCollectionCopy(Expression.Property(srcParam, srcProp), dstType);
-            if (copy != null)
+            var srcType = src.PropertyType;
+            var dstType = dst.PropertyType;
+            var read = Expression.Property(source, src);
+
+            Expression Assign(Expression value)
+                => Expression.Block(typeof(void), Expression.Call(destination, dst.GetSetMethod(true)!, value));
+
+            // List<T>, Dictionary<TKey,TValue> and arrays are copied into new instances;
+            // other collection types copy the reference
+            if (IsCollection(srcType) && IsCollection(dstType))
             {
-                var getter = Expression.Lambda<Func<TSource, object>>(
-                    Expression.Convert(copy, typeof(object)), srcParam).Compile();
-
-                var dstParam = Expression.Parameter(typeof(TDestination), "d");
-                var valueParam = Expression.Parameter(typeof(object), "v");
-                var setter = Expression.Lambda<Action<TDestination, object>>(
-                    Expression.Call(dstParam, dstProp.GetSetMethod(true)!,
-                        Expression.Convert(valueParam, dstType)),
-                    dstParam, valueParam).Compile();
-
-                return new MappingEntry<TSource, TDestination>(name, getter, setter, dstType, true);
+                var copy = BuildCollectionCopy(read, dstType)
+                    ?? Expression.Convert(read, typeof(object));
+                // Through object, so an incompatible copy (for example into int[,]) fails at run
+                // time inside the guard instead of while the map is built
+                return Guard(Assign(Expression.Convert(Expression.Convert(copy, typeof(object)), dstType)),
+                    rethrowArgument: true);
             }
 
-            // For other collection types, copy the reference
-            var srcParamDirect = Expression.Parameter(typeof(TSource), "s");
-            var srcPropExprDirect = Expression.Property(srcParamDirect, srcProp);
+            // Same-type pairs are deep-mapped too, so the destination never shares the instance
+            if (IsComplexType(srcType) && IsComplexType(dstType))
+            {
+                var getter = CreateDeepGetter<TSource>(src, srcType, dstType);
+                if (getter != null)
+                {
+                    var mapped = Expression.Invoke(Expression.Constant(getter), source);
+                    return Guard(Assign(Expression.Convert(mapped, dstType)), rethrowArgument: true);
+                }
+            }
 
-            var getterExprDirect = Expression.Lambda<Func<TSource, object>>(
-                Expression.Convert(srcPropExprDirect, typeof(object)),
-                srcParamDirect
-            );
-            var getterDirect = getterExprDirect.Compile();
+            // Other reference destinations (Uri, Version, interfaces, classes without a parameterless
+            // constructor) are left as constructed; see known-issues.md.
+            if (!dstType.IsValueType && dstType != StringType && dstType != ObjectType)
+                return null;
 
-            // Create a setter that assigns the collection reference
-            var dstParamDirect = Expression.Parameter(typeof(TDestination), "d");
-            var valueParamDirect = Expression.Parameter(typeof(object), "v");
-            var setterExprDirect = Expression.Lambda<Action<TDestination, object>>(
-                Expression.Call(
-                    dstParamDirect,
-                    dstProp.GetSetMethod(true)!,
-                    Expression.Convert(valueParamDirect, dstType)
-                ),
-                dstParamDirect, valueParamDirect
-            );
-            var setterDirect = setterExprDirect.Compile();
+            Delegate? converter = null;
+            if (srcType != dstType)
+            {
+                converter = CreateConverter(srcType, dstType);
+                if (converter == null)
+                    return null;
+            }
 
-            return new MappingEntry<TSource, TDestination>(
-                name, getterDirect, setterDirect, dstType, true);
+            Expression Converted(Expression value)
+                => converter == null
+                    ? value
+                    : Expression.Invoke(
+                        Expression.Constant(converter, typeof(Func<,>).MakeGenericType(srcType, dstType)), value);
+
+            // Failures are swallowed per property. ArgumentException (for example an invalid
+            // enum name) propagates, except for non-nullable enum and struct destinations
+            // converted from anything but a string.
+            bool rethrow = Nullable.GetUnderlyingType(dstType) != null
+                || !dstType.IsValueType
+                || (dstType.IsEnum ? srcType == typeof(string) : Type.GetTypeCode(dstType) != TypeCode.Object);
+
+            // A Nullable<T> source without a value leaves a non-nullable destination untouched
+            if (Nullable.GetUnderlyingType(srcType) != null && IsNonNullable(dstType))
+            {
+                var value = Expression.Variable(srcType, "v");
+                return Expression.Block(typeof(void), new[] { value },
+                    Guard(Expression.Block(typeof(void), Expression.Assign(value, read)), rethrowArgument: true),
+                    Expression.IfThen(
+                        Expression.Property(value, "HasValue"),
+                        Guard(Assign(Converted(value)), rethrow)));
+            }
+
+            return Guard(Assign(Converted(read)), rethrow);
+        }
+
+        private static Expression Guard(Expression body, bool rethrowArgument)
+        {
+            var swallow = Expression.Catch(typeof(Exception), Expression.Empty());
+            return rethrowArgument
+                ? Expression.TryCatch(body,
+                    Expression.Catch(typeof(ArgumentException), Expression.Rethrow(typeof(void))),
+                    swallow)
+                : Expression.TryCatch(body, swallow);
         }
 
         // Builds the expression that copies a source collection into a new List<T>, dictionary or
@@ -957,256 +845,6 @@ namespace ValueMapperUtility
             if (source == null)
                 return null;
             return new Dictionary<TKey, TValue>(source);
-        }
-
-        // Helper method to invoke the mapping delegates with their correct types
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void InvokeMapping<TSource, TDestination>(
-            in MappingEntry<TSource, TDestination> mapping,
-            TSource source,
-            TDestination dest)
-        {
-            // Nullable<T>: TypeCode.Object but getter is typed Func<TSrc,T?> not Func<TSrc,object>.
-            // Generic delegates are invariant so the cast in InvokeMappingObject would fail.
-            // Use DynamicInvoke which works regardless of the concrete delegate type.
-            if (Nullable.GetUnderlyingType(mapping.DestType) != null)
-            {
-                InvokeMappingNullable(mapping, source, dest);
-                return;
-            }
-
-            // For enums and complex types, use the object-based mapping
-            if (mapping.DestType.IsEnum || Type.GetTypeCode(mapping.DestType) == TypeCode.Object)
-            {
-                InvokeMappingObject(mapping, source, dest);
-                return;
-            }
-
-            // For primitive types, use type-specific mapping
-            switch (Type.GetTypeCode(mapping.DestType))
-            {
-                case TypeCode.Boolean:
-                    InvokeMappingTyped<TSource, TDestination, bool>(mapping, source, dest);
-                    break;
-                case TypeCode.Byte:
-                    InvokeMappingTyped<TSource, TDestination, byte>(mapping, source, dest);
-                    break;
-                case TypeCode.Char:
-                    InvokeMappingTyped<TSource, TDestination, char>(mapping, source, dest);
-                    break;
-                case TypeCode.DateTime:
-                    InvokeMappingTyped<TSource, TDestination, DateTime>(mapping, source, dest);
-                    break;
-                case TypeCode.Decimal:
-                    InvokeMappingTyped<TSource, TDestination, decimal>(mapping, source, dest);
-                    break;
-                case TypeCode.Double:
-                    InvokeMappingTyped<TSource, TDestination, double>(mapping, source, dest);
-                    break;
-                case TypeCode.Int16:
-                    InvokeMappingTyped<TSource, TDestination, short>(mapping, source, dest);
-                    break;
-                case TypeCode.Int32:
-                    InvokeMappingTyped<TSource, TDestination, int>(mapping, source, dest);
-                    break;
-                case TypeCode.Int64:
-                    InvokeMappingTyped<TSource, TDestination, long>(mapping, source, dest);
-                    break;
-                case TypeCode.SByte:
-                    InvokeMappingTyped<TSource, TDestination, sbyte>(mapping, source, dest);
-                    break;
-                case TypeCode.Single:
-                    InvokeMappingTyped<TSource, TDestination, float>(mapping, source, dest);
-                    break;
-                case TypeCode.String:
-                    InvokeMappingTyped<TSource, TDestination, string>(mapping, source, dest);
-                    break;
-                case TypeCode.UInt16:
-                    InvokeMappingTyped<TSource, TDestination, ushort>(mapping, source, dest);
-                    break;
-                case TypeCode.UInt32:
-                    InvokeMappingTyped<TSource, TDestination, uint>(mapping, source, dest);
-                    break;
-                case TypeCode.UInt64:
-                    InvokeMappingTyped<TSource, TDestination, ulong>(mapping, source, dest);
-                    break;
-                default:
-                    // For all other types, use the object-based mapping
-                    InvokeMappingObject(mapping, source, dest);
-                    break;
-            }
-        }
-
-        // Typed mapping for primitive types to avoid boxing
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void InvokeMappingTyped<TSource, TDestination, T>(
-            in MappingEntry<TSource, TDestination> mapping,
-            TSource source,
-            TDestination dest)
-        {
-            try
-            {
-                var getter = (Func<TSource, T>)mapping.Getter;
-                var value = getter(source);
-
-                // Skip null values for non-nullable destination types
-                if (value == null && !mapping.IsNullable)
-                    return;
-
-                var setter = (Action<TDestination, T>)mapping.Setter;
-                setter(dest, value!);
-            }
-            catch (ArgumentException)
-            {
-                // Rethrow ArgumentException (needed for enum conversion)
-                throw;
-            }
-            catch
-            {
-                // Silently fail on other conversion errors
-            }
-        }
-
-        // Object-based mapping for complex types
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void InvokeMappingObject<TSource, TDestination>(
-            in MappingEntry<TSource, TDestination> mapping,
-            TSource source,
-            TDestination dest)
-        {
-            try
-            {
-                object? value;
-                // For value-type destinations (e.g. Guid, TimeSpan, enums), a getter typed to the
-                // value type cannot be cast to Func<TSource,object>.
-                // Use DynamicInvoke to retrieve and box the value.
-                if (mapping.DestType.IsValueType && !(mapping.Getter is Func<TSource, object>))
-                {
-                    value = mapping.Getter.DynamicInvoke(source);
-                    if (value == null && !mapping.IsNullable)
-                        return;
-                    mapping.Setter.DynamicInvoke(dest, value);
-                    return;
-                }
-
-                var getter = (Func<TSource, object>)mapping.Getter;
-                value = getter(source);
-
-                // Skip null values for non-nullable destination types
-                if (value == null && !mapping.IsNullable)
-                    return;
-
-                var setter = (Action<TDestination, object>)mapping.Setter;
-                setter(dest, value!);
-            }
-            catch (ArgumentException)
-            {
-                // Rethrow ArgumentException (needed for enum conversion)
-                throw;
-            }
-            catch
-            {
-                // Silently fail on other conversion errors
-            }
-        }
-
-        // Nullable<T> mapping: DynamicInvoke works with any delegate type, bypassing invariance issues.
-        private static void InvokeMappingNullable<TSource, TDestination>(
-            in MappingEntry<TSource, TDestination> mapping,
-            TSource source,
-            TDestination dest)
-        {
-            try
-            {
-                var value = mapping.Getter.DynamicInvoke(source);
-                if (value == null && !mapping.IsNullable)
-                    return;
-                mapping.Setter.DynamicInvoke(dest, value);
-            }
-            catch (System.Reflection.TargetInvocationException tie) when (tie.InnerException is ArgumentException)
-            {
-                throw tie.InnerException;
-            }
-            catch (ArgumentException) { throw; }
-            catch { }
-        }
-
-        // Creates a strongly-typed property mapping
-        private static MappingEntry<TSource, TDestination> CreatePropertyMapping<TSource, TDestination>(
-            string name,
-            PropertyInfo src,
-            PropertyInfo dst,
-            Type srcType,
-            Type dstType,
-            ParameterExpression parSrc,
-            MemberExpression propExpr,
-            ParameterExpression parDst,
-            ParameterExpression parVal,
-            MethodCallExpression setterCall,
-            Delegate converter,
-            bool isNullable)
-        {
-            Delegate getter;
-            Delegate setter;
-
-            // Try to create a strongly-typed mapping with conversion
-            if (srcType == dstType)
-            {
-                // No conversion needed, direct property mapping
-                var getterExpr = Expression.Lambda(
-                    Expression.GetFuncType(typeof(TSource), dstType),
-                    propExpr,
-                    parSrc);
-
-                var setterExpr = Expression.Lambda(
-                    Expression.GetActionType(typeof(TDestination), dstType),
-                    setterCall,
-                    parDst,
-                    parVal);
-
-                getter = getterExpr.Compile();
-                setter = setterExpr.Compile();
-            }
-            else
-            {
-                // Need conversion, we'll handle it through our cached converters
-                var getterExpr = Expression.Lambda(
-                    Expression.GetFuncType(typeof(TSource), srcType),
-                    propExpr,
-                    parSrc);
-
-                var getterTyped = getterExpr.Compile();
-
-                // Create a getter that applies the conversion
-                var getterMethod = typeof(ValueMapper).GetMethod(nameof(CreateConvertingGetter),
-                    BindingFlags.NonPublic | BindingFlags.Static);
-
-                var genericGetterMethod = getterMethod!.MakeGenericMethod(
-                    typeof(TSource), srcType, dstType);
-
-                getter = (Delegate)genericGetterMethod.Invoke(null, new object[] { getterTyped, converter })!;
-
-                // Create the setter
-                var setterExpr = Expression.Lambda(
-                    Expression.GetActionType(typeof(TDestination), dstType),
-                    setterCall,
-                    parDst,
-                    parVal);
-
-                setter = setterExpr.Compile();
-            }
-
-            return new MappingEntry<TSource, TDestination>(
-                name, getter, setter, dstType, isNullable);
-        }
-
-        // Creates a getter that applies a conversion function
-        private static Func<TSource, TDest> CreateConvertingGetter<TSource, TSourceProp, TDest>(
-            Func<TSource, TSourceProp> getter,
-            Delegate converter)
-        {
-            var typedConverter = (Func<TSourceProp, TDest>)converter;
-            return source => typedConverter(getter(source));
         }
 
         // Builds a converter between two types using static generic caching
@@ -1504,9 +1142,8 @@ namespace ValueMapperUtility
             return dst;
         }
 
-        // Create deep mapping for complex nested objects
-        private static MappingEntry<TSource, TDestination> CreateDeepMapping<TSource, TDestination>(
-            string name, PropertyInfo srcProp, PropertyInfo dstProp, Type srcType, Type dstType)
+        // Creates the getter that deep-maps a complex nested object
+        private static Func<TSource, object>? CreateDeepGetter<TSource>(PropertyInfo srcProp, Type srcType, Type dstType)
         {
             // Create a getter that retrieves the source object
             var srcParam = Expression.Parameter(typeof(TSource), "s");
@@ -1535,9 +1172,7 @@ namespace ValueMapperUtility
             }
 
             if (mapMethod == null)
-            {
-                return new MappingEntry<TSource, TDestination>(name, null!, null!, dstType, true);
-            }
+                return null;
 
             Func<TSource, object> getter;
 
@@ -1607,20 +1242,7 @@ namespace ValueMapperUtility
                 };
             }
 
-            // Create setter for the destination property
-            var dstParam = Expression.Parameter(typeof(TDestination), "d");
-            var valueParam = Expression.Parameter(typeof(object), "v");
-            var setterExpr = Expression.Lambda<Action<TDestination, object>>(
-                Expression.Call(
-                    dstParam,
-                    dstProp.GetSetMethod(true)!,
-                    Expression.Convert(valueParam, dstType)
-                ),
-                dstParam, valueParam
-            );
-            var setter = setterExpr.Compile();
-
-            return new MappingEntry<TSource, TDestination>(name, getter, setter, dstType, true);
+            return getter;
         }
     }
 
