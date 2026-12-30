@@ -126,7 +126,8 @@ namespace ValueMapperUtility
                     // Copies of built-in values are the same statement as on the BuildMap path
                     if (HoldsBuiltInValues(propSrc) && HoldsBuiltInValues(propDst))
                     {
-                        var copy = BuildAssignment(source, destination, src, dst);
+                        var copy = BuildWideningListCopy(source, destination, src, dst)
+                            ?? BuildAssignment(source, destination, src, dst);
                         if (copy != null)
                             statements.Add(copy);
                         continue;
@@ -213,6 +214,57 @@ namespace ValueMapperUtility
             state.Ancestors.Remove((srcType, dstType));
             statements.Add(destination);
             return Expression.Block(dstType, new[] { destination }, statements);
+        }
+
+        // List<A> to List<B> where every A converts to B without loss: the loop is written out so
+        // that there is no converter call per element. Null for every other pair.
+        private static Expression? BuildWideningListCopy(
+            Expression source, Expression destination, PropertyInfo src, PropertyInfo dst)
+        {
+            if (!IsList(src.PropertyType) || !IsList(dst.PropertyType))
+                return null;
+
+            var srcElem = src.PropertyType.GetGenericArguments()[0];
+            var dstElem = dst.PropertyType.GetGenericArguments()[0];
+            if (!Widenings.TryGetValue(srcElem, out var targets) || Array.IndexOf(targets, dstElem) < 0)
+                return null;
+
+            var list = Expression.Variable(src.PropertyType, "list");
+            var result = Expression.Variable(dst.PropertyType, "result");
+            var getEnumerator = src.PropertyType.GetMethod(nameof(List<int>.GetEnumerator))!;
+            var items = Expression.Variable(getEnumerator.ReturnType, "items");
+            var done = Expression.Label("done");
+            var sized = dst.PropertyType.GetConstructor(new[] { typeof(int) })!;
+            var convert = typeof(Convert).GetMethod("To" + dstElem.Name, new[] { srcElem })!;
+
+            var loop = Expression.Block(typeof(void), new[] { items },
+                Expression.Assign(result, Expression.New(sized, Expression.Property(list, nameof(List<int>.Count)))),
+                Expression.Assign(items, Expression.Call(list, getEnumerator)),
+                Expression.Loop(
+                    Expression.IfThenElse(
+                        Expression.Call(items, nameof(List<int>.Enumerator.MoveNext), null),
+                        Expression.Call(result, dst.PropertyType.GetMethod(nameof(List<int>.Add))!,
+                            Expression.Call(convert, Expression.Property(items, nameof(List<int>.Enumerator.Current)))),
+                        Expression.Break(done)),
+                    done));
+
+            // A null source gives an empty list; a subclass may define its own enumeration
+            var copy = Expression.IfThenElse(
+                Expression.ReferenceEqual(list, Expression.Constant(null, src.PropertyType)),
+                Expression.Assign(result, Expression.New(dst.PropertyType)),
+                Expression.IfThenElse(
+                    Expression.Equal(
+                        Expression.Call(list, ObjectType.GetMethod(nameof(GetType))!),
+                        Expression.Constant(src.PropertyType, typeof(Type))),
+                    loop,
+                    Expression.Assign(result, CallHelper(nameof(CopyListWithConvert), new[] { srcElem, dstElem },
+                        Expression.Convert(list, typeof(IEnumerable<>).MakeGenericType(srcElem)),
+                        ElementConverter(srcElem, dstElem)))));
+
+            return Guard(Expression.Block(typeof(void), new[] { list, result },
+                Expression.Assign(list, Expression.Property(source, src)),
+                copy,
+                Expression.Call(destination, dst.GetSetMethod(true)!, result)), rethrowArgument: true);
         }
 
         private static bool HoldsBuiltInValues(Type type)
