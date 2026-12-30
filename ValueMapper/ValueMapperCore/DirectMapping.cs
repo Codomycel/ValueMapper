@@ -232,7 +232,13 @@ namespace ValueMapperUtility
                 return null;
             }
 
-            return Expression.Call(typeof(Convert).GetMethod("To" + dstType.Name, new[] { srcType })!, value);
+            var call = Expression.Call(typeof(Convert).GetMethod("To" + dstType.Name, new[] { srcType })!, value);
+
+            // Formatting consults the current culture, which can be user code; the cached
+            // converter yields null if it throws
+            return dstType == StringType
+                ? Expression.TryCatch(call, Expression.Catch(typeof(Exception), Expression.Default(StringType)))
+                : (Expression)call;
         }
 
         // Types whose conversion runs framework code only
