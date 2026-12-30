@@ -84,17 +84,27 @@ namespace ValueMapperUtility
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryMapDirect(TSource source, out TDestination destination)
         {
-            var direct = _direct;
-            if (direct != null &&
-                direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion) &&
-                (!direct.HasNested || ValueMapper.CanRunInlined(direct.Depth)))
+            var map = CurrentDirect();
+            if (map != null)
             {
-                destination = direct.Map(source);
+                destination = map(source);
                 return true;
             }
 
             destination = default!;
             return false;
+        }
+
+        // The second-tier delegate if it is current and may run here, otherwise null
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Func<TSource, TDestination>? CurrentDirect()
+        {
+            var direct = _direct;
+            return direct != null &&
+                   direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion) &&
+                   (!direct.HasNested || ValueMapper.CanRunInlined(direct.Depth))
+                ? direct.Map
+                : null;
         }
 
         // Counts uses of the first-tier mapping and compiles the second tier once a pair is hot.
@@ -214,14 +224,20 @@ namespace ValueMapperUtility
             return CreateGuarded(mapFunc, source, ignoredProperties);
         }
 
+        // Used by the collection APIs. The caller keeps the second-tier delegate in 'hot' so that
+        // it is looked up once per call rather than once per item.
         private static TDestination CreateMapped<TSource, TDestination>(
-            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties)
+            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties,
+            ref Func<TSource, TDestination>? hot)
             where TDestination : new()
         {
             // A null source (MapToExistingList) keeps the guarded path
-            if (ignoredProperties == null && source != null &&
-                StaticMapper<TSource, TDestination>.TryMapDirect(source, out var mapped))
-                return mapped;
+            if (ignoredProperties == null && source != null)
+            {
+                hot ??= StaticMapper<TSource, TDestination>.CurrentDirect();
+                if (hot != null)
+                    return hot(source);
+            }
 
             return CreateGuarded(map, source, ignoredProperties);
         }
@@ -307,11 +323,12 @@ namespace ValueMapperUtility
             if (array.Length < PARALLEL_THRESHOLD)
             {
                 int idx = 0;
+                Func<TSource, TDestination>? hot = null;
                 foreach (var item in array)
                 {
                     if (!typeof(TSource).IsValueType && item == null)
                         throw new ArgumentNullException(nameof(list), $"Item at index {idx} is null.");
-                    result.Add(CreateMapped(mapFunc, item, ignoredProperties));
+                    result.Add(CreateMapped(mapFunc, item, ignoredProperties, ref hot));
                     idx++;
                 }
                 return result;
@@ -328,7 +345,8 @@ namespace ValueMapperUtility
                     i => {
                         if (!typeof(TSource).IsValueType && array[i] == null)
                             throw new ArgumentNullException(nameof(list), $"Item at index {i} is null.");
-                        destinations[i] = CreateMapped(mapFunc, array[i], ignoredProperties);
+                        var hot = ignoredProperties == null ? StaticMapper<TSource, TDestination>.CurrentDirect() : null;
+                        destinations[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref hot);
                     });
             }
             catch (AggregateException ae)
@@ -352,9 +370,10 @@ namespace ValueMapperUtility
             if (destination == null) throw new ArgumentNullException(nameof(destination));
 
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            Func<TSource, TDestination>? hot = null;
             foreach (var item in source)
             {
-                destination.Add(CreateMapped(mapFunc, item, ignoredProperties));
+                destination.Add(CreateMapped(mapFunc, item, ignoredProperties, ref hot));
             }
         }
 
@@ -391,6 +410,9 @@ namespace ValueMapperUtility
             bool keepNulls = typeof(TSource) == typeof(TDestination) &&
                              (ignoredProperties == null || ignoredProperties.Count == 0);
 
+            // Shared by parallel workers: every writer stores the same delegate
+            Func<TSource, TDestination>? hot = null;
+
             void MapItem(int i)
             {
                 if (!typeof(TSource).IsValueType && array[i] == null)
@@ -398,7 +420,9 @@ namespace ValueMapperUtility
                     if (keepNulls) return;
                     throw new ArgumentNullException(nameof(source), $"Item at index {i} is null.");
                 }
-                result[i] = CreateMapped(mapFunc, array[i], ignoredProperties);
+                var current = hot;
+                result[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref current);
+                hot = current;
             }
 
             if (array.Length < PARALLEL_THRESHOLD)
