@@ -237,7 +237,9 @@ namespace ValueMapperUtility
             var srcElem = source.Type.GetGenericArguments()[0];
             var dstElem = dstType.GetGenericArguments()[0];
             if (srcElem == dstElem || srcElem.IsValueType || dstElem.IsValueType || dstElem.IsAssignableFrom(srcElem) ||
-                !IsComplexType(srcElem) || !IsComplexType(dstElem) || !state.ElementTypes.Add(dstElem))
+                !IsComplexType(srcElem) || !IsComplexType(dstElem) || !state.ElementTypes.Add(dstElem) ||
+                // An element could be an ancestor object, which the first tier resolves to null
+                state.Ancestors.Any(a => a.Item2 == dstElem))
                 return null;
 
             var item = Expression.Parameter(srcElem, "e");
@@ -262,19 +264,14 @@ namespace ValueMapperUtility
         // a repeated source instance maps to the same destination
         private static List<TDst> MapFlatElements<TSrc, TDst>(List<TSrc> source, Func<TSrc, TDst> map)
             where TSrc : class
-            where TDst : class
+            where TDst : class, new()
         {
             if (source == null)
                 return new List<TDst>();
 
-            // A subclass may define its own enumeration
+            // A subclass may define its own enumeration: map it exactly as the first tier does
             if (source.GetType() != typeof(List<TSrc>))
-            {
-                var items = new List<TSrc>();
-                foreach (var item in (IEnumerable<TSrc>)source)
-                    items.Add(item);
-                source = items;
-            }
+                return CopyTracked<TSrc, TDst>(source);
 
             var result = new List<TDst>(source.Count);
             Dictionary<object, TDst>? seen = null;
@@ -314,7 +311,8 @@ namespace ValueMapperUtility
                             seen.TryGetValue(item, out mapped);
                         }
 
-                        if (mapped == null)
+                        // The limit can change while elements are being constructed
+                        if (mapped == null && _mappingDepth <= MaxMappingDepth)
                         {
                             mapped = map(item);
                             seen?.Add(item, mapped);
@@ -331,6 +329,23 @@ namespace ValueMapperUtility
             }
 
             return result;
+        }
+
+        // CopyListWithConvert as a tracked root would run it
+        private static List<TDst> CopyTracked<TSrc, TDst>(IEnumerable<TSrc> source) where TDst : new()
+        {
+            var path = _mappingPath ??= new List<(object? Source, Type Destination)>();
+            path.Add((null, typeof(List<TDst>)));
+            try
+            {
+                return CopyListWithConvert<TSrc, TDst>(source, MapElement<TSrc, TDst>);
+            }
+            finally
+            {
+                path.RemoveAt(path.Count - 1);
+                if (path.Count == 0 && _mappedObjects != null)
+                    ReleaseMappedObjects();
+            }
         }
 
         // new T() inlined, reporting a failing constructor the way generic new() does
