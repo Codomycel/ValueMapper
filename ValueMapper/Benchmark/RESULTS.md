@@ -1,145 +1,180 @@
 # Measured results
 
-Measured at commit 514f5f0 (ValueMapperCore as of 4b4ff07) on one Windows 11 machine (Intel(R) Core(TM) Ultra 7 155H), .NET 8.0.31, BenchmarkDotNet 0.15.1, Release.
+Measured at commit c0ea867 on one Windows 11 machine (Intel(R) Core(TM) Ultra 7 155H), .NET 8.0.31, BenchmarkDotNet 0.15.1, Release.
 Competitors: AutoMapper 17.0.0, Mapster 7.4.0, Mapperly 4.2.1. Absolute times vary by machine; compare rows within one run.
 
-## Summary
+## Where ValueMapper stands (warm)
 
-- Warm flat, nested, deep, order, custom, conversion and bulk mapping are considerably slower than Mapster and Mapperly, and slower than AutoMapper except custom (level) and sequential bulk at 10,000.
-- Dictionaries are level with the manual baseline. Collections are level with AutoMapper and behind Mapster and Mapperly.
-- Cold start is lower than AutoMapper and Mapster, and far above Mapperly, which generates code at build time.
+| Scenario | ValueMapper | Fastest competitor | Manual | Verdict |
+|---|---:|---:|---:|---|
+| Concurrent flat | 7.9 ns | 8.8 ns (Mapster) | 9.0 ns | level (within noise) |
+| Two 50-entry dictionaries | 810 ns | 808 ns (Mapperly) | 796 ns | level |
+| Flat | 10.6 ns | 9.8 ns (Mapperly) | 9.7 ns | about 9% slower |
+| Renamed/ignored | 11.3 ns | 9.8 ns (Mapperly) | 9.7 ns | 16% slower |
+| Nested | 40 ns | 33 ns (Mapster) | 34 ns | 23% slower |
+| Five levels deep | 68 ns | 55 ns (Mapperly) | 58 ns | 22% slower |
+| Type conversions | 42 ns | 31 ns (Mapperly) | 38 ns | 33% slower |
+| Collections | 451 ns | 262 ns (Mapster) | 309 ns | 72% slower |
+| Order graph (list of objects) | 947 ns | 134 ns (Mapster) | 138 ns | 7x slower |
+| 1,000 items, sequential | 18.4 us | 11.4 us (Mapster) | 11.5 us | 61% slower |
+
+Cold start is lower than AutoMapper and Mapster and about 50x Mapperly, which generates code at build time.
+Parallel `MapList` uses several threads, so its elapsed time is not compared above.
+
+## Change in ValueMapper since the first baseline (4b4ff07)
+
+| Scenario | Before | After |
+|---|---:|---:|
+| Flat | 96 ns | 10.6 ns |
+| Renamed/ignored | 55 ns | 11.3 ns |
+| Type conversions | 1,862 ns / 688 B | 42 ns / 208 B |
+| Nested | 294 ns / 288 B | 40 ns / 208 B |
+| Five levels deep | 715 ns / 640 B | 68 ns / 480 B |
+| Order graph | 2,218 ns / 2,488 B | 947 ns / 2,080 B |
+| Collections | 725 ns / 3.35 KB | 451 ns / 1.56 KB |
+| 10,000 items, sequential | 1,001 us | 197 us |
+
+## Caveats
+
+- Hot type pairs switch to a second compiled method after 32 uses; warm figures measure that method
+  where the pair is eligible (all auto-properties, built-in conversions, no collections or cycles).
+- Cold-start and parallel rows are noisy on this machine. The cold tables below come from a repeat run
+  on the same commit; across runs ValueMapper's first mapping measured 20-34 ms, and alternating runs
+  against 944630d showed no difference.
+- Parallel `MapList` of 10,000 read 190 us in the main run and 124 us on repeat.
+
 
 ## Bulk
 
-| Method                       | Count | Mean         | Error      | StdDev      | Median     | Ratio | RatioSD | Gen0    | Gen1    | Gen2    | Allocated | Alloc Ratio |
-|----------------------------- |------ |-------------:|-----------:|------------:|-----------:|------:|--------:|--------:|--------:|--------:|----------:|------------:|
-| Manual                       | 100   |     1.268 μs |  0.0296 μs |   0.0841 μs |   1.234 μs |  1.00 |    0.09 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
-| ValueMapper_MapList_Parallel | 100   |    10.452 μs |  0.1928 μs |   0.1709 μs |  10.429 μs |  8.28 |    0.53 |  0.7019 |  0.0153 |       - |   8.72 KB |        1.11 |
-| ValueMapper_Sequential       | 100   |    10.563 μs |  0.2110 μs |   0.3158 μs |  10.542 μs |  8.36 |    0.57 |  0.6409 |  0.0153 |       - |   7.91 KB |        1.00 |
-| AutoMapper                   | 100   |     1.454 μs |  0.0254 μs |   0.0225 μs |   1.443 μs |  1.15 |    0.07 |  0.7477 |  0.0210 |       - |   9.17 KB |        1.17 |
-| Mapster                      | 100   |     1.101 μs |  0.0087 μs |   0.0072 μs |   1.100 μs |  0.87 |    0.05 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
-| Mapperly                     | 100   |     1.100 μs |  0.0063 μs |   0.0056 μs |   1.098 μs |  0.87 |    0.05 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
-|                              |       |              |            |             |            |       |         |         |         |         |           |             |
-| Manual                       | 1000  |    11.756 μs |  0.2275 μs |   0.4383 μs |  11.731 μs |  1.00 |    0.05 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
-| ValueMapper_MapList_Parallel | 1000  |    33.487 μs |  0.6536 μs |   0.8947 μs |  33.556 μs |  2.85 |    0.13 |  8.0566 |  1.8005 |       - |  96.79 KB |        1.24 |
-| ValueMapper_Sequential       | 1000  |    97.785 μs |  1.8874 μs |   2.8250 μs |  98.405 μs |  8.33 |    0.38 |  6.3477 |  1.0986 |       - |  78.22 KB |        1.00 |
-| AutoMapper                   | 1000  |    14.391 μs |  0.1151 μs |   0.1077 μs |  14.379 μs |  1.23 |    0.05 |  7.0496 |  1.4038 |       - |  86.52 KB |        1.11 |
-| Mapster                      | 1000  |    12.036 μs |  0.2383 μs |   0.4174 μs |  12.117 μs |  1.03 |    0.05 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
-| Mapperly                     | 1000  |    12.342 μs |  0.1233 μs |   0.1029 μs |  12.337 μs |  1.05 |    0.04 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
-|                              |       |              |            |             |            |       |         |         |         |         |           |             |
-| Manual                       | 10000 |   135.656 μs |  1.3885 μs |   1.2309 μs | 135.291 μs |  1.00 |    0.01 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
-| ValueMapper_MapList_Parallel | 10000 |   287.460 μs |  5.1589 μs |   5.7341 μs | 288.793 μs |  2.12 |    0.05 | 77.1484 | 43.4570 |       - |  940.6 KB |        1.20 |
-| ValueMapper_Sequential       | 10000 | 1,000.892 μs | 19.9926 μs |  27.3661 μs | 995.914 μs |  7.38 |    0.21 | 63.4766 | 23.4375 |       - | 781.38 KB |        1.00 |
-| AutoMapper                   | 10000 |   636.202 μs | 58.0920 μs | 169.4571 μs | 574.382 μs |  4.69 |    1.24 | 83.0078 | 82.0313 | 41.0156 | 959.47 KB |        1.23 |
-| Mapster                      | 10000 |   137.399 μs |  2.6803 μs |   2.0926 μs | 137.646 μs |  1.01 |    0.02 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
-| Mapperly                     | 10000 |   138.268 μs |  2.7442 μs |   5.3524 μs | 138.818 μs |  1.02 |    0.04 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
+| Method                       | Count | Mean       | Error      | StdDev      | Median     | Ratio | RatioSD | Gen0    | Gen1    | Gen2    | Allocated | Alloc Ratio |
+|----------------------------- |------ |-----------:|-----------:|------------:|-----------:|------:|--------:|--------:|--------:|--------:|----------:|------------:|
+| Manual                       | 100   |   1.127 μs |  0.0224 μs |   0.0591 μs |   1.103 μs |  1.00 |    0.07 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
+| ValueMapper_MapList_Parallel | 100   |   1.463 μs |  0.0085 μs |   0.0075 μs |   1.463 μs |  1.30 |    0.06 |  0.7114 |  0.0172 |       - |   8.72 KB |        1.11 |
+| ValueMapper_Sequential       | 100   |   1.783 μs |  0.0354 μs |   0.0639 μs |   1.781 μs |  1.59 |    0.09 |  0.6447 |  0.0153 |       - |   7.91 KB |        1.00 |
+| AutoMapper                   | 100   |   1.462 μs |  0.0109 μs |   0.0097 μs |   1.462 μs |  1.30 |    0.06 |  0.7477 |  0.0210 |       - |   9.17 KB |        1.17 |
+| Mapster                      | 100   |   1.109 μs |  0.0092 μs |   0.0076 μs |   1.107 μs |  0.99 |    0.05 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
+| Mapperly                     | 100   |   1.154 μs |  0.0118 μs |   0.0110 μs |   1.152 μs |  1.03 |    0.05 |  0.6409 |  0.0172 |       - |   7.87 KB |        1.00 |
+|                              |       |            |            |             |            |       |         |         |         |         |           |             |
+| Manual                       | 1000  |  11.481 μs |  0.2277 μs |   0.2960 μs |  11.593 μs |  1.00 |    0.04 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
+| ValueMapper_MapList_Parallel | 1000  |  14.076 μs |  0.1603 μs |   0.1499 μs |  14.136 μs |  1.23 |    0.03 |  8.2092 |  1.8616 |       - |  96.78 KB |        1.24 |
+| ValueMapper_Sequential       | 1000  |  18.374 μs |  0.3627 μs |   0.3881 μs |  18.390 μs |  1.60 |    0.05 |  6.3782 |  1.0681 |       - |  78.22 KB |        1.00 |
+| AutoMapper                   | 1000  |  13.893 μs |  0.2644 μs |   0.4700 μs |  13.747 μs |  1.21 |    0.05 |  7.0496 |  1.4038 |       - |  86.52 KB |        1.11 |
+| Mapster                      | 1000  |  11.440 μs |  0.0872 μs |   0.0728 μs |  11.433 μs |  1.00 |    0.03 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
+| Mapperly                     | 1000  |  11.950 μs |  0.2054 μs |   0.2109 μs |  11.948 μs |  1.04 |    0.03 |  6.3782 |  1.2054 |       - |  78.18 KB |        1.00 |
+|                              |       |            |            |             |            |       |         |         |         |         |           |             |
+| Manual                       | 10000 | 141.153 μs |  4.8226 μs |  13.6023 μs | 137.568 μs |  1.01 |    0.13 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
+| ValueMapper_MapList_Parallel | 10000 | 189.629 μs |  5.0408 μs |  14.8631 μs | 194.288 μs |  1.35 |    0.16 | 77.3926 | 41.5039 |       - | 940.54 KB |        1.20 |
+| ValueMapper_Sequential       | 10000 | 197.186 μs |  3.7099 μs |   7.9061 μs | 197.631 μs |  1.41 |    0.14 | 63.7207 | 24.4141 |       - | 781.34 KB |        1.00 |
+| AutoMapper                   | 10000 | 767.921 μs | 84.7623 μs | 249.9235 μs | 843.870 μs |  5.49 |    1.85 | 82.0313 | 80.0781 | 41.0156 | 959.47 KB |        1.23 |
+| Mapster                      | 10000 | 136.050 μs |  2.1123 μs |   3.0962 μs | 135.099 μs |  0.97 |    0.09 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
+| Mapperly                     | 10000 | 141.035 μs |  2.5744 μs |   2.2821 μs | 141.260 μs |  1.01 |    0.09 | 63.7207 | 24.4141 |       - |  781.3 KB |        1.00 |
 
 ## ColdFlat
 
 | Method      | Mean        | Error       | StdDev      | Ratio  | RatioSD | Allocated | Alloc Ratio |
 |------------ |------------:|------------:|------------:|-------:|--------:|----------:|------------:|
-| Manual      |    444.3 μs |    75.29 μs |    70.43 μs |   1.02 |    0.22 |     184 B |        1.00 |
-| ValueMapper | 28,039.2 μs | 1,183.31 μs | 1,106.87 μs |  64.48 |    9.53 |    1096 B |        5.96 |
-| AutoMapper  | 90,051.4 μs | 1,392.32 μs | 1,302.37 μs | 207.09 |   29.69 |     560 B |        3.04 |
-| Mapster     | 56,401.8 μs | 4,877.67 μs | 4,562.57 μs | 129.70 |   21.16 |     136 B |        0.74 |
-| Mapperly    |    385.6 μs |    26.10 μs |    24.41 μs |   0.89 |    0.14 |     472 B |        2.57 |
+| Manual      |    443.7 μs |    90.10 μs |    84.28 μs |   1.03 |    0.27 |     184 B |        1.00 |
+| ValueMapper | 22,523.3 μs | 1,124.41 μs | 1,051.78 μs |  52.51 |    9.94 |     136 B |        0.74 |
+| AutoMapper  | 90,675.3 μs | 4,666.38 μs | 4,364.93 μs | 211.41 |   40.08 |     272 B |        1.48 |
+| Mapster     | 58,324.6 μs | 2,237.35 μs | 2,092.82 μs | 135.98 |   25.42 |     184 B |        1.00 |
+| Mapperly    |    385.0 μs |    35.55 μs |    33.25 μs |   0.90 |    0.18 |     472 B |        2.57 |
 
 ## ColdNested
 
-| Method      | Mean        | Error        | StdDev       | Ratio  | RatioSD | Allocated | Alloc Ratio |
-|------------ |------------:|-------------:|-------------:|-------:|--------:|----------:|------------:|
-| Manual      |    397.0 μs |     66.45 μs |     62.16 μs |   1.02 |    0.21 |     608 B |        1.00 |
-| ValueMapper | 24,677.0 μs |  1,361.88 μs |  1,273.90 μs |  63.52 |    9.63 |    7568 B |       12.45 |
-| AutoMapper  | 84,139.6 μs | 10,760.76 μs | 10,065.62 μs | 216.59 |   40.00 |     696 B |        1.14 |
-| Mapster     | 49,464.7 μs |  2,153.89 μs |  2,014.75 μs | 127.33 |   18.89 |     608 B |        1.00 |
-| Mapperly    |    434.3 μs |     50.18 μs |     46.94 μs |   1.12 |    0.20 |     608 B |        1.00 |
+| Method      | Mean         | Error        | StdDev       | Ratio  | RatioSD | Allocated | Alloc Ratio |
+|------------ |-------------:|-------------:|-------------:|-------:|--------:|----------:|------------:|
+| Manual      |     505.6 μs |    156.07 μs |    145.99 μs |   1.08 |    0.44 |     272 B |        1.00 |
+| ValueMapper |  33,733.1 μs |  2,991.00 μs |  2,797.78 μs |  72.31 |   21.21 |     608 B |        2.24 |
+| AutoMapper  | 104,578.1 μs | 15,017.13 μs | 14,047.03 μs | 224.16 |   69.92 |     408 B |        1.50 |
+| Mapster     |  54,083.4 μs |  1,231.27 μs |  1,151.73 μs | 115.93 |   32.69 |     320 B |        1.18 |
+| Mapperly    |     503.7 μs |     61.89 μs |     57.90 μs |   1.08 |    0.33 |     272 B |        1.00 |
 
 ## Collection
 
-| Method      | Mean     | Error    | StdDev   | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
-|------------ |---------:|---------:|---------:|------:|--------:|-------:|-------:|----------:|------------:|
-| Manual      | 332.3 ns |  6.61 ns | 16.83 ns |  1.00 |    0.07 | 0.1273 |      - |   1.56 KB |        1.00 |
-| ValueMapper | 725.2 ns |  3.27 ns |  2.90 ns |  2.19 |    0.11 | 0.2728 | 0.0010 |   3.35 KB |        2.15 |
-| AutoMapper  | 710.1 ns |  6.81 ns |  6.37 ns |  2.14 |    0.11 | 0.2651 |      - |   3.25 KB |        2.08 |
-| Mapster     | 263.6 ns |  1.88 ns |  1.67 ns |  0.80 |    0.04 | 0.1273 |      - |   1.56 KB |        1.00 |
-| Mapperly    | 474.4 ns | 21.16 ns | 62.38 ns |  1.43 |    0.20 | 0.1307 | 0.0005 |    1.6 KB |        1.02 |
+| Method      | Mean     | Error    | StdDev   | Median   | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|------------ |---------:|---------:|---------:|---------:|------:|--------:|-------:|-------:|----------:|------------:|
+| Manual      | 308.9 ns |  5.66 ns | 10.50 ns | 305.8 ns |  1.00 |    0.05 | 0.1273 |      - |   1.56 KB |        1.00 |
+| ValueMapper | 451.2 ns | 18.45 ns | 52.95 ns | 426.1 ns |  1.46 |    0.18 | 0.1268 |      - |   1.56 KB |        1.00 |
+| AutoMapper  | 652.9 ns | 15.97 ns | 45.29 ns | 644.3 ns |  2.12 |    0.16 | 0.2651 |      - |   3.25 KB |        2.08 |
+| Mapster     | 262.0 ns |  5.28 ns | 12.46 ns | 259.4 ns |  0.85 |    0.05 | 0.1273 |      - |   1.56 KB |        1.00 |
+| Mapperly    | 382.9 ns |  7.08 ns |  9.45 ns | 381.9 ns |  1.24 |    0.05 | 0.1307 | 0.0005 |    1.6 KB |        1.02 |
 
 ## Concurrent
 
-| Method      | Mean      | Error     | StdDev    | Median    | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
-|------------ |----------:|----------:|----------:|----------:|------:|--------:|-------:|-------:|----------:|------------:|
-| Manual      |  9.599 ns | 0.3339 ns | 0.9845 ns |  9.651 ns |  1.01 |    0.15 | 0.0058 | 0.0003 |      72 B |        1.00 |
-| ValueMapper | 20.873 ns | 0.4085 ns | 0.6937 ns | 20.990 ns |  2.20 |    0.25 | 0.0058 | 0.0001 |      72 B |        1.00 |
-| AutoMapper  | 13.682 ns | 0.2713 ns | 0.7739 ns | 13.665 ns |  1.44 |    0.18 | 0.0058 | 0.0001 |      72 B |        1.00 |
-| Mapster     |  9.241 ns | 0.3400 ns | 1.0025 ns |  9.695 ns |  0.97 |    0.15 | 0.0058 | 0.0002 |      72 B |        1.00 |
-| Mapperly    |  8.873 ns | 0.4501 ns | 1.3271 ns |  8.968 ns |  0.93 |    0.17 | 0.0058 | 0.0002 |      72 B |        1.00 |
+| Method      | Mean      | Error     | StdDev    | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|------------ |----------:|----------:|----------:|------:|--------:|-------:|-------:|----------:|------------:|
+| Manual      |  8.963 ns | 0.4165 ns | 1.2280 ns |  1.02 |    0.21 | 0.0058 | 0.0003 |      72 B |        1.00 |
+| ValueMapper |  7.894 ns | 0.0900 ns | 0.0842 ns |  0.90 |    0.13 | 0.0058 | 0.0002 |      72 B |        1.00 |
+| AutoMapper  | 11.541 ns | 0.2301 ns | 0.5242 ns |  1.31 |    0.20 | 0.0058 | 0.0001 |      72 B |        1.00 |
+| Mapster     |  8.823 ns | 0.3415 ns | 1.0071 ns |  1.00 |    0.19 | 0.0058 | 0.0003 |      72 B |        1.00 |
+| Mapperly    |  9.191 ns | 0.3464 ns | 1.0160 ns |  1.05 |    0.19 | 0.0058 | 0.0003 |      72 B |        1.00 |
 
 ## Conversion
 
-| Method      | Mean        | Error     | StdDev     | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
-|------------ |------------:|----------:|-----------:|------:|--------:|-------:|----------:|------------:|
-| Manual      |    51.24 ns |  3.456 ns |  10.080 ns |  1.04 |    0.30 | 0.0166 |     208 B |        1.00 |
-| ValueMapper | 1,862.28 ns | 99.627 ns | 289.037 ns | 37.81 |    9.71 | 0.0534 |     688 B |        3.31 |
-| AutoMapper  |    92.63 ns |  3.308 ns |   9.492 ns |  1.88 |    0.43 | 0.0166 |     208 B |        1.00 |
-| Mapster     |    34.44 ns |  0.662 ns |   0.680 ns |  0.70 |    0.14 | 0.0147 |     184 B |        0.88 |
-| Mapperly    |    32.82 ns |  0.576 ns |   0.729 ns |  0.67 |    0.14 | 0.0147 |     184 B |        0.88 |
+| Method      | Mean     | Error    | StdDev   | Median   | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|------------ |---------:|---------:|---------:|---------:|------:|--------:|-------:|----------:|------------:|
+| Manual      | 37.94 ns | 0.806 ns | 1.076 ns | 37.93 ns |  1.00 |    0.04 | 0.0166 |     208 B |        1.00 |
+| ValueMapper | 41.54 ns | 0.880 ns | 1.344 ns | 41.66 ns |  1.10 |    0.05 | 0.0166 |     208 B |        1.00 |
+| AutoMapper  | 80.66 ns | 1.658 ns | 3.031 ns | 79.04 ns |  2.13 |    0.10 | 0.0166 |     208 B |        1.00 |
+| Mapster     | 32.15 ns | 0.388 ns | 0.303 ns | 32.11 ns |  0.85 |    0.02 | 0.0147 |     184 B |        0.88 |
+| Mapperly    | 31.35 ns | 0.518 ns | 0.459 ns | 31.20 ns |  0.83 |    0.03 | 0.0147 |     184 B |        0.88 |
 
 ## Custom
 
 | Method      | Mean      | Error     | StdDev    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
 |------------ |----------:|----------:|----------:|------:|--------:|-------:|----------:|------------:|
-| Manual      | 10.355 ns | 0.2627 ns | 0.5929 ns |  1.00 |    0.08 | 0.0038 |      48 B |        1.00 |
-| ValueMapper | 54.849 ns | 0.4127 ns | 0.3659 ns |  5.31 |    0.32 | 0.0038 |      48 B |        1.00 |
-| AutoMapper  | 59.259 ns | 0.9740 ns | 0.9110 ns |  5.74 |    0.35 | 0.0038 |      48 B |        1.00 |
-| Mapster     |  9.836 ns | 0.2226 ns | 0.3121 ns |  0.95 |    0.06 | 0.0038 |      48 B |        1.00 |
-| Mapperly    |  9.666 ns | 0.2192 ns | 0.1943 ns |  0.94 |    0.06 | 0.0038 |      48 B |        1.00 |
+| Manual      |  9.665 ns | 0.2440 ns | 0.3576 ns |  1.00 |    0.05 | 0.0038 |      48 B |        1.00 |
+| ValueMapper | 11.324 ns | 0.1858 ns | 0.1738 ns |  1.17 |    0.05 | 0.0038 |      48 B |        1.00 |
+| AutoMapper  | 57.268 ns | 1.1656 ns | 1.2955 ns |  5.93 |    0.26 | 0.0038 |      48 B |        1.00 |
+| Mapster     | 11.029 ns | 0.2679 ns | 0.2867 ns |  1.14 |    0.05 | 0.0038 |      48 B |        1.00 |
+| Mapperly    |  9.757 ns | 0.1208 ns | 0.1130 ns |  1.01 |    0.04 | 0.0038 |      48 B |        1.00 |
 
 ## Deep
 
-| Method      | Mean      | Error     | StdDev     | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
-|------------ |----------:|----------:|-----------:|------:|--------:|-------:|----------:|------------:|
-| Manual      |  63.77 ns |  2.173 ns |   6.236 ns |  1.01 |    0.14 | 0.0381 |     480 B |        1.00 |
-| ValueMapper | 715.24 ns | 39.321 ns | 114.702 ns | 11.32 |    2.10 | 0.0505 |     640 B |        1.33 |
-| AutoMapper  | 122.09 ns |  4.284 ns |  12.291 ns |  1.93 |    0.26 | 0.0381 |     480 B |        1.00 |
-| Mapster     |  63.41 ns |  1.626 ns |   4.742 ns |  1.00 |    0.12 | 0.0381 |     480 B |        1.00 |
-| Mapperly    |  76.91 ns |  3.243 ns |   9.563 ns |  1.22 |    0.19 | 0.0381 |     480 B |        1.00 |
+| Method      | Mean      | Error    | StdDev   | Median    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|------------ |----------:|---------:|---------:|----------:|------:|--------:|-------:|----------:|------------:|
+| Manual      |  57.84 ns | 1.193 ns | 3.142 ns |  56.72 ns |  1.00 |    0.07 | 0.0381 |     480 B |        1.00 |
+| ValueMapper |  67.86 ns | 0.981 ns | 0.870 ns |  67.65 ns |  1.18 |    0.06 | 0.0381 |     480 B |        1.00 |
+| AutoMapper  | 109.82 ns | 2.241 ns | 4.527 ns | 110.95 ns |  1.90 |    0.12 | 0.0381 |     480 B |        1.00 |
+| Mapster     |  56.69 ns | 1.008 ns | 0.990 ns |  56.82 ns |  0.98 |    0.05 | 0.0382 |     480 B |        1.00 |
+| Mapperly    |  55.40 ns | 0.581 ns | 0.515 ns |  55.29 ns |  0.96 |    0.05 | 0.0382 |     480 B |        1.00 |
 
 ## Dictionary
 
 | Method      | Mean       | Error    | StdDev    | Median     | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
 |------------ |-----------:|---------:|----------:|-----------:|------:|--------:|-------:|-------:|----------:|------------:|
-| Manual      |   888.4 ns | 22.03 ns |  61.05 ns |   886.8 ns |  1.00 |    0.10 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
-| ValueMapper |   948.7 ns | 38.82 ns | 113.24 ns |   904.0 ns |  1.07 |    0.15 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
-| AutoMapper  | 3,845.9 ns | 55.49 ns |  46.34 ns | 3,857.4 ns |  4.35 |    0.29 | 0.7477 | 0.0153 |   9.22 KB |        2.51 |
-| Mapster     | 2,279.9 ns | 95.02 ns | 274.16 ns | 2,192.1 ns |  2.58 |    0.35 | 0.5341 | 0.0076 |   6.55 KB |        1.79 |
-| Mapperly    |   754.7 ns | 15.11 ns |  31.87 ns |   756.5 ns |  0.85 |    0.07 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
+| Manual      |   796.2 ns | 15.17 ns |  41.27 ns |   776.6 ns |  1.00 |    0.07 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
+| ValueMapper |   810.0 ns | 12.64 ns |   9.87 ns |   808.2 ns |  1.02 |    0.05 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
+| AutoMapper  | 3,352.7 ns | 66.89 ns | 143.99 ns | 3,310.0 ns |  4.22 |    0.28 | 0.7515 | 0.0153 |   9.22 KB |        2.51 |
+| Mapster     | 2,148.5 ns | 41.09 ns |  38.43 ns | 2,145.3 ns |  2.71 |    0.14 | 0.5341 | 0.0076 |   6.55 KB |        1.79 |
+| Mapperly    |   808.4 ns | 14.47 ns |  12.82 ns |   810.4 ns |  1.02 |    0.05 | 0.2995 | 0.0019 |   3.67 KB |        1.00 |
 
 ## Flat
 
 | Method      | Mean      | Error     | StdDev    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
 |------------ |----------:|----------:|----------:|------:|--------:|-------:|----------:|------------:|
-| Manual      | 10.068 ns | 0.2386 ns | 0.2116 ns |  1.00 |    0.03 | 0.0057 |      72 B |        1.00 |
-| ValueMapper | 96.338 ns | 1.8428 ns | 3.8058 ns |  9.57 |    0.42 | 0.0057 |      72 B |        1.00 |
-| AutoMapper  | 59.003 ns | 0.9196 ns | 0.7679 ns |  5.86 |    0.14 | 0.0057 |      72 B |        1.00 |
-| Mapster     | 10.294 ns | 0.2592 ns | 0.5055 ns |  1.02 |    0.05 | 0.0057 |      72 B |        1.00 |
-| Mapperly    |  9.925 ns | 0.2445 ns | 0.3180 ns |  0.99 |    0.04 | 0.0057 |      72 B |        1.00 |
+| Manual      |  9.743 ns | 0.2416 ns | 0.4294 ns |  1.00 |    0.06 | 0.0057 |      72 B |        1.00 |
+| ValueMapper | 10.648 ns | 0.2612 ns | 0.2566 ns |  1.10 |    0.06 | 0.0057 |      72 B |        1.00 |
+| AutoMapper  | 56.296 ns | 0.6650 ns | 0.5553 ns |  5.79 |    0.27 | 0.0057 |      72 B |        1.00 |
+| Mapster     | 10.142 ns | 0.2387 ns | 0.2233 ns |  1.04 |    0.05 | 0.0057 |      72 B |        1.00 |
+| Mapperly    |  9.765 ns | 0.2457 ns | 0.4616 ns |  1.00 |    0.07 | 0.0057 |      72 B |        1.00 |
 
 ## Nested
 
-| Method      | Mean      | Error    | StdDev    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
-|------------ |----------:|---------:|----------:|------:|--------:|-------:|----------:|------------:|
-| Manual      |  32.48 ns | 0.659 ns |  0.584 ns |  1.00 |    0.02 | 0.0166 |     208 B |        1.00 |
-| ValueMapper | 293.83 ns | 5.914 ns | 16.289 ns |  9.05 |    0.52 | 0.0229 |     288 B |        1.38 |
-| AutoMapper  |  90.60 ns | 1.800 ns |  2.582 ns |  2.79 |    0.09 | 0.0166 |     208 B |        1.00 |
-| Mapster     |  34.29 ns | 0.694 ns |  1.121 ns |  1.06 |    0.04 | 0.0166 |     208 B |        1.00 |
-| Mapperly    |  37.89 ns | 0.735 ns |  1.187 ns |  1.17 |    0.04 | 0.0166 |     208 B |        1.00 |
+| Method      | Mean     | Error    | StdDev   | Median   | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|------------ |---------:|---------:|---------:|---------:|------:|--------:|-------:|----------:|------------:|
+| Manual      | 33.78 ns | 0.707 ns | 1.947 ns | 33.41 ns |  1.00 |    0.08 | 0.0166 |     208 B |        1.00 |
+| ValueMapper | 40.31 ns | 0.663 ns | 0.588 ns | 40.10 ns |  1.20 |    0.07 | 0.0166 |     208 B |        1.00 |
+| AutoMapper  | 82.48 ns | 1.694 ns | 3.927 ns | 82.20 ns |  2.45 |    0.17 | 0.0166 |     208 B |        1.00 |
+| Mapster     | 32.90 ns | 0.444 ns | 0.394 ns | 32.92 ns |  0.98 |    0.05 | 0.0166 |     208 B |        1.00 |
+| Mapperly    | 33.74 ns | 0.686 ns | 1.201 ns | 33.18 ns |  1.00 |    0.06 | 0.0166 |     208 B |        1.00 |
 
 ## Order
 
-| Method      | Mean       | Error    | StdDev   | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
-|------------ |-----------:|---------:|---------:|------:|--------:|-------:|----------:|------------:|
-| Manual      |   131.7 ns |  2.71 ns |  7.33 ns |  1.00 |    0.08 | 0.0694 |     872 B |        1.00 |
-| ValueMapper | 2,217.6 ns | 35.49 ns | 29.64 ns | 16.88 |    0.93 | 0.1945 |    2488 B |        2.85 |
-| AutoMapper  |   246.5 ns |  4.73 ns |  5.06 ns |  1.88 |    0.11 | 0.0844 |    1064 B |        1.22 |
-| Mapster     |   139.4 ns |  2.82 ns |  4.71 ns |  1.06 |    0.07 | 0.0694 |     872 B |        1.00 |
-| Mapperly    |   155.2 ns |  3.00 ns |  6.00 ns |  1.18 |    0.08 | 0.0725 |     912 B |        1.05 |
+| Method      | Mean     | Error    | StdDev   | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|------------ |---------:|---------:|---------:|------:|--------:|-------:|-------:|----------:|------------:|
+| Manual      | 138.3 ns |  2.81 ns |  7.15 ns |  1.00 |    0.07 | 0.0694 |      - |     872 B |        1.00 |
+| ValueMapper | 946.6 ns | 10.95 ns | 10.25 ns |  6.86 |    0.35 | 0.1650 | 0.0010 |    2080 B |        2.39 |
+| AutoMapper  | 245.4 ns |  4.69 ns |  4.60 ns |  1.78 |    0.09 | 0.0844 |      - |    1064 B |        1.22 |
+| Mapster     | 134.1 ns |  0.78 ns |  0.65 ns |  0.97 |    0.05 | 0.0694 |      - |     872 B |        1.00 |
+| Mapperly    | 138.1 ns |  1.44 ns |  1.35 ns |  1.00 |    0.05 | 0.0725 |      - |     912 B |        1.05 |

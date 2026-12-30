@@ -1,7 +1,7 @@
 # ValueMapper — Architecture
 
-**Assessed commit**: `a8d9f39`
-**Source file**: `ValueMapper/ValueMapperCore/ValueMapper.cs` (public API list: see `CLAUDE.md`)
+**Assessed commit**: `c0ea867`
+**Source files**: `ValueMapper/ValueMapperCore/ValueMapper.cs`, `DirectMapping.cs` (public API list: see `CLAUDE.md`)
 
 ## Execution flow
 
@@ -9,8 +9,9 @@
 Map<TSrc,TDst>(source, ignored)
   null guard -> ArgumentNullException
   same type and no ignored set -> return source (reference fast path)
+  no ignored set and a current second-tier delegate -> return it (one static read)
   StaticMapper<TSrc,TDst>.GetMap()      cached Action<TSrc,TDst,ISet<string>?>
-  new TDst(); action(source, dest, ignored)
+  CountUse(); new TDst(); action(source, dest, ignored)
     one compiled expression tree per pair; for each destination property:
       skip if the name is in the ignored set
       HasValue false (null T? into non-nullable) -> destination left untouched
@@ -39,6 +40,16 @@ else attribute on a source property. Then, in order:
    TimeSpan with string, numeric/string (compiled
    `Convert.ToXxx`), then `Convert.ChangeType`.
 
+## Second tier (`DirectMapping.cs`, #126)
+
+After 32 uses `BuildDirect` compiles `Func<TSrc,TDst>`: inlined constructor, unguarded
+auto-property copies, never-failing conversions written out, acyclic nested objects inlined.
+It must give the same results and exceptions as `BuildMap`; **change both together**.
+Eligible only when no user code can run inside (auto-properties, conversions between built-in
+values), with no collections, cycles, abstract or struct destination, and at most 16 objects /
+256 properties. Nested differing types still count towards `MaxMappingDepth`. Test any change
+by mapping a pair more than 32 times and comparing with the first result.
+
 ## Caches
 
 | Cache | Invalidation |
@@ -54,3 +65,20 @@ first inner exception instead of `AggregateException`. Both reject null items (`
 them for identical types with no ignore set). `MapToExistingList` is sequential.
 The `afterMap` overload of `MapList` invokes callbacks sequentially after mapping.
 Behavioural limits are listed in `known-issues.md`.
+
+## Performance history (#11)
+
+Done: compiled per-pair delegate (#116), direct nested calls (#117), presized collection
+copies (#122), single ignored-set branch (#124). Numbers: `ValueMapper/Benchmark/RESULTS.md`.
+
+Tried and rejected:
+- Removing per-property `try` regions from the existing delegate alone: no measurable gain.
+- Judge a single benchmark run cautiously: one flat run read 38 ns against 26 ns twice.
+- The first cold-start process after a build is an outlier (about 130 ms); compare medians.
+- Conversions scenario and `Map` overhead: most of the gap was shared-generic static lookups;
+  keeping `Map` small and `AggressiveInlining` removed it (#127). Keep it inlinable.
+- Compiled constructor guard: no measurable cost, kept.
+- Inlining the per-item `CreateMapped` helper in collection loops: no measurable gain.
+
+Open: #128 collections, #129 object lists, #130 conversions, #131 cold start.
+
