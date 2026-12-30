@@ -158,6 +158,16 @@ namespace ValueMapperUtility
                     continue;
                 }
 
+                // Conversions that cannot throw are written out, without converter call or guard
+                var converted = isAuto ? InlineConversion(Expression.Property(source, src), propDst) : null;
+                if (converted != null)
+                {
+                    if (++state.Properties > MaxDirectProperties)
+                        return null;
+                    statements.Add(Expression.Call(destination, dst.GetSetMethod(true)!, converted));
+                    continue;
+                }
+
                 var assignment = BuildAssignment(source, destination, src, dst);
                 if (assignment == null)
                     continue;
@@ -181,6 +191,48 @@ namespace ValueMapperUtility
             return Expression.TryCatch(
                 Expression.New(type),
                 Expression.Catch(error, Expression.Throw(Expression.New(wrap, error), type)));
+        }
+
+        // Lossless numeric conversions: the Convert method the cached converter would call cannot throw
+        private static readonly Dictionary<Type, Type[]> Widenings = new Dictionary<Type, Type[]>
+        {
+            [typeof(byte)] = new[] { typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(sbyte)] = new[] { typeof(short), typeof(int), typeof(long), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(short)] = new[] { typeof(int), typeof(long), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(ushort)] = new[] { typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(int)] = new[] { typeof(long), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(uint)] = new[] { typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal) },
+            [typeof(long)] = new[] { typeof(float), typeof(double), typeof(decimal) },
+            [typeof(ulong)] = new[] { typeof(float), typeof(double), typeof(decimal) },
+            [typeof(float)] = new[] { typeof(double) },
+            [typeof(decimal)] = new[] { typeof(float), typeof(double) }
+        };
+
+        // The same value the cached converter would produce, for conversions that cannot fail;
+        // null for every other pair
+        private static Expression? InlineConversion(Expression value, Type dstType)
+        {
+            var srcType = value.Type;
+            if (srcType == dstType)
+                return null;
+
+            if (Nullable.GetUnderlyingType(dstType) == srcType)
+                return Expression.Convert(value, dstType);
+
+            if (dstType == StringType)
+            {
+                if (srcType.IsEnum || srcType == typeof(Guid) || srcType == typeof(TimeSpan))
+                    return Expression.Call(value, srcType.GetMethod(nameof(ToString), Type.EmptyTypes)
+                        ?? ObjectType.GetMethod(nameof(ToString))!);
+                if (!Widenings.ContainsKey(srcType))
+                    return null;
+            }
+            else if (!Widenings.TryGetValue(srcType, out var targets) || Array.IndexOf(targets, dstType) < 0)
+            {
+                return null;
+            }
+
+            return Expression.Call(typeof(Convert).GetMethod("To" + dstType.Name, new[] { srcType })!, value);
         }
 
         // Types whose conversion runs framework code only
