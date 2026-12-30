@@ -923,8 +923,17 @@ namespace ValueMapperUtility
         {
             if (source == null || convert == null) return new List<TDst>();
             var result = source.TryGetNonEnumeratedCount(out var count) ? new List<TDst>(count) : new List<TDst>();
-            foreach (var item in source)
-                result.Add(convert(item));
+            if (source is List<TSrc> list)
+            {
+                // Same enumeration rules, without the interface calls
+                foreach (var item in list)
+                    result.Add(convert(item));
+            }
+            else
+            {
+                foreach (var item in source)
+                    result.Add(convert(item));
+            }
             return result;
         }
 
