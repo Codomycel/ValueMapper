@@ -113,7 +113,8 @@ namespace ValueMapperUtility
             var direct = _direct;
             return direct != null &&
                    direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion) &&
-                   (!direct.HasNested || ValueMapper.CanRunInlined(direct.Depth))
+                   (!direct.HasNested || ValueMapper.CanRunInlined(direct.Depth)) &&
+                   (!direct.HasElements || ValueMapper.IsRootOperation)
                 ? direct.Map
                 : null;
         }

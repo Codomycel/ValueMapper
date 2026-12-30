@@ -12,19 +12,21 @@ namespace ValueMapperUtility
     // constructor inlined, no guard around copies that cannot throw and nested objects inlined.
     // It is compiled only after a pair has been used repeatedly, so first-call cost is unchanged.
     // Results and exceptions must match the BuildMap path. A pair is eligible only if no user code
-    // other than destination constructors can run inside it (auto-properties and conversions
-    // between built-in values), because cycle tracking is not maintained here.
+    // other than destination constructors can run inside it (auto-properties, conversions between
+    // built-in values, collections of those and lists of flat objects), because cycle tracking is not maintained here.
     internal sealed class DirectMapper<TSource, TDestination>
     {
         public readonly Func<TSource, TDestination> Map;
         public readonly bool HasNested;
+        public readonly bool HasElements; // lists of objects: only as the root of an operation
         public readonly int Depth; // cross-type nesting levels counted by MaxMappingDepth
         public readonly int Version; // global cache version it was built for
 
-        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, int version)
+        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, bool hasElements, int depth, int version)
         {
             Map = map;
             HasNested = hasNested;
+            HasElements = hasElements;
             Depth = depth;
             Version = version;
         }
@@ -44,7 +46,9 @@ namespace ValueMapperUtility
         private sealed class DirectState
         {
             public readonly HashSet<(Type, Type)> Ancestors = new HashSet<(Type, Type)>();
+            public readonly HashSet<Type> ElementTypes = new HashSet<Type>();
             public bool HasNested;
+            public bool InElement; // no lists of objects inside one, so compilation cannot recurse
             public int Objects;
             public int Properties;
         }
@@ -53,6 +57,10 @@ namespace ValueMapperUtility
         // equivalent outside collection elements and within the depth limit.
         internal static bool CanRunInlined(int depth)
             => _elementDepth == 0 && _mappingDepth + depth <= MaxMappingDepth;
+
+        // Lists of objects share instances across one root operation, which the compiled
+        // delegate can only honour when nothing has been tracked before it
+        internal static bool IsRootOperation => _mappingPath == null || _mappingPath.Count == 0;
 
         // Returns null when the pair is not eligible.
         internal static DirectMapper<TSource, TDestination>? BuildDirect<TSource, TDestination>(int version)
@@ -69,7 +77,8 @@ namespace ValueMapperUtility
                     return null;
 
                 var map = Expression.Lambda<Func<TSource, TDestination>>(body, source).Compile();
-                return new DirectMapper<TSource, TDestination>(map, state.HasNested, depth, version);
+                return new DirectMapper<TSource, TDestination>(
+                    map, state.HasNested, state.ElementTypes.Count > 0, depth, version);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -107,11 +116,34 @@ namespace ValueMapperUtility
                 var propSrc = src.PropertyType;
                 var propDst = dst.PropertyType;
 
-                // Collections keep their element cycle tracking on the BuildMap path
-                if (IsCollection(propSrc) && IsCollection(propDst))
-                    return null;
-
                 var isAuto = IsAutoAccessor(src.GetGetMethod(true)) && IsAutoAccessor(dst.GetSetMethod(true));
+
+                if (IsCollection(propSrc) && IsCollection(propDst))
+                {
+                    if (!isAuto || ++state.Properties > MaxDirectProperties)
+                        return null;
+
+                    // Copies of built-in values are the same statement as on the BuildMap path
+                    if (HoldsBuiltInValues(propSrc) && HoldsBuiltInValues(propDst))
+                    {
+                        var copy = BuildAssignment(source, destination, src, dst);
+                        if (copy != null)
+                            statements.Add(copy);
+                        continue;
+                    }
+
+                    var elements = BuildDirectElements(Expression.Property(source, src), propDst, state);
+                    if (elements == null)
+                        return null;
+
+                    // Elements count one level towards MaxMappingDepth
+                    state.HasNested = true;
+                    depth = Math.Max(depth, 1);
+                    statements.Add(Guard(
+                        Expression.Block(typeof(void), Expression.Call(destination, dst.GetSetMethod(true)!, elements)),
+                        rethrowArgument: true));
+                    continue;
+                }
 
                 if (IsComplexType(propSrc) && IsComplexType(propDst))
                 {
@@ -181,6 +213,124 @@ namespace ValueMapperUtility
             state.Ancestors.Remove((srcType, dstType));
             statements.Add(destination);
             return Expression.Block(dstType, new[] { destination }, statements);
+        }
+
+        private static bool HoldsBuiltInValues(Type type)
+        {
+            if (type.IsArray)
+                return type.GetArrayRank() == 1 && IsBuiltInValue(type.GetElementType()!);
+            if (!type.IsGenericType)
+                return false;
+
+            var definition = type.GetGenericTypeDefinition();
+            return (definition == typeof(List<>) || definition == typeof(Dictionary<,>)) &&
+                   type.GetGenericArguments().All(IsBuiltInValue);
+        }
+
+        // List<A> to List<B> where B is a flat object; null if not eligible. Each element type may
+        // appear once, so that shared instances only need to be found within one list.
+        private static Expression? BuildDirectElements(Expression source, Type dstType, DirectState state)
+        {
+            if (state.InElement || !IsList(source.Type) || !IsList(dstType))
+                return null;
+
+            var srcElem = source.Type.GetGenericArguments()[0];
+            var dstElem = dstType.GetGenericArguments()[0];
+            if (srcElem == dstElem || srcElem.IsValueType || dstElem.IsValueType || dstElem.IsAssignableFrom(srcElem) ||
+                !IsComplexType(srcElem) || !IsComplexType(dstElem) || !state.ElementTypes.Add(dstElem))
+                return null;
+
+            var item = Expression.Parameter(srcElem, "e");
+            var elementState = new DirectState { InElement = true };
+            var body = BuildDirectObject(item, dstElem, elementState, out _);
+            if (body == null || elementState.HasNested)
+                return null;
+
+            var funcType = typeof(Func<,>).MakeGenericType(srcElem, dstElem);
+            var map = Expression.Lambda(funcType, body, item).Compile();
+            return CallHelper(nameof(MapFlatElements), new[] { srcElem, dstElem },
+                source, Expression.Constant(map, funcType));
+        }
+
+        private static bool IsList(Type type)
+            => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
+        // Up to this many elements, repeated instances are found by scanning the earlier ones
+        private const int MaxScannedElements = 16;
+
+        // The second-tier form of CopyListWithConvert with MapElement: null elements stay null and
+        // a repeated source instance maps to the same destination
+        private static List<TDst> MapFlatElements<TSrc, TDst>(List<TSrc> source, Func<TSrc, TDst> map)
+            where TSrc : class
+            where TDst : class
+        {
+            if (source == null)
+                return new List<TDst>();
+
+            // A subclass may define its own enumeration
+            if (source.GetType() != typeof(List<TSrc>))
+            {
+                var items = new List<TSrc>();
+                foreach (var item in (IEnumerable<TSrc>)source)
+                    items.Add(item);
+                source = items;
+            }
+
+            var result = new List<TDst>(source.Count);
+            Dictionary<object, TDst>? seen = null;
+
+            _mappingDepth++;
+            _elementDepth++;
+            try
+            {
+                foreach (var item in source)
+                {
+                    TDst? mapped = null;
+                    if (item != null)
+                    {
+                        var index = result.Count;
+                        if (index <= MaxScannedElements)
+                        {
+                            for (var i = 0; i < index; i++)
+                            {
+                                if (ReferenceEquals(source[i], item))
+                                {
+                                    mapped = result[i];
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            if (seen == null)
+                            {
+                                seen = new Dictionary<object, TDst>(source.Count, ReferenceEqualityComparer.Instance);
+                                for (var i = 0; i < index; i++)
+                                {
+                                    if (source[i] != null)
+                                        seen[source[i]] = result[i];
+                                }
+                            }
+                            seen.TryGetValue(item, out mapped);
+                        }
+
+                        if (mapped == null)
+                        {
+                            mapped = map(item);
+                            seen?.Add(item, mapped);
+                        }
+                    }
+
+                    result.Add(mapped!);
+                }
+            }
+            finally
+            {
+                _elementDepth--;
+                _mappingDepth--;
+            }
+
+            return result;
         }
 
         // new T() inlined, reporting a failing constructor the way generic new() does

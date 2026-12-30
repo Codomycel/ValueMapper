@@ -2585,5 +2585,85 @@ namespace UnitTestXUnitNet6
             });
             Assert.NotSame(results[0].Parts[0], results[99].Parts[0]);
         }
+
+        public class Sku { public int Id { get; set; } }
+        public class SkuDto { public long Id { get; set; } }
+        public class Cart
+        {
+            public List<Sku> Items { get; set; }
+            public List<int> Codes { get; set; }
+            public int[] Numbers { get; set; }
+            public Dictionary<string, int> Counts { get; set; }
+        }
+        public class CartDto
+        {
+            public List<SkuDto> Items { get; set; }
+            public List<long> Codes { get; set; }
+            public int[] Numbers { get; set; }
+            public Dictionary<string, int> Counts { get; set; }
+        }
+
+        [Theory]
+        [InlineData(5)]
+        [InlineData(40)]
+        public void Map_HotPairWithLists_MatchesFirstCall(int size)
+        {
+            var items = Enumerable.Range(0, size).Select(i => new Sku { Id = i }).ToList();
+            items.Add(items[0]);
+            items.Add(null);
+            items.Add(items[size - 1]);
+            var cart = new Cart
+            {
+                Items = items,
+                Codes = new List<int> { 1, 2 },
+                Numbers = new[] { 3 },
+                Counts = new Dictionary<string, int> { ["a"] = 1 }
+            };
+
+            var results = MapRepeatedly<Cart, CartDto>(() => cart);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(size + 3, r.Items.Count);
+                Assert.Equal(size - 1L, r.Items[size - 1].Id);
+                Assert.Same(r.Items[0], r.Items[size]);
+                Assert.Null(r.Items[size + 1]);
+                Assert.Same(r.Items[size - 1], r.Items[size + 2]);
+                Assert.Equal(new long[] { 1, 2 }, r.Codes);
+                Assert.Equal(cart.Numbers, r.Numbers);
+                Assert.NotSame(cart.Numbers, r.Numbers);
+                Assert.NotSame(cart.Counts, r.Counts);
+                Assert.Equal(1, r.Counts["a"]);
+            });
+            Assert.NotSame(results[0].Items[0], results[99].Items[0]);
+        }
+
+        [Fact]
+        public void Map_HotPairWithNullList_GivesEmptyList()
+        {
+            var results = MapRepeatedly<Cart, CartDto>(() => new Cart());
+
+            Assert.All(results, r =>
+            {
+                Assert.Empty(r.Items);
+                Assert.Null(r.Numbers);
+            });
+        }
+
+        public class Twig { public int Id { get; set; } public List<Twig> Children { get; set; } }
+        public class TwigDto { public long Id { get; set; } public List<TwigDto> Children { get; set; } }
+        public class Grove { public List<Twig> Trees { get; set; } }
+        public class GroveDto { public List<TwigDto> Trees { get; set; } }
+
+        [Fact]
+        public void Map_HotPairWithSelfReferencingElements_StaysCorrect()
+        {
+            var leaf = new Twig { Id = 2, Children = new List<Twig>() };
+            var forest = new Grove { Trees = new List<Twig> { new Twig { Id = 1, Children = new List<Twig> { leaf } } } };
+
+            var results = MapRepeatedly<Grove, GroveDto>(() => forest);
+
+            Assert.All(results, r => Assert.Equal(2L, r.Trees[0].Children[0].Id));
+        }
     }
 }
