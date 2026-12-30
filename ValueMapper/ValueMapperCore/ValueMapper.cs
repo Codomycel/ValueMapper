@@ -192,6 +192,11 @@ namespace ValueMapperUtility
         [ThreadStatic]
         private static int _elementDepth;
 
+        // Emptied tracking dictionaries kept for the thread's next operation
+        [ThreadStatic]
+        private static Dictionary<Type, Dictionary<object, object>>? _spareMappedObjects;
+        private const int MaxReusedEntries = 256; // larger ones are dropped rather than retained
+
         /// <summary>
         /// Maximum recursion depth for deep (nested-object) mapping before the nested
         /// property is mapped to null. Prevents StackOverflowException on cyclic graphs.
@@ -601,8 +606,8 @@ namespace ValueMapperUtility
                 finally
                 {
                     path.RemoveAt(path.Count - 1);
-                    if (path.Count == 0)
-                        _mappedObjects = null;
+                    if (path.Count == 0 && _mappedObjects != null)
+                        ReleaseMappedObjects();
                 }
             };
         }
@@ -627,13 +632,31 @@ namespace ValueMapperUtility
                    mapped.TryGetValue(source, out destination);
         }
 
+        // Forgets the finished operation's objects, keeping small dictionaries to avoid reallocating
+        private static void ReleaseMappedObjects()
+        {
+            var reusable = true;
+            foreach (var mapped in _mappedObjects!.Values)
+            {
+                reusable &= mapped.Count <= MaxReusedEntries;
+                mapped.Clear();
+            }
+
+            _spareMappedObjects = reusable ? _mappedObjects : null;
+            _mappedObjects = null;
+        }
+
         private static void RememberMapped(object source, Type destinationType, object destination)
         {
             // Only meaningful below a tracked root, which also releases the references
             if (_mappingPath == null || _mappingPath.Count == 0)
                 return;
 
-            _mappedObjects ??= new Dictionary<Type, Dictionary<object, object>>();
+            if (_mappedObjects == null)
+            {
+                _mappedObjects = _spareMappedObjects ?? new Dictionary<Type, Dictionary<object, object>>();
+                _spareMappedObjects = null;
+            }
             if (!_mappedObjects.TryGetValue(destinationType, out var mapped))
                 _mappedObjects[destinationType] = mapped = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
             mapped[source] = destination;
@@ -880,8 +903,11 @@ namespace ValueMapperUtility
             _elementDepth++;
             try
             {
-                var destination = new TDst();
-                StaticMapper<TSrc, TDst>.GetMap()(source, destination, null);
+                // A flat hot pair runs no user code but the constructor, so it can use the second tier
+                var hot = StaticMapper<TSrc, TDst>.ReusableDirect();
+                var destination = hot != null
+                    ? hot(source)
+                    : CreateGuarded(StaticMapper<TSrc, TDst>.GetMap(), source, null);
                 RememberMapped(source, typeof(TDst), destination);
                 return destination;
             }
