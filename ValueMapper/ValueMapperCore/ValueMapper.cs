@@ -807,8 +807,8 @@ namespace ValueMapperUtility
         // Helper method to copy a list while converting each element
         private static List<TDst> CopyListWithConvert<TSrc, TDst>(IEnumerable<TSrc> source, Func<TSrc, TDst>? convert)
         {
-            var result = new List<TDst>();
-            if (source == null || convert == null) return result;
+            if (source == null || convert == null) return new List<TDst>();
+            var result = source.TryGetNonEnumeratedCount(out var count) ? new List<TDst>(count) : new List<TDst>();
             foreach (var item in source)
                 result.Add(convert(item));
             return result;
@@ -818,6 +818,13 @@ namespace ValueMapperUtility
         private static TDst[] CopyArrayWithConvert<TSrc, TDst>(IEnumerable<TSrc> source, Func<TSrc, TDst>? convert)
         {
             if (source == null) return null!;
+            if (source is TSrc[] array && convert != null)
+            {
+                var result = new TDst[array.Length];
+                for (var i = 0; i < array.Length; i++)
+                    result[i] = convert(array[i]);
+                return result;
+            }
             return CopyListWithConvert(source, convert).ToArray();
         }
 
@@ -846,7 +853,7 @@ namespace ValueMapperUtility
         private static T[] CopyArray<T>(IEnumerable<T> source)
         {
             if (source == null) return null;
-            return new List<T>(source).ToArray();
+            return source.ToArray();
         }
 
         // Helper method to copy a dictionary, always creating a new instance

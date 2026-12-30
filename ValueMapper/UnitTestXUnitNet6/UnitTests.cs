@@ -2197,5 +2197,40 @@ namespace UnitTestXUnitNet6
             Assert.Null(dest.Leaf);
             Assert.Equal(1, dest.Id);
         }
+
+        public class Series
+        {
+            public int[] FromArray { get; set; }
+            public IEnumerable<int> Lazy { get; set; }
+            public object[] Covariant { get; set; }
+            public int[] Missing { get; set; }
+        }
+
+        public class SeriesDto
+        {
+            public long[] FromArray { get; set; }
+            public List<long> Lazy { get; set; }
+            public object[] Covariant { get; set; }
+            public long[] Missing { get; set; }
+        }
+
+        [Fact]
+        public void Map_ArraysAndLazySequences_AreCopiedCompletely()
+        {
+            var source = new Series
+            {
+                FromArray = new[] { 1, 2, 3 },
+                Lazy = System.Linq.Enumerable.Range(1, 9),
+                Covariant = new string[] { "a" }
+            };
+
+            var dest = ValueMapper.Map<Series, SeriesDto>(source);
+
+            Assert.Equal(new long[] { 1, 2, 3 }, dest.FromArray);
+            Assert.Equal(9, dest.Lazy.Count);
+            Assert.NotSame(source.Covariant, dest.Covariant);
+            Assert.IsType<object[]>(dest.Covariant);
+            Assert.Null(dest.Missing);
+        }
     }
 }
