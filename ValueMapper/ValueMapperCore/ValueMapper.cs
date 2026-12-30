@@ -47,6 +47,7 @@ namespace ValueMapperUtility
             lock (_syncRoot)
             {
                 _isCleared = true;
+                _direct = null;
             }
         }
 
@@ -62,6 +63,8 @@ namespace ValueMapperUtility
                     if (_isCleared || _builtVersion != currentVersion)
                     {
                         Map = ValueMapper.BuildMap<TSource, TDestination>();
+                        _direct = null;
+                        Volatile.Write(ref _uses, 0);
                         _isCleared = false;
                         _builtVersion = currentVersion;
                     }
@@ -69,6 +72,41 @@ namespace ValueMapperUtility
             }
 
             return Map;
+        }
+
+        private static volatile DirectMapper<TSource, TDestination>? _direct;
+
+        // Uses of this pair before it is compiled; negative once the decision has been made
+        private static int _uses;
+
+        // Maps with the second-tier delegate when there is a current one. Needs a non-null
+        // source and no ignored set. A single static read, so it can run before GetMap().
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryMapDirect(TSource source, out TDestination destination)
+        {
+            var direct = _direct;
+            if (direct != null &&
+                direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion) &&
+                (!direct.HasNested || ValueMapper.CanRunInlined(direct.Depth)))
+            {
+                destination = direct.Map(source);
+                return true;
+            }
+
+            destination = default!;
+            return false;
+        }
+
+        // Counts uses of the first-tier mapping and compiles the second tier once a pair is hot.
+        // Call after GetMap(), so the count belongs to the current mapping.
+        public static void CountUse()
+        {
+            if (Volatile.Read(ref _uses) >= 0 &&
+                Interlocked.Increment(ref _uses) == ValueMapper.DirectCompileThreshold)
+            {
+                _direct = ValueMapper.BuildDirect<TSource, TDestination>(_builtVersion);
+                Volatile.Write(ref _uses, int.MinValue);
+            }
         }
     }
 
@@ -91,7 +129,7 @@ namespace ValueMapperUtility
     /// <summary>
     /// Optimized mapper that efficiently converts between object types
     /// </summary>
-    public static class ValueMapper
+    public static partial class ValueMapper
     {
         // Global cache-version counter. Incremented by ClearCaches() so that every
         // StaticMapper<TSrc,TDst>.GetMap() can detect the invalidation without a
@@ -148,6 +186,7 @@ namespace ValueMapperUtility
         /// <summary>
         /// Maps a single source object to a new destination object
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static TDestination Map<TSource, TDestination>(TSource source, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -159,11 +198,43 @@ namespace ValueMapperUtility
                 return (TDestination)(object)source;
             }
 
+            if (ignoredProperties == null && StaticMapper<TSource, TDestination>.TryMapDirect(source, out var mapped))
+                return mapped;
+
+            return MapFirstTier<TSource, TDestination>(source, ignoredProperties);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static TDestination MapFirstTier<TSource, TDestination>(TSource source, ISet<string>? ignoredProperties)
+            where TDestination : new()
+        {
             // Get mapping function from static cache - guaranteed thread-safe initialization
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
 
+            return CreateGuarded(mapFunc, source, ignoredProperties);
+        }
+
+        private static TDestination CreateMapped<TSource, TDestination>(
+            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties)
+            where TDestination : new()
+        {
+            // A null source (MapToExistingList) keeps the guarded path
+            if (ignoredProperties == null && source != null &&
+                StaticMapper<TSource, TDestination>.TryMapDirect(source, out var mapped))
+                return mapped;
+
+            return CreateGuarded(map, source, ignoredProperties);
+        }
+
+        private static TDestination CreateGuarded<TSource, TDestination>(
+            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties)
+            where TDestination : new()
+        {
+            if (ignoredProperties == null)
+                StaticMapper<TSource, TDestination>.CountUse();
+
             var dest = new TDestination();
-            mapFunc(source, dest, ignoredProperties);
+            map(source, dest, ignoredProperties);
             return dest;
         }
 
@@ -240,9 +311,7 @@ namespace ValueMapperUtility
                 {
                     if (!typeof(TSource).IsValueType && item == null)
                         throw new ArgumentNullException(nameof(list), $"Item at index {idx} is null.");
-                    var dest = new TDestination();
-                    mapFunc(item, dest, ignoredProperties);
-                    result.Add(dest);
+                    result.Add(CreateMapped(mapFunc, item, ignoredProperties));
                     idx++;
                 }
                 return result;
@@ -259,8 +328,7 @@ namespace ValueMapperUtility
                     i => {
                         if (!typeof(TSource).IsValueType && array[i] == null)
                             throw new ArgumentNullException(nameof(list), $"Item at index {i} is null.");
-                        destinations[i] = new TDestination();
-                        mapFunc(array[i], destinations[i], ignoredProperties);
+                        destinations[i] = CreateMapped(mapFunc, array[i], ignoredProperties);
                     });
             }
             catch (AggregateException ae)
@@ -286,9 +354,7 @@ namespace ValueMapperUtility
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
             foreach (var item in source)
             {
-                var dest = new TDestination();
-                mapFunc(item, dest, ignoredProperties);
-                destination.Add(dest);
+                destination.Add(CreateMapped(mapFunc, item, ignoredProperties));
             }
         }
 
@@ -332,8 +398,7 @@ namespace ValueMapperUtility
                     if (keepNulls) return;
                     throw new ArgumentNullException(nameof(source), $"Item at index {i} is null.");
                 }
-                result[i] = new TDestination();
-                mapFunc(array[i], result[i], ignoredProperties);
+                result[i] = CreateMapped(mapFunc, array[i], ignoredProperties);
             }
 
             if (array.Length < PARALLEL_THRESHOLD)
@@ -458,26 +523,11 @@ namespace ValueMapperUtility
                 if (alwaysIgnore.Contains(dst.Name) || !dst.CanWrite)
                     continue;
 
-                // Determine source property
-                PropertyInfo? src = null;
-                var attrDst = dst.GetCustomAttribute<ValueMapperMappingAttribute>(true);
-                if (attrDst != null)
-                {
-                    // Attribute on destination: use specified source name
-                    srcProps.TryGetValue(attrDst.SourcePropertyName, out src);
-                }
-                else if (!srcProps.TryGetValue(dst.Name, out src))
-                {
-                    // No match by name: look for attribute on source property mapping to this dst
-                    src = srcProps.Values.FirstOrDefault(sp =>
-                        sp.GetCustomAttribute<ValueMapperMappingAttribute>(true)?.SourcePropertyName
-                        .Equals(dst.Name, StringComparison.OrdinalIgnoreCase) == true);
-                }
-
+                var src = FindSourceProperty(srcProps, dst);
                 if (src == null)
                     continue;
 
-                var assignment = BuildAssignment<TSource>(source, destination, src, dst);
+                var assignment = BuildAssignment(source, destination, src, dst);
                 if (assignment == null)
                     continue;
 
@@ -552,13 +602,33 @@ namespace ValueMapperUtility
             mapped[source] = destination;
         }
 
+        private static PropertyInfo? FindSourceProperty(Dictionary<string, PropertyInfo> srcProps, PropertyInfo dst)
+        {
+            PropertyInfo? src;
+            var attrDst = dst.GetCustomAttribute<ValueMapperMappingAttribute>(true);
+            if (attrDst != null)
+            {
+                // Attribute on destination: use specified source name
+                srcProps.TryGetValue(attrDst.SourcePropertyName, out src);
+            }
+            else if (!srcProps.TryGetValue(dst.Name, out src))
+            {
+                // No match by name: look for attribute on source property mapping to this dst
+                src = srcProps.Values.FirstOrDefault(sp =>
+                    sp.GetCustomAttribute<ValueMapperMappingAttribute>(true)?.SourcePropertyName
+                    .Equals(dst.Name, StringComparison.OrdinalIgnoreCase) == true);
+            }
+
+            return src;
+        }
+
         private static readonly MethodInfo SetContains =
             typeof(ICollection<string>).GetMethod(nameof(ICollection<string>.Contains))!;
 
         // Builds the statement that maps one source property onto one destination property,
         // or returns null when the pair cannot be mapped.
-        private static Expression? BuildAssignment<TSource>(
-            ParameterExpression source, ParameterExpression destination, PropertyInfo src, PropertyInfo dst)
+        private static Expression? BuildAssignment(
+            Expression source, Expression destination, PropertyInfo src, PropertyInfo dst)
         {
             var srcType = src.PropertyType;
             var dstType = dst.PropertyType;
