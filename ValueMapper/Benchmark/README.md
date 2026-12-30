@@ -52,6 +52,8 @@ for this reason. A new scenario must be added to `Comparison/Equivalence.cs`.
 - **Bulk:** `ValueMapper.MapList` is multi-threaded for 200 or more items, so its elapsed time is
   not comparable CPU cost. Compare `ValueMapper_Sequential` with the other single-threaded rows.
   `MemoryDiagnoser` reports allocations from all threads.
+- **Two tiers:** warm ValueMapper figures measure the second compiled method where the pair is
+  eligible (after 32 uses); cold figures measure the first.
 - **Not covered:** collections of objects with the same element type, because ValueMapper
   shares the element instances.
 - Cold-start results have a much higher variance than warm results.
