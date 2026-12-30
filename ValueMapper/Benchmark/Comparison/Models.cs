@@ -1,3 +1,5 @@
+using ValueMapperUtility.Attribute;
+
 namespace Benchmark.Comparison;
 
 // Source and destination are always distinct types so that no mapper can take a
@@ -114,4 +116,58 @@ public class ConversionDto
     public double ToDouble { get; set; }
     public string EnumToText { get; set; } = "";
     public string GuidToText { get; set; } = "";
+}
+
+// Five levels of nesting.
+public class Level5Source { public int Value { get; set; } public string Name { get; set; } = ""; }
+public class Level4Source { public int Value { get; set; } public Level5Source Child { get; set; } = new(); }
+public class Level3Source { public int Value { get; set; } public Level4Source Child { get; set; } = new(); }
+public class Level2Source { public int Value { get; set; } public Level3Source Child { get; set; } = new(); }
+public class Level1Source { public int Value { get; set; } public Level2Source Child { get; set; } = new(); }
+public class Level5Dto { public int Value { get; set; } public string Name { get; set; } = ""; }
+public class Level4Dto { public int Value { get; set; } public Level5Dto Child { get; set; } = new(); }
+public class Level3Dto { public int Value { get; set; } public Level4Dto Child { get; set; } = new(); }
+public class Level2Dto { public int Value { get; set; } public Level3Dto Child { get; set; } = new(); }
+public class Level1Dto { public int Value { get; set; } public Level2Dto Child { get; set; } = new(); }
+
+// Scalars, a nested graph and a list of objects in one root.
+public class LineSource { public int ProductId { get; set; } public string Product { get; set; } = ""; public int Quantity { get; set; } public decimal Price { get; set; } }
+public class LineDto { public int ProductId { get; set; } public string Product { get; set; } = ""; public int Quantity { get; set; } public decimal Price { get; set; } }
+
+public class OrderSource
+{
+    public int Id { get; set; }
+    public DateTime Placed { get; set; }
+    public Status Status { get; set; }
+    public CustomerSource Customer { get; set; } = new();
+    public List<LineSource> Lines { get; set; } = new();
+}
+
+public class OrderDto
+{
+    public int Id { get; set; }
+    public DateTime Placed { get; set; }
+    public Status Status { get; set; }
+    public CustomerDto Customer { get; set; } = new();
+    public List<LineDto> Lines { get; set; } = new();
+}
+
+// Custom mapping: two renamed properties and one ignored property.
+public class RenamedSource
+{
+    public int UserId { get; set; }
+    public string FullName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Secret { get; set; } = "";
+}
+
+public class RenamedDto
+{
+    [ValueMapperMapping("UserId")]
+    public int Id { get; set; }
+    [ValueMapperMapping("FullName")]
+    public string DisplayName { get; set; } = "";
+    public string Email { get; set; } = "";
+    [ValueMapperIgnore]
+    public string Secret { get; set; } = "";
 }

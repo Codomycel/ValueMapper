@@ -22,6 +22,9 @@ public class FlatBenchmarks
     public FlatDto ValueMapper() => VM.Map<FlatSource, FlatDto>(_source);
 
     [Benchmark]
+    public FlatDto AutoMapper() => AutoMap.Instance.Map<FlatDto>(_source);
+
+    [Benchmark]
     public FlatDto Mapster() => _source.Adapt<FlatSource, FlatDto>();
 
     [Benchmark]
@@ -41,6 +44,9 @@ public class NestedBenchmarks
 
     [Benchmark]
     public NestedDto ValueMapper() => VM.Map<NestedSource, NestedDto>(_source);
+
+    [Benchmark]
+    public NestedDto AutoMapper() => AutoMap.Instance.Map<NestedDto>(_source);
 
     [Benchmark]
     public NestedDto Mapster() => _source.Adapt<NestedSource, NestedDto>();
@@ -64,6 +70,9 @@ public class CollectionBenchmarks
     public CollectionDto ValueMapper() => VM.Map<CollectionSource, CollectionDto>(_source);
 
     [Benchmark]
+    public CollectionDto AutoMapper() => AutoMap.Instance.Map<CollectionDto>(_source);
+
+    [Benchmark]
     public CollectionDto Mapster() => _source.Adapt<CollectionSource, CollectionDto>();
 
     [Benchmark]
@@ -83,6 +92,9 @@ public class DictionaryBenchmarks
 
     [Benchmark]
     public DictionaryDto ValueMapper() => VM.Map<DictionarySource, DictionaryDto>(_source);
+
+    [Benchmark]
+    public DictionaryDto AutoMapper() => AutoMap.Instance.Map<DictionaryDto>(_source);
 
     [Benchmark]
     public DictionaryDto Mapster() => _source.Adapt<DictionarySource, DictionaryDto>();
@@ -106,6 +118,9 @@ public class ConversionBenchmarks
     public ConversionDto ValueMapper() => VM.Map<ConversionSource, ConversionDto>(_source);
 
     [Benchmark]
+    public ConversionDto AutoMapper() => AutoMap.Instance.Map<ConversionDto>(_source);
+
+    [Benchmark]
     public ConversionDto Mapster() => _source.Adapt<ConversionSource, ConversionDto>();
 
     [Benchmark]
@@ -115,15 +130,22 @@ public class ConversionBenchmarks
 [MemoryDiagnoser]
 public class BulkBenchmarks
 {
-    private readonly List<FlatSource> _source = TestData.Bulk();
+    private List<FlatSource> _source = new();
+
+    [Params(100, 1_000, 10_000)]
+    public int Count { get; set; }
 
     [GlobalSetup]
-    public void Setup() => Equivalence.Bulk();
+    public void Setup()
+    {
+        Equivalence.Bulk();
+        _source = TestData.Bulk(Count);
+    }
 
     [Benchmark(Baseline = true)]
     public List<FlatDto> Manual() => ManualMapper.Map(_source);
 
-    // Runs in parallel (Parallel.For, up to 8 threads) at this size; all others are single-threaded.
+    // Runs in parallel (Parallel.For, up to 8 threads) from 200 items; all others are single-threaded.
     [Benchmark]
     public List<FlatDto> ValueMapper_MapList_Parallel() => VM.MapList<FlatSource, FlatDto>(_source);
 
@@ -136,8 +158,109 @@ public class BulkBenchmarks
     }
 
     [Benchmark]
+    public List<FlatDto> AutoMapper() => AutoMap.Instance.Map<List<FlatDto>>(_source);
+
+    [Benchmark]
     public List<FlatDto> Mapster() => _source.Adapt<List<FlatSource>, List<FlatDto>>();
 
     [Benchmark]
     public List<FlatDto> Mapperly() => MapperlyMapper.Map(_source);
+}
+
+[MemoryDiagnoser]
+public class DeepBenchmarks
+{
+    private readonly Level1Source _source = TestData.Deep();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Deep();
+
+    [Benchmark(Baseline = true)]
+    public Level1Dto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public Level1Dto ValueMapper() => VM.Map<Level1Source, Level1Dto>(_source);
+
+    [Benchmark]
+    public Level1Dto AutoMapper() => AutoMap.Instance.Map<Level1Dto>(_source);
+
+    [Benchmark]
+    public Level1Dto Mapster() => _source.Adapt<Level1Source, Level1Dto>();
+
+    [Benchmark]
+    public Level1Dto Mapperly() => MapperlyMapper.Map(_source);
+}
+
+[MemoryDiagnoser]
+public class OrderBenchmarks
+{
+    private readonly OrderSource _source = TestData.Order();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Order();
+
+    [Benchmark(Baseline = true)]
+    public OrderDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public OrderDto ValueMapper() => VM.Map<OrderSource, OrderDto>(_source);
+
+    [Benchmark]
+    public OrderDto AutoMapper() => AutoMap.Instance.Map<OrderDto>(_source);
+
+    [Benchmark]
+    public OrderDto Mapster() => _source.Adapt<OrderSource, OrderDto>();
+
+    [Benchmark]
+    public OrderDto Mapperly() => MapperlyMapper.Map(_source);
+}
+
+[MemoryDiagnoser]
+public class CustomBenchmarks
+{
+    private readonly RenamedSource _source = TestData.Renamed();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Renamed();
+
+    [Benchmark(Baseline = true)]
+    public RenamedDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public RenamedDto ValueMapper() => VM.Map<RenamedSource, RenamedDto>(_source);
+
+    [Benchmark]
+    public RenamedDto AutoMapper() => AutoMap.Instance.Map<RenamedDto>(_source);
+
+    [Benchmark]
+    public RenamedDto Mapster() => _source.Adapt<RenamedSource, RenamedDto>();
+
+    [Benchmark]
+    public RenamedDto Mapperly() => MapperlyMapper.Map(_source);
+}
+
+// Flat mappings issued from every core at once; the figures are per mapping.
+[MemoryDiagnoser]
+public class ConcurrentBenchmarks
+{
+    private const int Operations = 100_000;
+    private readonly FlatSource _source = TestData.Flat();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Flat();
+
+    [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
+    public void Manual() => Parallel.For(0, Operations, _ => GC.KeepAlive(ManualMapper.Map(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void ValueMapper() => Parallel.For(0, Operations, _ => GC.KeepAlive(VM.Map<FlatSource, FlatDto>(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void AutoMapper() => Parallel.For(0, Operations, _ => GC.KeepAlive(AutoMap.Instance.Map<FlatDto>(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void Mapster() => Parallel.For(0, Operations, _ => GC.KeepAlive(_source.Adapt<FlatSource, FlatDto>()));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
 }
