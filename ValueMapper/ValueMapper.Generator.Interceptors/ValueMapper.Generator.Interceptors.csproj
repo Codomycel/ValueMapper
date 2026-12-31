@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The same generator, built against a newer compiler so that it can also intercept calls -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ValueMapper.Generator</AssemblyName>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsPackable>false</IsPackable>
+    <!-- The interceptable-location API was still marked experimental in 4.12; it became stable unchanged -->
+    <NoWarn>$(NoWarn);RSEXPERIMENTAL002</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- .NET SDK 9.0.100 and later -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" PrivateAssets="all" />
+    <Compile Include="..\ValueMapper.Generator\*.cs" />
+    <AdditionalFiles Include="..\ValueMapper.Generator\AnalyzerReleases.Shipped.md;..\ValueMapper.Generator\AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+</Project>

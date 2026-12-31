@@ -3064,7 +3064,7 @@ namespace UnitTestXUnitNet6
             var mapper = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.StaticMapper`2")!
                 .MakeGenericType(typeof(TSrc), typeof(TDst));
             var direct = mapper.GetField("_direct", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-            return (bool)direct.GetType().GetField("RunsNoUserCode")!.GetValue(direct)!;
+            return (bool)direct.GetType().GetProperty("RunsNoUserCode")!.GetValue(direct)!;
         }
     }
 }

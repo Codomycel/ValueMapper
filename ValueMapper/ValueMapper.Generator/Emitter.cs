@@ -13,26 +13,39 @@ namespace ValueMapperUtility.Generator
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        internal static void Register_").Append(pair.Id).Append("()\n        {\n")
                 .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.Register<")
-                .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n")
-                .Append("                try\n                {\n")
-                .Append("                    return new ").Append(pair.DestinationName).Append("\n                    {\n");
+                .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n");
+            Body(code, pair, "                ");
+            code.Append("            }, 1);\n        }\n    }\n}\n");
+            return code.ToString();
+        }
 
+        // Only the constructor can throw here; report it as generic new() does
+        internal static void Body(StringBuilder code, PairModel pair, string indent)
+        {
+            var inner = indent;
+            if (pair.ConstructorCanThrow)
+            {
+                code.Append(indent).Append("try\n").Append(indent).Append("{\n");
+                inner += "    ";
+            }
+
+            code.Append(inner).Append("return new ").Append(pair.DestinationName).Append('\n').Append(inner).Append("{\n");
             foreach (var assignment in pair.Assignments)
             {
-                code.Append("                        ").Append(assignment.Destination).Append(" = ");
+                code.Append(inner).Append("    ").Append(assignment.Destination).Append(" = ");
                 if (assignment.Convert == null)
                     code.Append("source.").Append(assignment.Source);
                 else
                     code.Append("global::System.Convert.").Append(assignment.Convert).Append("(source.").Append(assignment.Source).Append(')');
                 code.Append(",\n");
             }
+            code.Append(inner).Append("};\n");
 
-            // Only the constructor can throw here; report it as generic new() does
-            code.Append("                    };\n                }\n")
-                .Append("                catch (global::System.Exception exception)\n                {\n")
-                .Append("                    throw new global::System.Reflection.TargetInvocationException(exception);\n")
-                .Append("                }\n            }, 1);\n        }\n    }\n}\n");
-            return code.ToString();
+            if (pair.ConstructorCanThrow)
+                code.Append(indent).Append("}\n")
+                    .Append(indent).Append("catch (global::System.Exception exception)\n").Append(indent).Append("{\n")
+                    .Append(indent).Append("    throw new global::System.Reflection.TargetInvocationException(exception);\n")
+                    .Append(indent).Append("}\n");
         }
 
         public static string Initializer(string className, EquatableList<string> ids)
