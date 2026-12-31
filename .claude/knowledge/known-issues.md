@@ -14,22 +14,33 @@ add a row under "Resolved".
 
 ## Candidate defects (observed, not queued)
 
-Reproduced against the assessed commit with a throwaway console probe; no tests or GitHub
-issues were created for them. Check open issues before promoting one.
+Reproduced again against `f8d7e4a` with a throwaway console probe; no tests exist for them.
+The enum row is issue #115; the rest are deferred draft items in roadmap phase P12 on the
+project board. Check open issues before promoting one.
 
 | Behaviour | Where in `ValueMapper.cs` |
 |-----------|---------------------------|
 | An enum mapped to a different enum type gives the zero value | `BuildConverter` falls through to `Convert.ChangeType` |
 | A struct destination is returned unpopulated although `new()` allows it | setters receive the struct by value |
 | `MapToExistingList` appends a default object for a null item; `MapList` and `MapToArray` reject it | `MapToExistingList` |
-| A reference destination that is not a string, `object`, collection or mappable class (`Uri`, `Version`, interfaces, no parameterless constructor) is never assigned, yet the report lists it as mapped | `BuildAssignment` |
+| A reference destination that is not a string, `object`, collection or mappable class (`Uri`, interfaces, no parameterless constructor) is never assigned (`Version` arrives as `0.0`), yet the report lists it as mapped | `BuildAssignment` |
 | Narrowing dictionary keys out of range become 0 instead of nulling the dictionary | `CopyDictionaryWithConvert` |
 | A source with several `IEnumerable<T>` interfaces uses the first, not the matching one | `GetSourceElementType` |
 | A dictionary subclass mapped to an unrelated list yields `[null]` | `GetSourceElementType` |
+| Identical types: `Map` and `MapList` return the source instances, `MapToArray` and `MapToExistingList` copy them (documented in the README) | the same-type fast paths |
+| A null `afterMap` is ignored by `Map` but throws in `MapList` | `Map`, `MapList` |
 
 The XML doc of `ValueMapperMappingAttribute` says it has no effect on source properties, but
 `BuildMap` honours it there. The library also still emits nullable warnings (CS86xx/CS8714);
 the bug scan records them only if `include_nullable_warnings` is enabled.
+
+### Stale README statements
+
+- `README.md`: says collections with different element types are only partly supported (fixed
+  by #110) and that some paths use reflection-based invocation.
+- `ValueMapper/ValueMapperCore/README.md` (shipped in the NuGet package): wrong on dictionary
+  copying, null lists and collection type conversion; its examples put the attributes on source
+  properties; its performance tables predate the P6 work.
 
 ---
 

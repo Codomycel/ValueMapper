@@ -71,6 +71,12 @@
       "phase": "P11", "status": "Backlog", "priority": "Low", "category": "Documentation",
       "eligibility": "Deferred", "depends": "P6, P10, P7, final performance regression validation",
       "body": ["Acceptance criteria:", "- Standalone report with complete reproducible results.", "- Execution time, allocation, throughput; mean, median, error, standard deviation; GC measurements.", "- Separate cold-start and warm performance.", "- Hardware, OS, runtime, exact competitor package versions and tested commit SHA.", "- Reproducible commands and source; historical comparisons; optimization methodology.", "", "Ranking rules: fastest to slowest (time, allocation), highest to lowest (throughput), actual ValueMapper position, ties only with evidence, manual C# baseline, no misleading averages, one verified dataset across all reports."]
+    },
+    {
+      "title": "P12 - Known Defects, Correctness & API Consistency",
+      "phase": "P12", "status": "Backlog", "priority": "Medium", "category": "Correctness",
+      "eligibility": "Deferred", "depends": "P6",
+      "body": ["Details: .claude/knowledge/known-issues.md (candidate defects).", "Deferred: do not queue for automated implementation."]
     }
   ],
   "content": [
@@ -79,7 +85,7 @@
     { "number": 129, "kind": "issues", "phase": "P6", "status": "Ready", "priority": "High", "category": "Performance", "eligibility": "Active", "depends": "#11" },
     { "number": 130, "kind": "issues", "phase": "P6", "status": "Ready", "priority": "Medium", "category": "Performance", "eligibility": "Active", "depends": "#11" },
     { "number": 131, "kind": "issues", "phase": "P6", "status": "Backlog", "priority": "Medium", "category": "Performance", "eligibility": "Active", "depends": "#11" },
-    { "number": 115, "kind": "issues", "phase": "", "status": "Backlog", "priority": "Medium", "category": "Feature", "eligibility": "Deferred", "depends": "" },
+    { "number": 115, "kind": "issues", "phase": "P12", "status": "Backlog", "priority": "High", "category": "Correctness", "eligibility": "Deferred", "depends": "" },
     { "number": 116, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
     { "number": 117, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
     { "number": 118, "kind": "issues", "phase": "P6", "status": "Done", "category": "Performance" },
