@@ -2923,6 +2923,8 @@ namespace UnitTestXUnitNet6
         public class Generic<T> { public List<T> Items { get; set; } = new(); }
         public class Calls { public Guid Id { get; set; } = Guid.NewGuid(); }
         public class Creates { public Part Child { get; set; } = new(); }
+        public class CreatesThrowing { public Throws Child { get; set; } = new(); }
+        public class CreatesItself { public CreatesItself Child { get; set; } = new(); }
         public class Reads { public int Id { get; set; } = Environment.TickCount; }
         public class Throws { public Throws() => throw new FormatException(); }
         public class WithStatic { public static readonly int Start = Environment.TickCount; }
@@ -2932,7 +2934,9 @@ namespace UnitTestXUnitNet6
         [InlineData(typeof(Plain), true)]
         [InlineData(typeof(Generic<Part>), true)]
         [InlineData(typeof(Calls), false)]
-        [InlineData(typeof(Creates), false)]
+        [InlineData(typeof(Creates), true)]
+        [InlineData(typeof(CreatesThrowing), false)]
+        [InlineData(typeof(CreatesItself), false)]
         [InlineData(typeof(Reads), false)]
         [InlineData(typeof(Throws), false)]
         [InlineData(typeof(OverThrows), false)]
