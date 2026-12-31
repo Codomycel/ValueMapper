@@ -70,7 +70,7 @@ if ($Action -eq 'setup') {
     $null = Invoke-Gh project link $num --owner $Org --repo $Repo
 
     $wanted = [ordered]@{
-        'Roadmap Phase'         = (0..13 | ForEach-Object { "P$_" }) -join ','
+        'Roadmap Phase'         = (0..14 | ForEach-Object { "P$_" }) -join ','
         'Priority'              = 'Critical,High,Medium,Low'
         'Category'              = 'Automation,Performance,Feature,Reusability,Documentation,Testing,MCP,Correctness,API Consistency'
         'Execution Eligibility' = 'Active,Deferred,Requires Verification'

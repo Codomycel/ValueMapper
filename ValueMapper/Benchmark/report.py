@@ -17,6 +17,8 @@ OUT = ROOT / "documentation" / "benchmarks"
 DATASET = OUT / "dataset.json"
 LIBRARIES = ["ValueMapper", "AutoMapper", "Mapster", "Mapperly"]
 VERSIONS = {"ValueMapper": "1.3.0", "AutoMapper": "17.0.0", "Mapster": "10.0.16", "Mapperly": "4.3.1"}
+# Repository history was rewritten after these runs; the recorded hash is kept and the new one noted.
+REHASHED = {"aad50d4": "(That commit is now `8004aab`: history was rewritten after the measurements.) "}
 PARALLEL, SEQUENTIAL = "ValueMapper_MapList_Parallel", "ValueMapper_Sequential"
 
 # key: (title, plain description)
@@ -354,7 +356,8 @@ def summary(d):
 def technical(d):
     host = d.raw["host"]
     text = ["# Technical benchmark report", "",
-            f"Source commit `{d.raw['commit']}`. Raw data: [dataset.json](dataset.json). Every table and chart "
+            f"Source commit `{d.raw['commit']}`. {REHASHED.get(d.raw['commit'][:7], '')}"
+            f"Raw data: [dataset.json](dataset.json). Every table and chart "
             "in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.", "",
             "## Environment", "",
             table(["Item", "Value"], [[k, str(host.get(k))] for k in (
