@@ -44,3 +44,11 @@ python -m pytest .automation/tests -q
 - `core/impl_pilot.py` locates implementation excerpts by identifier, but
   `core/context_builder.py` (suggestions) still uses fixed `ValueMapper.cs` line numbers that
   drift as the file changes.
+
+## History rewrite (2026-12-31)
+
+- Branches and worktrees created before the rewrite must not be pushed; a local `pre-push` hook
+  refuses them. Recreate the task branch from `origin/main` and re-apply the change.
+- Never use `--no-verify` on a push, and never force an old candidate branch over a rewritten one.
+- `schedule-list`/XML export writes the local interpreter path into `.automation/schedules/`;
+  do not commit that. The scan rejects it.

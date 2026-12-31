@@ -17,7 +17,8 @@ description: Use when changing the public API or documentation, adding examples,
 ## Release
 
 1. `main` is green; library source equals what was benchmarked (otherwise re-benchmark).
-2. Set `<Version>`; write the upgrade notes for any changed behaviour.
-3. Tag `vX.Y.Z` on `main` and push the tag; `release.yml` tests, packs and publishes.
-4. Verify: workflow success, the version on nuget.org, and a clean consumer project that installs it.
-5. Create the GitHub release.
+2. `python tools/security_scan.py`; pack locally and run it with `--packages <dir>`.
+3. Set `<Version>`; write the upgrade notes for any changed behaviour.
+4. Tag `vX.Y.Z` on `main` and push the tag; `release.yml` tests, packs and publishes.
+5. Verify: workflow success, the version on nuget.org, and a clean consumer project that installs it.
+6. Create the GitHub release.

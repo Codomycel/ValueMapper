@@ -50,3 +50,5 @@ Org project "ValueMapper — Development Roadmap" is the roadmap's source of tru
 
 - PRs are squash-merged, so a merged local branch still looks "ahead" of `main`. Confirm with
   `gh pr view <n> --repo Codomycel/ValueMapper --json state,mergeCommit`, not commit ancestry.
+- Before pushing: `python tools/security_scan.py`. Stage files by name, never `git add -A` after a build.
+  A finding is fixed by removing the data, never by weakening the rule.
