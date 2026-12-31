@@ -6,6 +6,6 @@ namespace ValueMapperUtility
     // compiles anything.
     internal static class GeneratedMapping<TSource, TDestination>
     {
-        public static volatile Func<TSource, TDestination>? Map;
+        public static Func<TSource, TDestination>? Map; // written once, by Interlocked
     }
 }
