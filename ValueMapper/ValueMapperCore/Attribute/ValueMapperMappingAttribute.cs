@@ -4,7 +4,7 @@ namespace ValueMapperUtility.Attribute
     /// Applied to a <b>destination</b> property to map it from a differently-named source property.
     /// </summary>
     /// <remarks>
-    /// Place this attribute on the destination class, not the source class.
+    /// Normally placed on the destination class.
     /// The mapper reads <see cref="SourcePropertyName"/> and copies the value of that
     /// source property into the annotated destination property.
     ///
@@ -19,7 +19,7 @@ namespace ValueMapperUtility.Attribute
     /// </code>
     /// </example>
     ///
-    /// Placing this attribute on a source property has no effect.
+    /// On a source property the attribute names the destination property instead. Prefer the destination.
     /// </remarks>
     [AttributeUsage(AttributeTargets.Property)]
     public class ValueMapperMappingAttribute : System.Attribute
