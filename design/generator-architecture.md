@@ -1,7 +1,20 @@
 # Source generator: architecture decision records
 
-**Status: Proposed.** Gate SG-112 (#186). No implementation starts before the maintainer approves
-in a comment on that issue. Research records: the comments on #175-#185, #193 and #194.
+**Status: Accepted** by the maintainer (gate SG-112, #186). Research records: the comments on
+#175-#185, #193 and #194.
+
+## Conditions of acceptance
+
+1. Registration is the foundation. Interceptors and other compile-time strategies stay under
+   evaluation wherever they offer a measurable benefit.
+2. The generator ships inside the `ValueMapper` package: no mandatory configuration, no core runtime
+   dependency, existing compatibility, and an optional runtime-only mode.
+3. A generated mapping is used only when it behaves identically; otherwise the runtime engine runs.
+   Wider coverage is pursued through the feature-parity tickets.
+4. Registration cost, application startup, first mapping, warm mapping, allocations, build overhead
+   and scalability are all measured. Cold-start cost must not simply move into application startup.
+5. The approved performance targets stand. Prototype figures are not performance evidence.
+6. Defects found on the way are recorded in `known-issues.md` and the board, without duplicates.
 
 ## Evidence
 
@@ -30,6 +43,10 @@ decided at a performance checkpoint.
 **Why**: registration also serves collection APIs and generic callers, and needs only C# 9.
 Interceptors are stable only from SDK 9.0.2xx and cannot specialise an open generic caller.
 Extension or partial methods need consumer code changes.
+
+**Startup**: registration runs in a module initializer, so it must only store delegates: no
+reflection, no compilation, no per-pair work beyond the assignment. SG-603 measures startup and
+first call together, and registration with many pairs.
 
 **Consequences**: one additive, editor-hidden public registration type. The registered delegate is
 currently up to about 1 ns slower than the runtime's own delegate in the prototype; closing that is
@@ -76,8 +93,8 @@ building the first tier eagerly.
 
 **Options**: analyzer inside the `ValueMapper` package; separate package.
 
-**Decision (recommended, maintainer's choice)**: inside `ValueMapper`, under `analyzers/dotnet/cs`,
-with an MSBuild property to turn generation off and a targets file that removes the analyzer on an
+**Decision** (maintainer's choice): inside `ValueMapper`, under `analyzers/dotnet/cs`,
+with the MSBuild property `ValueMapperGeneration=false` for runtime-only mode and a targets file that removes the analyzer on an
 SDK that is too old. `ValueMapperCore` gains no runtime dependency.
 
 **Why**: upgrading and rebuilding is then enough, and generator and runtime cannot drift apart in

@@ -28,6 +28,8 @@ project board. Check open issues before promoting one.
 | A source with several `IEnumerable<T>` interfaces uses the first, not the matching one | `GetSourceElementType` |
 | A dictionary subclass mapped to an unrelated list yields `[null]` | `GetSourceElementType` |
 | Identical types: `Map` and `MapList` return the source instances, `MapToArray` and `MapToExistingList` copy them (documented on the limitations page) | the same-type fast paths |
+| Two readable source properties differing only by case, or one hidden with `new` under another type, make the pair throw `TypeInitializationException` permanently | `BuildMap` (`ToDictionary`) |
+| Properties an interface source type inherits from another interface are not mapped | `GetTypeProperties` |
 | A null `afterMap` is ignored by `Map` but throws in `MapList` | `Map`, `MapList` |
 
 The XML doc of `ValueMapperMappingAttribute` says it has no effect on source properties, but
