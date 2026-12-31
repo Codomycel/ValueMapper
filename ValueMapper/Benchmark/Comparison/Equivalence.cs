@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Text.Json;
 using Mapster;
 using VM = ValueMapperUtility.ValueMapper;
 
@@ -9,7 +7,7 @@ namespace Benchmark.Comparison;
 /// Fails loudly unless every mapper does the same work as the hand-written baseline:
 /// identical output values, and no mutable object shared with the source (deep copy).
 /// </summary>
-public static class Equivalence
+public static partial class Equivalence
 {
     public static void VerifyAll()
     {
@@ -22,6 +20,8 @@ public static class Equivalence
         Deep();
         Order();
         Renamed();
+        Nullable();
+        Array();
     }
 
     public static void Deep()
@@ -119,43 +119,23 @@ public static class Equivalence
             ("Mapperly", MapperlyMapper.Map(s)));
     }
 
-    private static void Check<T>(string scenario, object source, T expected, params (string Mapper, T Result)[] results)
+    public static void Nullable()
     {
-        var expectedJson = JsonSerializer.Serialize(expected);
-        var sourceObjects = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        Walk(source, o => sourceObjects.Add(o));
-
-        foreach (var (mapper, result) in results.Append(("Manual", expected)))
-        {
-            if (JsonSerializer.Serialize(result) != expectedJson)
-                throw new InvalidOperationException($"{scenario}: {mapper} output differs from the manual baseline.");
-
-            Walk(result, o =>
-            {
-                // Empty arrays are immutable singletons and safe to share.
-                if (o is not Array { Length: 0 } && sourceObjects.Contains(o))
-                    throw new InvalidOperationException(
-                        $"{scenario}: {mapper} shares a {o.GetType().Name} with the source (shallow copy).");
-            });
-        }
+        var s = TestData.Nullable();
+        Check("Nullable", s, ManualMapper.Map(s),
+            ("ValueMapper", VM.Map<NullableSource, NullableDto>(s)),
+            ("AutoMapper", AutoMap.Instance.Map<NullableDto>(s)),
+            ("Mapster", s.Adapt<NullableSource, NullableDto>()),
+            ("Mapperly", MapperlyMapper.Map(s)));
     }
 
-    // Visits every mutable reference object in the graph. Strings are immutable and skipped.
-    private static void Walk(object? node, Action<object> visit)
+    public static void Array()
     {
-        if (node is null or string || node.GetType().IsValueType)
-            return;
-
-        visit(node);
-
-        if (node is IEnumerable items)
-        {
-            foreach (var item in items)
-                Walk(item, visit);
-            return;
-        }
-
-        foreach (var property in node.GetType().GetProperties())
-            Walk(property.GetValue(node), visit);
+        var s = TestData.Array();
+        Check("Array", s, ManualMapper.Map(s),
+            ("ValueMapper", VM.MapToArray<FlatSource, FlatDto>(s)),
+            ("AutoMapper", AutoMap.Instance.Map<FlatDto[]>(s)),
+            ("Mapster", s.Adapt<FlatSource[], FlatDto[]>()),
+            ("Mapperly", MapperlyMapper.Map(s)));
     }
 }

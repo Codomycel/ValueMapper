@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Measures the published ValueMapper 1.2.7 package. Separate from Benchmark because both
+       assemblies are named ValueMapper. Not part of the solution and never shipped. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.1" />
+    <PackageReference Include="ValueMapper" Version="[1.2.7]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Benchmark\Comparison\Models.cs" />
+    <Compile Include="..\Benchmark\Comparison\TestData.cs" />
+    <Compile Include="..\Benchmark\Comparison\ManualMapper.cs" />
+    <Compile Include="..\Benchmark\Comparison\EquivalenceCheck.cs" />
+  </ItemGroup>
+
+</Project>
