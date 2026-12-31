@@ -1,0 +1,4 @@
+Mapped: Name
+Ignored: Code
+Unmapped: Notes
+still works

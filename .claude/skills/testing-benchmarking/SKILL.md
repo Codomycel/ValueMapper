@@ -34,6 +34,15 @@ measures your working tree.
 Release only; scenarios, commands and limitations are in `ValueMapper/Benchmark/README.md`.
 `-- verify` checks that all mappers do equivalent work; `-- --filter "*Comparison*"` runs the
 full comparison (about 45 minutes). Run nothing else CPU-heavy at the same time. Past numbers
-are in `ValueMapper/Benchmark/RESULTS.md`.
+are in `documentation/benchmarks/technical.md`.
 For a performance claim, run the affected comparison classes before and after the change on the same
 machine and report both. Never estimate numbers. Do not commit `BenchmarkDotNet.Artifacts`.
+
+## Publishing benchmark figures
+
+- Three full runs each of `Benchmark` and `Benchmark.Historical` on an idle machine on mains power,
+  alternating, then `report.py collect` and `render`. Never edit generated pages or numbers by hand.
+- Run BenchmarkDotNet from the project directory; it finds the project from the current directory.
+- After adding a scenario, confirm it appears in the results: an equivalence check alone does not
+  create a benchmark (this happened for 1.3.0).
+- First-use (cold) memory figures are meaningless in BenchmarkDotNet; do not report them.

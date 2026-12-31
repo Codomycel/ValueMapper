@@ -4,13 +4,14 @@
 
 Lightweight, zero-runtime-dependency .NET 6 object-to-object mapper.
 NuGet package: `ValueMapper` (MIT); releases are versioned by `v*` tags (latest published
-1.2.7, behind `main`), so the csproj `<Version>` is not authoritative. Namespace: `ValueMapperUtility`.
+1.3.0); the release workflow takes the version from the tag. Namespace: `ValueMapperUtility`.
 
 ## Technology stack
 
 - Library: C# / net6.0, BCL only (no NuGet dependencies)
-- Tests: xUnit 2.4.2, net6.0
+- Tests: xUnit 2.4.2, on net6.0, net8.0 and net10.0
 - Benchmarks: BenchmarkDotNet 0.15.1, net8.0
+- Docs: DocFX 2.82.0 (local tool, needs the .NET 10 SDK), published to GitHub Pages
 
 ## Build & test commands
 
@@ -19,6 +20,9 @@ dotnet restore ValueMapper/ValueMapper.sln
 dotnet build  ValueMapper/ValueMapper.sln --configuration Release
 dotnet test   ValueMapper/ValueMapper.sln --configuration Release
 dotnet pack   ValueMapper/ValueMapperCore/ValueMapper.csproj --configuration Release
+# Documentation examples and site:
+dotnet run --project ValueMapper/Examples
+dotnet tool restore && dotnet docfx documentation/docfx.json --warningsAsErrors
 # Benchmarks (Release required):
 dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Release
 ```
@@ -74,7 +78,8 @@ int    MaxMappingDepth { get; set; }                      // default 32
 - Architecture & execution flow: `.claude/knowledge/architecture.md`
 - File responsibilities & test index: `.claude/knowledge/module-map.md`
 - Known issues & limitations: `.claude/knowledge/known-issues.md`
+- Documentation rules: `documentation-release` skill
 - Automation pipeline (CLI, scheduling, monitoring, security): `.automation/README.md`
 
 Task procedures are skills in `.claude/skills/`: `mapping-implementation`,
-`testing-benchmarking`, `github-lifecycle`, `automation-pipeline`.
+`testing-benchmarking`, `github-lifecycle`, `automation-pipeline`, `documentation-release`.
