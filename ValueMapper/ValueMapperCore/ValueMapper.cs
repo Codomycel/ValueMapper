@@ -178,6 +178,8 @@ namespace ValueMapperUtility
 
         // Parallel mapping thresholds
         private const int PARALLEL_THRESHOLD = 200;
+        // Where a compiled loop on one thread stops being faster than several threads
+        private const int PARALLEL_THRESHOLD_COMPILED = 1500;
         private const int MAX_DEGREE_OF_PARALLELISM = 8;
 
         // Circular-reference / depth guard. ThreadStatic so concurrent mappings
@@ -340,17 +342,15 @@ namespace ValueMapperUtility
             // Get mapping function from static cache
             var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
 
+            var direct = ignoredProperties == null && !typeof(TSource).IsValueType
+                ? StaticMapper<TSource, TDestination>.ReusableMapper()
+                : null;
+
             // For small lists, use sequential processing
-            if (array.Length < PARALLEL_THRESHOLD)
+            if (array.Length < (direct != null && direct.RunsNoUserCode ? PARALLEL_THRESHOLD_COMPILED : PARALLEL_THRESHOLD))
             {
                 // A hot flat pair runs as one compiled loop, up to any null item
-                int idx = 0;
-                if (ignoredProperties == null && !typeof(TSource).IsValueType)
-                {
-                    var direct = StaticMapper<TSource, TDestination>.ReusableMapper();
-                    if (direct != null)
-                        idx = direct.FillFromArray(array, result);
-                }
+                int idx = direct != null ? direct.FillFromArray(array, result) : 0;
 
                 Func<TSource, TDestination>? hot = null;
                 for (; idx < array.Length; idx++)
