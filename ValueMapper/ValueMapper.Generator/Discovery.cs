@@ -30,16 +30,21 @@ namespace ValueMapperUtility.Generator
                 SymbolEqualityComparer.Default.Equals(source, destination))
                 return null;
 
-            var compilation = context.SemanticModel.Compilation;
-            var cache = Analyzed.GetValue(compilation, _ => new System.Collections.Concurrent.ConcurrentDictionary<string, PairModel>());
-            var key = source.ToDisplayString(TypeNames.Format) + "|" + destination.ToDisplayString(TypeNames.Format);
-            var model = cache.GetOrAdd(key, _ => Analysis.Of(source, destination, compilation, cancellation));
+            var model = Model(source, destination, context.SemanticModel.Compilation, cancellation);
 
             // Only a diagnostic needs to know where the pair was used
             return model.FallbackReason == null ? model : model.At(new CallLocation(context.Node.GetLocation()));
         }
 
-        private static bool IsOpen(ITypeSymbol type)
+        public static PairModel Model(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
+            CancellationToken cancellation)
+        {
+            var cache = Analyzed.GetValue(compilation, _ => new System.Collections.Concurrent.ConcurrentDictionary<string, PairModel>());
+            var key = source.ToDisplayString(TypeNames.Format) + "|" + destination.ToDisplayString(TypeNames.Format);
+            return cache.GetOrAdd(key, _ => Analysis.Of(source, destination, compilation, cancellation));
+        }
+
+        internal static bool IsOpen(ITypeSymbol type)
         {
             if (type.TypeKind == TypeKind.TypeParameter || type.TypeKind == TypeKind.Error)
                 return true;

@@ -23,7 +23,19 @@ namespace ValueMapperUtility
         public readonly int Version; // global cache version it was built for
         // No constructor, conversion or collection in it can throw or call code of the user's, so
         // nothing can tell which thread it ran on
-        public readonly bool RunsNoUserCode;
+        public bool RunsNoUserCode
+        {
+            get
+            {
+                if (_userCode == 0)
+                    _userCode = InertConstructor.Is(typeof(TDestination)) ? -1 : 1;
+                return _userCode < 0;
+            }
+        }
+
+        // -1 none, 1 some, 0 not examined: a generated mapping looks only when a list asks, as it
+        // costs too much for a first call
+        private int _userCode;
 
         // The mapping as an expression, to inline into list loops; those are compiled on first use
         // Null for a generated mapping, whose loops call it instead
@@ -37,7 +49,6 @@ namespace ValueMapperUtility
         {
             Map = map;
             Version = version;
-            RunsNoUserCode = InertConstructor.Is(typeof(TDestination));
         }
 
         public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version,
@@ -49,7 +60,7 @@ namespace ValueMapperUtility
             HasElements = hasElements;
             Depth = depth;
             Version = version;
-            RunsNoUserCode = runsNoUserCode;
+            _userCode = runsNoUserCode ? -1 : 1;
         }
 
         // For flat pairs of reference types. Maps the items into the list up to the first null one

@@ -27,7 +27,39 @@ namespace ValueMapperUtility.Generator
                 source.ToDisplayString(TypeNames.Format),
                 destination.ToDisplayString(TypeNames.Format),
                 new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
-                reason, null);
+                reason, null, reason != null || CanThrow(destination, cancellation));
+        }
+
+        // Whether constructing the type might run code that fails. Only an implicit constructor over
+        // constant initializers, all the way up, is known not to
+        private static bool CanThrow(INamedTypeSymbol type, CancellationToken cancellation)
+        {
+            for (var current = type; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+            {
+                if (current.DeclaringSyntaxReferences.Length == 0 || current.StaticConstructors.Length > 0 ||
+                    current.InstanceConstructors.Any(c => c.Parameters.Length == 0 && !c.IsImplicitlyDeclared))
+                    return true;
+
+                foreach (var reference in current.DeclaringSyntaxReferences)
+                {
+                    if (!(reference.GetSyntax(cancellation) is TypeDeclarationSyntax declaration))
+                        return true;
+                    foreach (var member in declaration.Members)
+                    {
+                        var values = member switch
+                        {
+                            PropertyDeclarationSyntax { Initializer: { } initializer } => new[] { initializer.Value },
+                            BaseFieldDeclarationSyntax field => field.Declaration.Variables
+                                .Where(v => v.Initializer != null).Select(v => v.Initializer!.Value).ToArray(),
+                            _ => Array.Empty<ExpressionSyntax>()
+                        };
+                        if (values.Any(v => !(v is LiteralExpressionSyntax ||
+                                              v is PostfixUnaryExpressionSyntax { Operand: LiteralExpressionSyntax })))
+                            return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static string? Analyze(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,

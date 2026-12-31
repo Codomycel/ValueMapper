@@ -75,8 +75,9 @@ namespace ValueMapperUtility.Generator
     internal sealed class PairModel : IEquatable<PairModel>
     {
         public PairModel(string sourceName, string destinationName, EquatableList<Assignment> assignments,
-            string? fallbackReason, CallLocation? location)
+            string? fallbackReason, CallLocation? location, bool constructorCanThrow)
         {
+            ConstructorCanThrow = constructorCanThrow;
             SourceName = sourceName;
             DestinationName = destinationName;
             Assignments = assignments;
@@ -89,19 +90,21 @@ namespace ValueMapperUtility.Generator
         public EquatableList<Assignment> Assignments { get; }
         public string? FallbackReason { get; }
         public CallLocation? Location { get; }
+        public bool ConstructorCanThrow { get; }
 
         public string Key => SourceName + "|" + DestinationName;
         public string Id => Hash.Of(Key);
 
         public PairModel WithoutLocation()
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null, ConstructorCanThrow);
 
         public PairModel At(CallLocation location)
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location, ConstructorCanThrow);
 
         public bool Equals(PairModel? other)
             => other != null && other.SourceName == SourceName && other.DestinationName == DestinationName &&
-               other.FallbackReason == FallbackReason && other.Assignments.Equals(Assignments) &&
+               other.FallbackReason == FallbackReason &&
+               other.ConstructorCanThrow == ConstructorCanThrow && other.Assignments.Equals(Assignments) &&
                Equals(other.Location, Location);
 
         public override bool Equals(object? obj) => Equals(obj as PairModel);

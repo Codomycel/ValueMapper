@@ -15,7 +15,7 @@ namespace ValueMapperUtility.Generator
     /// them with the runtime. A pair that could behave differently is left to the runtime.
     /// </summary>
     [Generator(LanguageNames.CSharp)]
-    public sealed class ValueMapperGenerator : IIncrementalGenerator
+    public sealed partial class ValueMapperGenerator : IIncrementalGenerator
     {
         internal const string PairsStep = "Pairs";
         internal const string ModelStep = "Models";
@@ -44,6 +44,8 @@ namespace ValueMapperUtility.Generator
                         compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute") != null;
                     return supported ? ClassName(compilation.AssemblyName ?? "") : null;
                 });
+
+            AddInterceptors(context, enabled);
 
             var references = context.SyntaxProvider
                 .CreateSyntaxProvider(
@@ -99,6 +101,9 @@ namespace ValueMapperUtility.Generator
                 }
             });
         }
+
+        // Implemented by the build for compilers that support interceptors
+        partial void AddInterceptors(IncrementalGeneratorInitializationContext context, IncrementalValueProvider<string?> enabled);
 
         // Unique per assembly, so that InternalsVisibleTo cannot make two of them collide
         private static string ClassName(string assembly) => "Registrations_" + Hash.Of(assembly);

@@ -54,6 +54,22 @@ required work for phase 6.
 
 **Reverse if**: the gap cannot be closed, or interceptors become the only way to meet the target.
 
+### Amendment at performance checkpoint 1: interceptors adopted (#282)
+
+Registered pairs were still 9-20% slower than Mapperly when warm and 5 times slower on the first
+call, which meets the "reverse if" condition above. Interceptors are now a second layer over
+registration, for `ValueMapper.Map<TSource,TDestination>` calls on generated pairs only:
+
+- They come from a second build of the generator against Roslyn 4.12 (.NET SDK 9.0.100 and later),
+  and only when the consuming build lists the `ValueMapperUtility.Generated` namespace for
+  interceptors and uses C# 11 or later. Otherwise registration serves the call as before.
+- An intercepted call forwards to the public method when an ignored set is passed, rejects a null
+  source and wraps constructor exceptions as the runtime does.
+- Calls inside expression trees and query expressions are left alone, because the tree records the
+  method called.
+- An intercepted call does not touch the runtime's caches: `Clear` and `ClearCaches` have nothing
+  to rebuild for it, and a manual registration for the same pair does not replace it.
+
 ## ADR-2 Discovery
 
 **Options**: analyse call sites; require an attribute or declaration.
