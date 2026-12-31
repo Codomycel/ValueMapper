@@ -28,9 +28,44 @@ namespace ValueMapperUtility.CompilerServices
         /// </remarks>
         public static void Register<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
             where TDestination : new()
+            => Keep(map, false, 0, contractVersion);
+
+        /// <summary>
+        /// Like <see cref="Register{TSource,TDestination}"/>, for a mapping that constructs nested objects.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <param name="map">The generated mapping.</param>
+        /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        /// <remarks>The mapping is used only where <see cref="CanInline"/> allows it.</remarks>
+        public static void RegisterNested<TSource, TDestination>(Func<TSource, TDestination> map, int depth, int contractVersion)
+            where TDestination : new()
+            => Keep(map, true, depth, contractVersion);
+
+        /// <summary>
+        /// Whether nested objects may be constructed directly by the calling thread: not under a
+        /// collection element, and within the depth limit.
+        /// </summary>
+        /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
+        /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
+        public static bool CanInline(int depth) => Nesting.Allows(depth);
+
+        private static void Keep<TSource, TDestination>(Func<TSource, TDestination> map, bool nested, int depth, int contractVersion)
+            where TDestination : new()
         {
-            if (map != null && contractVersion == ContractVersion)
-                Interlocked.CompareExchange(ref GeneratedMapping<TSource, TDestination>.Map, map, null);
+            if (map == null || contractVersion != ContractVersion)
+                return;
+
+            // The first registration is kept, with the nesting that belongs to it
+            lock (typeof(GeneratedMapping<TSource, TDestination>))
+            {
+                if (GeneratedMapping<TSource, TDestination>.Map != null)
+                    return;
+                GeneratedMapping<TSource, TDestination>.Nested = nested;
+                GeneratedMapping<TSource, TDestination>.Depth = depth;
+                Volatile.Write(ref GeneratedMapping<TSource, TDestination>.Map, map);
+            }
         }
     }
 }

@@ -12,10 +12,14 @@ namespace ValueMapperUtility.Generator
             var code = new StringBuilder(Header);
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        internal static void Register_").Append(pair.Id).Append("()\n        {\n")
-                .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.Register<")
+                .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
+                .Append(pair.HasNested ? "RegisterNested<" : "Register<")
                 .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n");
             Body(code, pair, "                ");
-            code.Append("            }, 1);\n        }\n    }\n}\n");
+            code.Append("            }, ");
+            if (pair.HasNested)
+                code.Append(pair.Depth).Append(", ");
+            code.Append("1);\n        }\n    }\n}\n");
             return code.ToString();
         }
 
@@ -29,16 +33,9 @@ namespace ValueMapperUtility.Generator
                 inner += "    ";
             }
 
+            var locals = 0;
             code.Append(inner).Append("return new ").Append(pair.DestinationName).Append('\n').Append(inner).Append("{\n");
-            foreach (var assignment in pair.Assignments)
-            {
-                code.Append(inner).Append("    ").Append(assignment.Destination).Append(" = ");
-                if (assignment.Convert == null)
-                    code.Append("source.").Append(assignment.Source);
-                else
-                    code.Append("global::System.Convert.").Append(assignment.Convert).Append("(source.").Append(assignment.Source).Append(')');
-                code.Append(",\n");
-            }
+            Members(code, pair.Assignments, "source", inner + "    ", ref locals);
             code.Append(inner).Append("};\n");
 
             if (pair.ConstructorCanThrow)
@@ -46,6 +43,29 @@ namespace ValueMapperUtility.Generator
                     .Append(indent).Append("catch (global::System.Exception exception)\n").Append(indent).Append("{\n")
                     .Append(indent).Append("    throw new global::System.Reflection.TargetInvocationException(exception);\n")
                     .Append(indent).Append("}\n");
+        }
+
+        private static void Members(StringBuilder code, EquatableList<Assignment> assignments, string source, string indent,
+            ref int locals)
+        {
+            foreach (var assignment in assignments)
+            {
+                code.Append(indent).Append(assignment.Destination).Append(" = ");
+                if (assignment.Nested != null)
+                {
+                    var local = "n" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    code.Append(source).Append('.').Append(assignment.Source).Append(" is { } ").Append(local)
+                        .Append(" ? new ").Append(assignment.Nested.TypeName).Append('\n').Append(indent).Append("{\n");
+                    Members(code, assignment.Nested.Assignments, local, indent + "    ", ref locals);
+                    code.Append(indent).Append("} : null");
+                }
+                else if (assignment.Convert == null)
+                    code.Append(source).Append('.').Append(assignment.Source);
+                else
+                    code.Append("global::System.Convert.").Append(assignment.Convert).Append('(')
+                        .Append(source).Append('.').Append(assignment.Source).Append(')');
+                code.Append(",\n");
+            }
         }
 
         public static string Initializer(string className, EquatableList<string> ids)

@@ -141,6 +141,9 @@ namespace Demo
         [InlineData("public class S { public int A { get; set; } } public struct D { public int A { get; set; } }", "concrete class")]
         [InlineData("public class S { } public class D : System.Collections.Generic.List<int> { }", "collection")]
         [InlineData("public class S { public int A { get; set; } } public class D { [System.Obsolete(\"no\", true)] public int A { get; set; } }", "obsolete")]
+        [InlineData("public class N { public S? Back { get; set; } } public class M { public D? Back { get; set; } } public class S { public N? A { get; set; } } public class D { public M? A { get; set; } }", "cycle")]
+        [InlineData("public class N { public int V { get; set; } } public class M { public M() => System.Console.Write(1); public int V { get; set; } } public class S { public N? A { get; set; } } public class D { public M? A { get; set; } }", "guards")]
+        [InlineData("public class N { public int V { get; set; } } public class M { public int V { get; set; } = int.Parse(\"1\"); } public class S { public N? A { get; set; } } public class D { public M? A { get; set; } }", "guards")]
         public void PairsThatCouldDiffer_AreLeftToTheRuntimeWithAReason(string types, string? reason)
         {
             var source = "using ValueMapperUtility; " + types +

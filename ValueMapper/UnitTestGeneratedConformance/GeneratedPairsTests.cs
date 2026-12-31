@@ -12,7 +12,7 @@ namespace UnitTestGeneratedConformance
         [InlineData(typeof(Leaf), typeof(LeafDto), true)]
         [InlineData(typeof(Members), typeof(Unbuildable), true)]
         [InlineData(typeof(Accessors), typeof(AccessorsDto), false)]
-        [InlineData(typeof(Holder), typeof(HolderDto), false)]
+        [InlineData(typeof(Holder), typeof(HolderDto), true)]
         public void SuitePairs_AreRegisteredWhenEligible(Type source, Type destination, bool registered)
         {
             var map = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.GeneratedMapping`2")!
