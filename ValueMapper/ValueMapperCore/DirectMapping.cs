@@ -22,14 +22,29 @@ namespace ValueMapperUtility
         public readonly int Depth; // cross-type nesting levels counted by MaxMappingDepth
         public readonly int Version; // global cache version it was built for
 
-        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, bool hasElements, int depth, int version)
+        // The mapping as an expression, to inline into list loops; those are compiled on first use
+        private readonly Expression<Func<TSource, TDestination>> _body;
+        private Func<TSource[], List<TDestination>, int>? _fillFromArray;
+        private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
+
+        public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version)
         {
-            Map = map;
+            _body = body;
+            Map = body.Compile();
             HasNested = hasNested;
             HasElements = hasElements;
             Depth = depth;
             Version = version;
         }
+
+        // For flat pairs of reference types. Maps the items into the list up to the first null one
+        // and returns its index, or the length
+        public Func<TSource[], List<TDestination>, int> FillFromArray
+            => _fillFromArray ??= ValueMapper.BuildArrayLoop(_body);
+
+        // For flat pairs of reference types. Appends every item; a null one gets mapNull's result
+        public Action<List<TSource>, List<TDestination>, Func<TDestination>> AppendFromList
+            => _appendFromList ??= ValueMapper.BuildListLoop(_body);
     }
 
     public static partial class ValueMapper
@@ -76,15 +91,72 @@ namespace ValueMapperUtility
                 if (body == null)
                     return null;
 
-                var map = Expression.Lambda<Func<TSource, TDestination>>(body, source).Compile();
                 return new DirectMapper<TSource, TDestination>(
-                    map, state.HasNested, state.ElementTypes.Count > 0, depth, version);
+                    Expression.Lambda<Func<TSource, TDestination>>(body, source), state.HasNested, state.ElementTypes.Count > 0, depth, version);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // This is only an optimisation: the BuildMap path already works for the pair
                 return null;
             }
+        }
+
+        // The loops write the mapping out in their body, so that there is no delegate call per item
+        internal static Func<TSource[], List<TDestination>, int> BuildArrayLoop<TSource, TDestination>(
+            Expression<Func<TSource, TDestination>> map)
+        {
+            var source = Expression.Parameter(typeof(TSource[]), "source");
+            var result = Expression.Parameter(typeof(List<TDestination>), "result");
+            var index = Expression.Variable(typeof(int), "i");
+            var item = Expression.Variable(typeof(TSource), "item");
+            var done = Expression.Label("done");
+
+            var loop = Expression.Loop(
+                Expression.Block(typeof(void),
+                    Expression.IfThen(Expression.GreaterThanOrEqual(index, Expression.ArrayLength(source)),
+                        Expression.Break(done)),
+                    Expression.Assign(item, Expression.ArrayIndex(source, index)),
+                    Expression.IfThen(Expression.ReferenceEqual(item, Expression.Constant(null, typeof(TSource))),
+                        Expression.Break(done)),
+                    Expression.Call(result, nameof(List<int>.Add), null, Expression.Invoke(map, item)),
+                    Expression.PreIncrementAssign(index)),
+                done);
+
+            return Expression.Lambda<Func<TSource[], List<TDestination>, int>>(
+                Expression.Block(typeof(int), new[] { index, item }, loop, index),
+                source, result).Compile();
+        }
+
+        internal static Action<List<TSource>, List<TDestination>, Func<TDestination>> BuildListLoop<TSource, TDestination>(
+            Expression<Func<TSource, TDestination>> map)
+        {
+            var source = Expression.Parameter(typeof(List<TSource>), "source");
+            var result = Expression.Parameter(typeof(List<TDestination>), "result");
+            var mapNull = Expression.Parameter(typeof(Func<TDestination>), "mapNull");
+            var items = Expression.Variable(typeof(List<TSource>.Enumerator), "items");
+            var item = Expression.Variable(typeof(TSource), "item");
+            var done = Expression.Label("done");
+
+            // The enumerator keeps the check for a list modified while it is being mapped
+            var loop = Expression.Loop(
+                Expression.IfThenElse(
+                    Expression.Call(items, nameof(List<int>.Enumerator.MoveNext), null),
+                    Expression.Block(typeof(void),
+                        Expression.Assign(item, Expression.Property(items, nameof(List<int>.Enumerator.Current))),
+                        Expression.Call(result, nameof(List<int>.Add), null,
+                            Expression.Condition(
+                                Expression.ReferenceEqual(item, Expression.Constant(null, typeof(TSource))),
+                                Expression.Invoke(mapNull),
+                                Expression.Invoke(map, item),
+                                typeof(TDestination)))),
+                    Expression.Break(done)),
+                done);
+
+            return Expression.Lambda<Action<List<TSource>, List<TDestination>, Func<TDestination>>>(
+                Expression.Block(typeof(void), new[] { items, item },
+                    Expression.Assign(items, Expression.Call(source, nameof(List<int>.GetEnumerator), null)),
+                    loop),
+                source, result, mapNull).Compile();
         }
 
         // An expression that constructs dstType from a non-null source, or null if not eligible
