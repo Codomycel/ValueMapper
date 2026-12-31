@@ -16,12 +16,20 @@ dotnet test ValueMapper/ValueMapper.sln -c Release --filter "FullyQualifiedName~
 - `ClearCaches`, `Clear` and `MaxMappingDepth` are process-global; restore `MaxMappingDepth`.
 - Do not weaken existing assertions to make a change pass.
 - Existing nullable and xUnit2013 warnings are pre-existing; add none.
+- The tests target net6.0. Also run them on the newest runtime (`DOTNET_ROLL_FORWARD=LatestMajor`):
+  expression lookups can resolve differently there (`Enum.GetName` has private overloads).
+- A failed second-tier compilation falls back silently. `MapRepeatedly` asserts that the pair was
+  compiled; pass `compiles: false` only for pairs that are ineligible by design.
 
 ## Automation tests
 
 `python -m pytest .automation/tests -q` (run from the repository root).
 
 ## Benchmarks
+
+BenchmarkDotNet builds the `Benchmark.csproj` it finds from the **current directory**, not the one
+given to `--project`. To measure a worktree, `cd` into it first; otherwise the "before" run silently
+measures your working tree.
 
 Release only; scenarios, commands and limitations are in `ValueMapper/Benchmark/README.md`.
 `-- verify` checks that all mappers do equivalent work; `-- --filter "*Comparison*"` runs the

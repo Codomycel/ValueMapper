@@ -2241,11 +2241,17 @@ namespace UnitTestXUnitNet6
         public class TierRoot { public TierLeaf Leaf { get; set; } public TierLeaf Missing { get; set; } public int? Count { get; set; } public Uri Home { get; set; } }
         public class TierRootDto { public TierLeafDto Leaf { get; set; } public TierLeafDto Missing { get; set; } = new TierLeafDto(); public int Count { get; set; } = 5; public Uri Home { get; set; } }
 
-        private static TDst[] MapRepeatedly<TSrc, TDst>(Func<TSrc> source) where TDst : new()
+        private static TDst[] MapRepeatedly<TSrc, TDst>(Func<TSrc> source, bool compiles = true) where TDst : new()
         {
             var results = new TDst[100];
             for (var i = 0; i < results.Length; i++)
                 results[i] = ValueMapper.Map<TSrc, TDst>(source());
+
+            // A failed second-tier compilation falls back silently, so check that it happened
+            var mapper = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.StaticMapper`2")!
+                .MakeGenericType(typeof(TSrc), typeof(TDst));
+            Assert.True(!compiles || mapper.GetField("_direct", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null) != null,
+                $"{typeof(TSrc).Name} was not compiled");
             return results;
         }
 
@@ -2400,7 +2406,7 @@ namespace UnitTestXUnitNet6
         public void Map_ChildThatCannotBeBuilt_StaysNullAfterRepeatedUse()
         {
             var results = MapRepeatedly<ShadowHolder, ShadowHolderDto>(
-                () => new ShadowHolder { C = new ShadowDerived(), N = 2 });
+                () => new ShadowHolder { C = new ShadowDerived(), N = 2 }, compiles: false);
 
             Assert.All(results, r => { Assert.Null(r.C); Assert.Equal(2, r.N); });
         }
@@ -2416,7 +2422,7 @@ namespace UnitTestXUnitNet6
             var results = MapRepeatedly<
                 Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>,
                 FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanDto<FanEndDto>>>>>>>>>>>>>>>(
-                () => new Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>());
+                () => new Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<Fan<FanEnd>>>>>>>>>>>>>>(), compiles: false);
 
             Assert.All(results, r => Assert.Null(r.A));
         }
@@ -2662,7 +2668,7 @@ namespace UnitTestXUnitNet6
             var leaf = new Twig { Id = 2, Children = new List<Twig>() };
             var forest = new Grove { Trees = new List<Twig> { new Twig { Id = 1, Children = new List<Twig> { leaf } } } };
 
-            var results = MapRepeatedly<Grove, GroveDto>(() => forest);
+            var results = MapRepeatedly<Grove, GroveDto>(() => forest, compiles: false);
 
             Assert.All(results, r => Assert.Equal(2L, r.Trees[0].Children[0].Id));
         }
@@ -2677,7 +2683,7 @@ namespace UnitTestXUnitNet6
             var folder = new Folder { Name = "root", Items = new List<Entry> { new Entry { Name = "a" } } };
             folder.Items.Add(folder);
 
-            var results = MapRepeatedly<Folder, EntryDto>(() => folder);
+            var results = MapRepeatedly<Folder, EntryDto>(() => folder, compiles: false);
 
             Assert.All(results, r => Assert.Null(r.Items[1]));
         }
@@ -2859,6 +2865,49 @@ namespace UnitTestXUnitNet6
             }
 
             Assert.Equal(3, ValueMapper.Map<Crate, CrateDto>(crate).Seals[0].Id);
+        }
+
+        public enum Tone : long { Dark = -1, Plain = 0, Light = 1, Pale = 1 }
+        [Flags] public enum Sides { None = 0, Left = 1, Right = 2, Start = 1 }
+        public class Paint { public Tone Tone { get; set; } public Sides Sides { get; set; } }
+        public class PaintDto { public string Tone { get; set; } public string Sides { get; set; } }
+
+        [Theory]
+        [InlineData(Tone.Dark, Sides.Left)]
+        [InlineData(Tone.Light, Sides.Left | Sides.Right)]
+        [InlineData((Tone)42, (Sides)42)]
+        public void Map_HotPairWithEnumToString_MatchesToString(Tone tone, Sides sides)
+        {
+            var paint = new Paint { Tone = tone, Sides = sides };
+
+            var results = MapRepeatedly<Paint, PaintDto>(() => paint);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(tone.ToString(), r.Tone);
+                Assert.Equal(sides.ToString(), r.Sides);
+            });
+        }
+
+        public class Typed { public string Count { get; set; } public string Ratio { get; set; } }
+        public class TypedDto { public int Count { get; set; } public decimal Ratio { get; set; } }
+
+        [Theory]
+        [InlineData("42", 42)]
+        [InlineData("not a number", 0)]
+        [InlineData("99999999999", 0)]
+        [InlineData(null, 0)]
+        public void Map_HotPairParsingText_MatchesConverter(string text, int expected)
+        {
+            var typed = new Typed { Count = text, Ratio = text == "42" ? "7" : text };
+
+            var results = MapRepeatedly<Typed, TypedDto>(() => typed);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(expected, r.Count);
+                Assert.Equal(results[0].Ratio, r.Ratio);
+            });
         }
     }
 }
