@@ -264,3 +264,51 @@ public class ConcurrentBenchmarks
     [Benchmark(OperationsPerInvoke = Operations)]
     public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
 }
+
+[MemoryDiagnoser]
+public class NullableBenchmarks
+{
+    private readonly NullableSource _source = TestData.Nullable();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Nullable();
+
+    [Benchmark(Baseline = true)]
+    public NullableDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public NullableDto ValueMapper() => VM.Map<NullableSource, NullableDto>(_source);
+
+    [Benchmark]
+    public NullableDto AutoMapper() => AutoMap.Instance.Map<NullableDto>(_source);
+
+    [Benchmark]
+    public NullableDto Mapster() => _source.Adapt<NullableSource, NullableDto>();
+
+    [Benchmark]
+    public NullableDto Mapperly() => MapperlyMapper.Map(_source);
+}
+
+[MemoryDiagnoser]
+public class ArrayBenchmarks
+{
+    private readonly FlatSource[] _source = TestData.Array();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Array();
+
+    [Benchmark(Baseline = true)]
+    public FlatDto[] Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public FlatDto[] ValueMapper() => VM.MapToArray<FlatSource, FlatDto>(_source);
+
+    [Benchmark]
+    public FlatDto[] AutoMapper() => AutoMap.Instance.Map<FlatDto[]>(_source);
+
+    [Benchmark]
+    public FlatDto[] Mapster() => _source.Adapt<FlatSource[], FlatDto[]>();
+
+    [Benchmark]
+    public FlatDto[] Mapperly() => MapperlyMapper.Map(_source);
+}
