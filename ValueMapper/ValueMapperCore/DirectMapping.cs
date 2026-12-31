@@ -64,7 +64,8 @@ namespace ValueMapperUtility
             public readonly HashSet<Type> ElementTypes = new HashSet<Type>();
             public bool HasNested;
             // Something in the current subtree may run user code or throw: a constructor that is
-            // not inert, or a collection, whose subclass may define its own enumeration
+            // not inert, a conversion that can fail, or a collection, whose subclass may define
+            // its own enumeration
             public bool NeedsGuards;
             public bool InElement; // no lists of objects inside one, so compilation cannot recurse
             public int Objects;
@@ -296,6 +297,8 @@ namespace ValueMapperUtility
                 if (!isAuto || (propSrc != propDst && !(IsBuiltInValue(propSrc) && IsBuiltInValue(propDst))) ||
                     ++state.Properties > MaxDirectProperties)
                     return null;
+                // Its own guard lets ArgumentException through, for the object's guard to catch
+                state.NeedsGuards = true;
                 statements.Add(assignment);
             }
 

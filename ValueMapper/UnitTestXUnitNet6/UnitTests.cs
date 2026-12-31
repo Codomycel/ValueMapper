@@ -2981,5 +2981,27 @@ namespace UnitTestXUnitNet6
 
             Assert.Equal(1, ValueMapper.Map<Branch2, Branch2Dto>(branch).Twin.Leaf.Id);
         }
+
+        public enum Signal { Red, Green }
+        public class Lamp { public string Signal { get; set; } }
+        public class LampDto { public Signal Signal { get; set; } }
+        public class Post { public Lamp Lamp { get; set; } }
+        public class PostDto { public LampDto Lamp { get; set; } }
+        public class Road { public Post Post { get; set; } }
+        public class RoadDto { public PostDto Post { get; set; } }
+
+        // An invalid enum name throws past the property; the nested object is still left null
+        [Fact]
+        public void Map_HotPairWithFailingConversionInNestedObject_LeavesThatObjectNull()
+        {
+            var post = new Post { Lamp = new Lamp { Signal = "nope" } };
+            var road = new Road { Post = post };
+
+            var oneDeep = MapRepeatedly<Post, PostDto>(() => post);
+            var twoDeep = MapRepeatedly<Road, RoadDto>(() => road);
+
+            Assert.All(oneDeep, r => Assert.Null(r.Lamp));
+            Assert.All(twoDeep, r => Assert.Null(r.Post.Lamp));
+        }
     }
 }
