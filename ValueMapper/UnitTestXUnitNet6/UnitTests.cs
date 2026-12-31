@@ -2882,5 +2882,26 @@ namespace UnitTestXUnitNet6
                 Assert.Equal(sides.ToString(), r.Sides);
             });
         }
+
+        public class Typed { public string Count { get; set; } public string Ratio { get; set; } }
+        public class TypedDto { public int Count { get; set; } public decimal Ratio { get; set; } }
+
+        [Theory]
+        [InlineData("42", 42)]
+        [InlineData("not a number", 0)]
+        [InlineData("99999999999", 0)]
+        [InlineData(null, 0)]
+        public void Map_HotPairParsingText_MatchesConverter(string text, int expected)
+        {
+            var typed = new Typed { Count = text, Ratio = text == "42" ? "7" : text };
+
+            var results = MapRepeatedly<Typed, TypedDto>(() => typed);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(expected, r.Count);
+                Assert.Equal(results[0].Ratio, r.Ratio);
+            });
+        }
     }
 }

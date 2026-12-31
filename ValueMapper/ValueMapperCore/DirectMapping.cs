@@ -560,6 +560,12 @@ namespace ValueMapperUtility
             if (Nullable.GetUnderlyingType(dstType) == srcType)
                 return Expression.Convert(value, dstType);
 
+            // Parsing text into a number: what the cached converter does, without the call to it
+            if (srcType == StringType && NumericTypes.Contains(dstType))
+                return Expression.TryCatch(
+                    Expression.Call(typeof(Convert).GetMethod("To" + dstType.Name, new[] { StringType })!, value),
+                    Expression.Catch(typeof(Exception), Expression.Default(dstType)));
+
             if (dstType == StringType)
             {
                 // A defined name needs no boxing of the value. Flags enums format differently
