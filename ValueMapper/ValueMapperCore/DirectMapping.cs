@@ -26,19 +26,19 @@ namespace ValueMapperUtility
         public readonly bool RunsNoUserCode;
 
         // The mapping as an expression, to inline into list loops; those are compiled on first use
-        // Null for a generated mapping, which has no loops to compile
+        // Null for a generated mapping, whose loops call it instead
         private readonly Expression<Func<TSource, TDestination>>? _body;
         private Func<TSource[], List<TDestination>, int>? _fillFromArray;
+        private Func<TSource[], TDestination[], int>? _fillArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
 
-        // A generated mapping: flat, and nothing is assumed about the code it runs
+        // A generated mapping is flat and its copies cannot fail, so only the constructor can run user code
         public DirectMapper(Func<TSource, TDestination> map, int version)
         {
             Map = map;
             Version = version;
+            RunsNoUserCode = InertConstructor.Is(typeof(TDestination));
         }
-
-        public bool HasLoops => _body != null;
 
         public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version,
             bool runsNoUserCode)
@@ -55,11 +55,40 @@ namespace ValueMapperUtility
         // For flat pairs of reference types. Maps the items into the list up to the first null one
         // and returns its index, or the length
         public Func<TSource[], List<TDestination>, int> FillFromArray
-            => _fillFromArray ??= ValueMapper.BuildArrayLoop(_body!);
+            => _fillFromArray ??= _body != null ? ValueMapper.BuildArrayLoop(_body) : FillList;
+
+        // Like FillFromArray, into an array of the same length
+        public Func<TSource[], TDestination[], int> FillArray
+            => _fillArray ??= _body != null ? ValueMapper.BuildArrayToArrayLoop(_body) : FillElements;
 
         // For flat pairs of reference types. Appends every item; a null one gets mapNull's result
         public Action<List<TSource>, List<TDestination>, Func<TDestination>> AppendFromList
-            => _appendFromList ??= ValueMapper.BuildListLoop(_body!);
+            => _appendFromList ??= _body != null ? ValueMapper.BuildListLoop(_body) : AppendElements;
+
+        private int FillList(TSource[] source, List<TDestination> result)
+        {
+            var map = Map;
+            int i = 0;
+            for (; i < source.Length && source[i] != null; i++)
+                result.Add(map(source[i]));
+            return i;
+        }
+
+        private int FillElements(TSource[] source, TDestination[] result)
+        {
+            var map = Map;
+            int i = 0;
+            for (; i < source.Length && source[i] != null; i++)
+                result[i] = map(source[i]);
+            return i;
+        }
+
+        private void AppendElements(List<TSource> source, List<TDestination> result, Func<TDestination> mapNull)
+        {
+            var map = Map;
+            foreach (var item in source)
+                result.Add(item == null ? mapNull() : map(item));
+        }
     }
 
     public static partial class ValueMapper
@@ -143,6 +172,31 @@ namespace ValueMapperUtility
                 done);
 
             return Expression.Lambda<Func<TSource[], List<TDestination>, int>>(
+                Expression.Block(typeof(int), new[] { index, item }, loop, index),
+                source, result).Compile();
+        }
+
+        internal static Func<TSource[], TDestination[], int> BuildArrayToArrayLoop<TSource, TDestination>(
+            Expression<Func<TSource, TDestination>> map)
+        {
+            var source = Expression.Parameter(typeof(TSource[]), "source");
+            var result = Expression.Parameter(typeof(TDestination[]), "result");
+            var index = Expression.Variable(typeof(int), "i");
+            var item = Expression.Variable(typeof(TSource), "item");
+            var done = Expression.Label("done");
+
+            var loop = Expression.Loop(
+                Expression.Block(typeof(void),
+                    Expression.IfThen(Expression.GreaterThanOrEqual(index, Expression.ArrayLength(source)),
+                        Expression.Break(done)),
+                    Expression.Assign(item, Expression.ArrayIndex(source, index)),
+                    Expression.IfThen(Expression.ReferenceEqual(item, Expression.Constant(null, typeof(TSource))),
+                        Expression.Break(done)),
+                    Expression.Assign(Expression.ArrayAccess(result, index), Expression.Invoke(map, item)),
+                    Expression.PreIncrementAssign(index)),
+                done);
+
+            return Expression.Lambda<Func<TSource[], TDestination[], int>>(
                 Expression.Block(typeof(int), new[] { index, item }, loop, index),
                 source, result).Compile();
         }
