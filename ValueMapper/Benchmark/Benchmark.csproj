@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -16,6 +16,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ValueMapperCore\ValueMapper.csproj" />
+    <!-- Set the environment variable UseValueMapperGenerator=true to measure the generated engine.
+         The variable also reaches the builds BenchmarkDotNet starts. -->
+    <ProjectReference Include="..\ValueMapper.Generator\ValueMapper.Generator.csproj" OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" Condition="'$(UseValueMapperGenerator)' == 'true'" />
   </ItemGroup>
 
 </Project>
