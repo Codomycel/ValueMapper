@@ -47,7 +47,7 @@ namespace ValueMapperUtility
         // Puts a registered generated mapping in the second-tier slot, compiling nothing
         private static bool TryInstallGenerated(int version)
         {
-            var generated = GeneratedMapping<TSource, TDestination>.Map;
+            var generated = Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Map);
             if (generated == null)
                 return false;
 

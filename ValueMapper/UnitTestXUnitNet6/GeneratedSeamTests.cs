@@ -1,5 +1,6 @@
 using System.Reflection;
 using ValueMapperUtility;
+using ValueMapperUtility.CompilerServices;
 
 namespace UnitTestXUnitNet6
 {
@@ -9,6 +10,8 @@ namespace UnitTestXUnitNet6
     {
         public class Source { public int Value { get; set; } = 1; }
         public class Target { public int Value { get; set; } public bool Generated { get; set; } }
+        public class StaleSource { public int Value { get; set; } = 1; }
+        public class LateSource { public int Value { get; set; } = 1; }
         public class UnusedSource { public int Value { get; set; } = 1; }
 
         private const BindingFlags Hidden = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
@@ -16,9 +19,8 @@ namespace UnitTestXUnitNet6
         private static Type Internal(string name, params Type[] arguments)
             => typeof(ValueMapper).Assembly.GetType("ValueMapperUtility." + name + "`2")!.MakeGenericType(arguments);
 
-        private static void Register<TSrc>() =>
-            Internal("GeneratedMapping", typeof(TSrc), typeof(Target)).GetField("Map", Hidden)!
-                .SetValue(null, new Func<TSrc, Target>(_ => new Target { Value = 1, Generated = true }));
+        private static void Register<TSrc>(int contract = GeneratedMappings.ContractVersion) =>
+            GeneratedMappings.Register<TSrc, Target>(_ => new Target { Value = 1, Generated = true }, contract);
 
         private static object? FirstTier<TSrc>() =>
             Internal("StaticMapper", typeof(TSrc), typeof(Target)).GetField("Map", Hidden)!.GetValue(null);
@@ -62,6 +64,29 @@ namespace UnitTestXUnitNet6
         {
             ValueMapper.PreWarmMapping<UnusedSource, Target>();
             Assert.NotNull(FirstTier<UnusedSource>());
+        }
+
+        [Fact]
+        public void Register_IgnoresOtherContractsAndKeepsTheFirst()
+        {
+            Register<StaleSource>(GeneratedMappings.ContractVersion + 1);
+            GeneratedMappings.Register<StaleSource, Target>(null!, GeneratedMappings.ContractVersion);
+            Assert.False(ValueMapper.Map<StaleSource, Target>(new StaleSource()).Generated);
+
+            Register<StaleSource>();
+            GeneratedMappings.Register<StaleSource, Target>(_ => new Target { Value = 2 }, GeneratedMappings.ContractVersion);
+            ValueMapper.Clear<StaleSource, Target>();
+            Assert.True(ValueMapper.Map<StaleSource, Target>(new StaleSource()).Generated);
+        }
+
+        [Fact]
+        public void Register_AfterThePairHasRun_TakesEffectAfterClear()
+        {
+            Assert.False(ValueMapper.Map<LateSource, Target>(new LateSource()).Generated);
+            Register<LateSource>();
+            Assert.False(ValueMapper.Map<LateSource, Target>(new LateSource()).Generated);
+            ValueMapper.Clear<LateSource, Target>();
+            Assert.True(ValueMapper.Map<LateSource, Target>(new LateSource()).Generated);
         }
     }
 }
