@@ -1,0 +1,21 @@
+{
+  "metadata": [
+    {
+      "src": [{ "src": "../ValueMapper/ValueMapperCore", "files": ["ValueMapper.csproj"] }],
+      "dest": "api",
+      "properties": { "NoWarn": "CS8625;CS8714" }
+    }
+  ],
+  "build": {
+    "content": [{ "files": ["**/*.{md,yml}"], "exclude": ["_site/**"] }],
+    "resource": [{ "files": ["benchmarks/*.svg", "benchmarks/*.json", "google1f873e9721414ccc.html"] }],
+    "output": "_site",
+    "template": ["default", "modern"],
+    "globalMetadata": {
+      "_appName": "ValueMapper",
+      "_appTitle": "ValueMapper",
+      "_enableSearch": true,
+      "_gitContribute": { "repo": "https://github.com/Codomycel/ValueMapper", "branch": "main" }
+    }
+  }
+}

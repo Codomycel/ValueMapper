@@ -1,0 +1,44 @@
+name: "Documentation"
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: "Documentation"
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: "Check examples"
+        run: dotnet run --project ValueMapper/Examples -c Release
+      - name: "Build site"
+        run: |
+          dotnet tool restore
+          dotnet docfx documentation/docfx.json --warningsAsErrors
+      - name: "Upload site"
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: documentation/_site
+
+  deploy:
+    name: "Publish documentation"
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: "ubuntu-latest"
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

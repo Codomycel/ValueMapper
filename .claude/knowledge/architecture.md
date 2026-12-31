@@ -84,7 +84,7 @@ Behavioural limits are listed in `known-issues.md`.
 Done: compiled per-pair delegate (#116), direct nested calls (#117), presized collection
 copies (#122), single ignored-set branch (#124), hot mapper for collection pairs (#140), direct
 delegate calls in list loops (#143), inlined list widening (#144), compiled bulk and element
-loops (#149, #150), inline enum names and number parsing (#151), inert constructors. Numbers: `ValueMapper/Benchmark/RESULTS.md`.
+loops (#149, #150), inline enum names and number parsing (#151), inert constructors. Numbers: `documentation/benchmarks/technical.md`.
 
 Tried and rejected:
 - Reading element lists through `CollectionsMarshal.AsSpan` in shared generic code: much slower.
@@ -101,3 +101,4 @@ Tried and rejected:
 
 Open: #128 collections, #129 object lists, #130 conversions, #131 cold start.
 
+Measured results for the current release: `documentation/benchmarks/`.
