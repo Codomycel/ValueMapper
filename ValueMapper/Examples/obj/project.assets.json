@@ -33,11 +33,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\jeevanandanj\\AppData\\Local\\Temp\\claude\\s\\702924910020\\scratchpad\\wt\\ValueMapper\\Examples\\Examples.csproj",
+      "projectUniqueName": "d:\\Projects\\Learning-proj\\SimpleMapper\\ValueMapper\\Examples\\Examples.csproj",
       "projectName": "Examples",
-      "projectPath": "C:\\Users\\jeevanandanj\\AppData\\Local\\Temp\\claude\\s\\702924910020\\scratchpad\\wt\\ValueMapper\\Examples\\Examples.csproj",
+      "projectPath": "d:\\Projects\\Learning-proj\\SimpleMapper\\ValueMapper\\Examples\\Examples.csproj",
       "packagesPath": "C:\\Users\\jeevanandanj\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\jeevanandanj\\AppData\\Local\\Temp\\claude\\s\\702924910020\\scratchpad\\wt\\ValueMapper\\Examples\\obj\\",
+      "outputPath": "d:\\Projects\\Learning-proj\\SimpleMapper\\ValueMapper\\Examples\\obj\\",
       "projectStyle": "PackageReference",
       "fallbackFolders": [
         "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -60,8 +60,8 @@
           "framework": "net8.0",
           "targetAlias": "net8.0",
           "projectReferences": {
-            "C:\\Users\\jeevanandanj\\AppData\\Local\\Temp\\claude\\s\\702924910020\\scratchpad\\wt\\ValueMapper\\ValueMapperCore\\ValueMapper.csproj": {
-              "projectPath": "C:\\Users\\jeevanandanj\\AppData\\Local\\Temp\\claude\\s\\702924910020\\scratchpad\\wt\\ValueMapper\\ValueMapperCore\\ValueMapper.csproj"
+            "d:\\Projects\\Learning-proj\\SimpleMapper\\ValueMapper\\ValueMapperCore\\ValueMapper.csproj": {
+              "projectPath": "d:\\Projects\\Learning-proj\\SimpleMapper\\ValueMapper\\ValueMapperCore\\ValueMapper.csproj"
             }
           }
         }
