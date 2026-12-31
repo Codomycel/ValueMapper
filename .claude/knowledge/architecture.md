@@ -73,7 +73,9 @@ element types, custom enumerators, and state changed by element constructors.
 
 `MapList` and `MapToArray` use `Parallel.For` from 200 items (max 8 threads) and rethrow the
 first inner exception instead of `AggregateException`. Both reject null items (`MapToArray` keeps
-them for identical types with no ignore set). `MapToExistingList` is sequential.
+them for identical types with no ignore set). `MapToExistingList` is sequential. `MapList` stays
+sequential below 1500 items when the hot pair is flat and `RunsNoUserCode`: the compiled loop is
+faster there (13.8 vs 11.4 µs at 1,000) and no code of the user's can observe the thread.
 The `afterMap` overload of `MapList` invokes callbacks sequentially after mapping.
 Behavioural limits are listed in `known-issues.md`.
 

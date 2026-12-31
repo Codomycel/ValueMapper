@@ -49,8 +49,8 @@ for this reason. A new scenario must be added to `Comparison/Equivalence.cs`.
 - **AutoMapper** is referenced by this project only. Version 15 and later is dual-licensed
   (commercial or reciprocal open source) and logs a warning when no license key is set.
   Never add it to `ValueMapperCore`.
-- **Bulk:** `ValueMapper.MapList` is multi-threaded for 200 or more items, so its elapsed time is
-  not comparable CPU cost. Compare `ValueMapper_Sequential` with the other single-threaded rows.
+- **Bulk:** `ValueMapper.MapList` is multi-threaded for 200 or more items (1,500 for a hot flat pair
+  that runs no user code), and its elapsed time is then not comparable CPU cost. Compare `ValueMapper_Sequential` with the other single-threaded rows.
   `MemoryDiagnoser` reports allocations from all threads.
 - **Two tiers:** warm ValueMapper figures measure the second compiled method where the pair is
   eligible (after 32 uses); cold figures measure the first.

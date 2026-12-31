@@ -21,13 +21,17 @@ namespace ValueMapperUtility
         public readonly bool HasElements; // lists of objects: only as the root of an operation
         public readonly int Depth; // cross-type nesting levels counted by MaxMappingDepth
         public readonly int Version; // global cache version it was built for
+        // No constructor, conversion or collection in it can throw or call code of the user's, so
+        // nothing can tell which thread it ran on
+        public readonly bool RunsNoUserCode;
 
         // The mapping as an expression, to inline into list loops; those are compiled on first use
         private readonly Expression<Func<TSource, TDestination>> _body;
         private Func<TSource[], List<TDestination>, int>? _fillFromArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
 
-        public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version)
+        public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version,
+            bool runsNoUserCode)
         {
             _body = body;
             Map = body.Compile();
@@ -35,6 +39,7 @@ namespace ValueMapperUtility
             HasElements = hasElements;
             Depth = depth;
             Version = version;
+            RunsNoUserCode = runsNoUserCode;
         }
 
         // For flat pairs of reference types. Maps the items into the list up to the first null one
@@ -96,7 +101,8 @@ namespace ValueMapperUtility
                     return null;
 
                 return new DirectMapper<TSource, TDestination>(
-                    Expression.Lambda<Func<TSource, TDestination>>(body, source), state.HasNested, state.ElementTypes.Count > 0, depth, version);
+                    Expression.Lambda<Func<TSource, TDestination>>(body, source), state.HasNested, state.ElementTypes.Count > 0, depth, version,
+                    !state.NeedsGuards && !state.HasNested);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
