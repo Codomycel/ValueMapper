@@ -50,9 +50,13 @@ between built-in values), with no cycles, abstract or struct destination, and at
 256 properties. Nested differing types still count towards `MaxMappingDepth`. Test any change
 by mapping a pair more than 32 times and comparing with the first result.
 
+Guards and depth counting are dropped around a subtree only if every constructor in it is inert
+(`InertConstructor`: constants, framework collections and other inert objects, no static
+constructor) and nothing in it can throw: no `BuildAssignment` statement and no collection.
+
 Collections (#140, #144): built-in-value collections reuse the `BuildMap` statement (lossless list
-widening is a compiled loop); `List<A>` to `List<B>` of flat objects uses `MapFlatElements`, only
-at the root of an operation. Not eligible: a destination element type that is also an ancestor, the
+widening is a compiled loop); `List<A>` to `List<B>` of flat objects is a compiled loop (#150),
+only at the root of an operation. Not eligible: a destination element type that is also an ancestor, the
 same element type in two lists, object lists inside elements, object arrays and dictionaries.
 `List<T>` subclasses take the first-tier copy. Review traps: compile recursion on self-referencing
 element types, custom enumerators, and state changed by element constructors.
@@ -77,9 +81,11 @@ Behavioural limits are listed in `known-issues.md`.
 
 Done: compiled per-pair delegate (#116), direct nested calls (#117), presized collection
 copies (#122), single ignored-set branch (#124), hot mapper for collection pairs (#140), direct
-delegate calls in list loops (#143), inlined list widening (#144). Numbers: `ValueMapper/Benchmark/RESULTS.md`.
+delegate calls in list loops (#143), inlined list widening (#144), compiled bulk and element
+loops (#149, #150), inline enum names and number parsing (#151), inert constructors. Numbers: `ValueMapper/Benchmark/RESULTS.md`.
 
 Tried and rejected:
+- Reading element lists through `CollectionsMarshal.AsSpan` in shared generic code: much slower.
 - Removing per-property `try` regions from the existing delegate alone: no measurable gain.
 - Judge a single benchmark run cautiously: one flat run read 38 ns against 26 ns twice.
 - The first cold-start process after a build is an outlier (about 130 ms); compare medians.
