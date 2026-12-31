@@ -63,8 +63,8 @@ int    MaxMappingDepth { get; set; }                      // default 32
 
 ## Publishing safety
 
-The repository is public. History was rewritten on 2026-12-31 after build output with local paths and
-an internal feed URL, and an old hard-coded API key, were found in it.
+The repository is public. History was rewritten on 2026-12-31. `main` is protected: changes go
+through a pull request that passes Build, Documentation and the sensitive data scan.
 
 - Stage files by name; review `git status` before committing. Never commit `bin/`, `obj/`,
   `nuget.config` or restore artifacts.

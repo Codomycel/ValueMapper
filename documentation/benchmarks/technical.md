@@ -1,6 +1,6 @@
 # Technical benchmark report
 
-Source commit `aad50d40c048afd0ebcc63a234dde562f21043a4`. Raw data: [dataset.json](dataset.json). Every table and chart in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.
+Source commit `aad50d40c048afd0ebcc63a234dde562f21043a4`. (That commit is now `8004aab`: history was rewritten after the measurements.) Raw data: [dataset.json](dataset.json). Every table and chart in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.
 
 ## Environment
 
