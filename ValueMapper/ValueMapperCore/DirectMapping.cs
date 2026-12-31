@@ -63,6 +63,9 @@ namespace ValueMapperUtility
             public readonly HashSet<(Type, Type)> Ancestors = new HashSet<(Type, Type)>();
             public readonly HashSet<Type> ElementTypes = new HashSet<Type>();
             public bool HasNested;
+            // Something in the current subtree may run user code or throw: a constructor that is
+            // not inert, or a collection, whose subclass may define its own enumeration
+            public bool NeedsGuards;
             public bool InElement; // no lists of objects inside one, so compilation cannot recurse
             public int Objects;
             public int Properties;
@@ -174,7 +177,12 @@ namespace ValueMapperUtility
             var alwaysIgnore = GetTypeIgnored(dstType);
 
             var destination = Expression.Variable(dstType, "d");
-            var statements = new List<Expression> { Expression.Assign(destination, Construct(dstType)) };
+            var inert = InertConstructor.Is(dstType);
+            state.NeedsGuards |= !inert;
+            var statements = new List<Expression>
+            {
+                Expression.Assign(destination, inert ? Expression.New(dstType) : Construct(dstType))
+            };
 
             foreach (var dst in GetTypeProperties(dstType))
             {
@@ -192,6 +200,8 @@ namespace ValueMapperUtility
 
                 if (IsCollection(propSrc) && IsCollection(propDst))
                 {
+                    state.NeedsGuards = true;
+
                     if (!isAuto || ++state.Properties > MaxDirectProperties)
                         return null;
 
@@ -224,17 +234,21 @@ namespace ValueMapperUtility
                         return null;
 
                     var nested = Expression.Variable(propSrc, "n");
+                    var needed = state.NeedsGuards;
+                    state.NeedsGuards = false;
                     var mapped = BuildDirectObject(nested, propDst, state, out var inner);
                     if (mapped == null)
                         return null;
+                    var guarded = state.NeedsGuards;
+                    state.NeedsGuards |= needed;
 
                     state.HasNested = true;
                     var counted = propSrc != propDst;
                     depth = Math.Max(depth, inner + (counted ? 1 : 0));
 
                     // Differing types count towards MaxMappingDepth, also for anything a nested
-                    // constructor maps in turn
-                    if (counted)
+                    // constructor maps in turn. CanRunInlined checks the limit itself
+                    if (counted && guarded)
                     {
                         var level = Expression.Field(null, MappingDepthField);
                         mapped = Expression.TryFinally(
@@ -245,7 +259,9 @@ namespace ValueMapperUtility
                     var value = Expression.Condition(
                         Expression.ReferenceEqual(nested, Expression.Constant(null, propSrc)),
                         Expression.Default(propDst),
-                        Expression.TryCatch(mapped, Expression.Catch(typeof(Exception), Expression.Default(propDst))),
+                        guarded
+                            ? Expression.TryCatch(mapped, Expression.Catch(typeof(Exception), Expression.Default(propDst)))
+                            : mapped,
                         propDst);
                     statements.Add(Expression.Block(typeof(void), new[] { nested },
                         Expression.Assign(nested, Expression.Property(source, src)),
