@@ -33,6 +33,8 @@ Running without arguments runs every benchmark. Reports are written to
 | `DeepBenchmarks` | five levels of nesting |
 | `OrderBenchmarks` | scalars, a nested graph and a list of ten objects |
 | `CustomBenchmarks` | two renamed and one ignored property |
+| `NullableBenchmarks` | five nullable values copied to nullable values |
+| `ArrayBenchmarks` | an array of 100 flat objects (`MapToArray`) |
 | `ConcurrentBenchmarks` | flat mapping from every core at once |
 | `ColdFlatBenchmarks`, `ColdNestedBenchmarks` | first mapping in a fresh process |
 
@@ -43,6 +45,18 @@ All classes except the `Cold*` ones measure the warm path. All report allocation
 Before any benchmark runs, every mapper's output must match the manual baseline and must not
 share a mutable object with the source. Mapperly is configured with `UseDeepCloning = true`
 for this reason. A new scenario must be added to `Comparison/Equivalence.cs`.
+
+## Comparison with ValueMapper 1.2.7
+
+`ValueMapper/Benchmark.Historical` measures the published 1.2.7 package with the same data, class and
+method names and job settings. It is a separate project because both assemblies are named
+`ValueMapper`, and it is not part of the solution. Run it from its own directory:
+
+```sh
+cd ValueMapper/Benchmark.Historical
+dotnet run -c Release -- verify      # which scenarios 1.2.7 gets right
+dotnet run -c Release
+```
 
 ## Limitations
 

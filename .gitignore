@@ -31,3 +31,6 @@
 .automation/**/*.pyc
 .automation/**/*.pyo
 .automation/.automation/
+/ValueMapper/Benchmark.Historical/bin
+/ValueMapper/Benchmark.Historical/obj
+BenchmarkDotNet.Artifacts/
