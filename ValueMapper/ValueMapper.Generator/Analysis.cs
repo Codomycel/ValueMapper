@@ -12,7 +12,19 @@ namespace ValueMapperUtility.Generator
     // and lists its assignments. Anything not positively recognised is a reason to fall back.
     internal static class Analysis
     {
-        private const int MaxProperties = 256; // as the runtime's second tier
+        // As the runtime's second tier
+        private const int MaxProperties = 256;
+        private const int MaxObjects = 16;
+
+        private const int MaxConstructorNesting = 16;
+
+        // What one pair has used so far
+        private sealed class Graph
+        {
+            public readonly HashSet<string> Ancestors = new HashSet<string>();
+            public int Objects;
+            public int Properties;
+        }
 
         // Members of a type, listed once however many pairs use it
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, List<IPropertySymbol>>
@@ -22,39 +34,42 @@ namespace ValueMapperUtility.Generator
             CancellationToken cancellation)
         {
             var assignments = new List<Assignment>();
-            var reason = Analyze(source, destination, compilation, assignments, cancellation);
+            var reason = Analyze(source, destination, compilation, assignments, new Graph(), out var depth, cancellation);
             return new PairModel(
                 source.ToDisplayString(TypeNames.Format),
                 destination.ToDisplayString(TypeNames.Format),
                 new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
-                reason, null, reason != null || CanThrow(destination, cancellation));
+                reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? depth : 0);
         }
 
-        // Whether constructing the type might run code that fails. Only an implicit constructor over
-        // constant initializers, all the way up, is known not to
-        private static bool CanThrow(INamedTypeSymbol type, CancellationToken cancellation)
+        // Whether constructing the type might run code that fails. Only implicit constructors over
+        // initializers that store constants, empty framework collections and objects of the same
+        // kind, all the way up, are known not to
+        private static bool CanThrow(INamedTypeSymbol type, int nesting, CancellationToken cancellation)
         {
+            if (nesting > MaxConstructorNesting)
+                return true;
+
             for (var current = type; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
             {
                 if (current.DeclaringSyntaxReferences.Length == 0 || current.StaticConstructors.Length > 0 ||
                     current.InstanceConstructors.Any(c => c.Parameters.Length == 0 && !c.IsImplicitlyDeclared))
                     return true;
 
-                foreach (var reference in current.DeclaringSyntaxReferences)
+                foreach (var member in current.GetMembers())
                 {
-                    if (!(reference.GetSyntax(cancellation) is TypeDeclarationSyntax declaration))
-                        return true;
-                    foreach (var member in declaration.Members)
+                    if (member.IsStatic || !(member is IPropertySymbol || member is IFieldSymbol))
+                        continue;
+                    foreach (var reference in member.DeclaringSyntaxReferences)
                     {
-                        var values = member switch
+                        var value = reference.GetSyntax(cancellation) switch
                         {
-                            PropertyDeclarationSyntax { Initializer: { } initializer } => new[] { initializer.Value },
-                            BaseFieldDeclarationSyntax field => field.Declaration.Variables
-                                .Where(v => v.Initializer != null).Select(v => v.Initializer!.Value).ToArray(),
-                            _ => Array.Empty<ExpressionSyntax>()
+                            PropertyDeclarationSyntax property => property.Initializer?.Value,
+                            VariableDeclaratorSyntax variable => variable.Initializer?.Value,
+                            _ => null
                         };
-                        if (values.Any(v => !(v is LiteralExpressionSyntax ||
-                                              v is PostfixUnaryExpressionSyntax { Operand: LiteralExpressionSyntax })))
+                        var declared = member is IPropertySymbol p ? p.Type : ((IFieldSymbol)member).Type;
+                        if (value != null && !IsInert(value, declared, nesting, cancellation))
                             return true;
                     }
                 }
@@ -62,9 +77,50 @@ namespace ValueMapperUtility.Generator
             return false;
         }
 
-        private static string? Analyze(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
-            List<Assignment> assignments, CancellationToken cancellation)
+        private static bool IsInert(ExpressionSyntax value, ITypeSymbol declared, int nesting, CancellationToken cancellation)
         {
+            switch (value)
+            {
+                case LiteralExpressionSyntax _:
+                case PostfixUnaryExpressionSyntax { Operand: LiteralExpressionSyntax _ }:
+                    return true;
+                case MemberAccessExpressionSyntax access:
+                    return access.ToString() == "string.Empty";
+                case InvocationExpressionSyntax call:
+                    return declared is IArrayTypeSymbol && call.ArgumentList.Arguments.Count == 0 &&
+                           call.Expression.ToString().StartsWith("Array.Empty<", StringComparison.Ordinal);
+                case ImplicitObjectCreationExpressionSyntax implicitly:
+                    return implicitly.ArgumentList.Arguments.Count == 0 && implicitly.Initializer == null &&
+                           IsInertType(declared, nesting, cancellation);
+                case ObjectCreationExpressionSyntax creation:
+                    var name = creation.Type is QualifiedNameSyntax qualified ? qualified.Right : creation.Type as SimpleNameSyntax;
+                    return (creation.ArgumentList?.Arguments.Count ?? 0) == 0 && creation.Initializer == null &&
+                           name?.Identifier.ValueText == declared.Name && IsInertType(declared, nesting, cancellation);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsInertType(ITypeSymbol type, int nesting, CancellationToken cancellation)
+        {
+            if (!(type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } named))
+                return false;
+            if (named.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" &&
+                named.Name is "List" or "Dictionary" or "HashSet")
+                return true;
+            return !CanThrow(named, nesting + 1, cancellation);
+        }
+
+        private static string? Analyze(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
+            List<Assignment> assignments, Graph graph, out int depth, CancellationToken cancellation)
+        {
+            depth = 0;
+            var pairName = source.ToDisplayString(TypeNames.Format) + "|" + destination.ToDisplayString(TypeNames.Format);
+            if (++graph.Objects > MaxObjects)
+                return "the nested objects are too many";
+            if (!graph.Ancestors.Add(pairName))
+                return "the types form a cycle";
+
             if (destination.TypeKind != TypeKind.Class || destination.IsAbstract)
                 return "the destination is not a concrete class";
             if (source.TypeKind != TypeKind.Class && source.TypeKind != TypeKind.Struct)
@@ -116,16 +172,43 @@ namespace ValueMapperUtility.Generator
                 if (!IsAuto(origin, getter, cancellation) || !IsAuto(target, setter, cancellation))
                     return $"'{target.Name}' is not an auto-property on both sides";
 
+                if (IsComplex(origin.Type, cancellation) && IsComplex(target.Type, cancellation))
+                {
+                    var from = (INamedTypeSymbol)origin.Type;
+                    var to = (INamedTypeSymbol)target.Type;
+                    // A constructor that might throw or map in turn needs the runtime's guards
+                    if (CanThrow(to, 0, cancellation))
+                        return $"the constructor of '{target.Name}' might run code that needs the runtime's guards";
+
+                    var members = new List<Assignment>();
+                    var reason = Analyze(from, to, compilation, members, graph, out var inner, cancellation);
+                    if (reason != null)
+                        return reason;
+
+                    depth = Math.Max(depth, inner + (SymbolEqualityComparer.Default.Equals(from, to) ? 0 : 1));
+                    assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), null, new NestedObject(
+                        to.ToDisplayString(TypeNames.Format), new EquatableList<Assignment>(members.ToArray()))));
+                    continue;
+                }
+
                 if (!TryConvert(origin.Type, target.Type, out var convert))
                     return $"'{target.Name}' needs a conversion or nested mapping that is not generated";
-                if (assignments.Count == MaxProperties)
+                if (++graph.Properties > MaxProperties)
                     return "there are too many properties";
 
                 assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), convert));
             }
 
+            graph.Ancestors.Remove(pairName);
             return null;
         }
+
+        // The runtime's test for a property that is deep-mapped
+        private static bool IsComplex(ITypeSymbol type, CancellationToken cancellation)
+            => type is INamedTypeSymbol { TypeKind: TypeKind.Class } named &&
+               named.SpecialType == SpecialType.None && !IsEnumerable(named) &&
+               named.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public) &&
+               PublicProperties(named, cancellation).Count > 0;
 
         // As reflection lists them: declared first, then inherited class members that are not
         // hidden by one of the same type. Interface members come from the interface itself only.

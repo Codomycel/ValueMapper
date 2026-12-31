@@ -70,6 +70,9 @@ registration, for `ValueMapper.Map<TSource,TDestination>` calls on generated pai
 - An intercepted call does not touch the runtime's caches: `Clear` and `ClearCaches` have nothing
   to rebuild for it, and a manual registration for the same pair does not replace it.
 
+Nested objects (#221) follow the runtime's second tier: acyclic graphs only, at most 16 objects, and
+no nested constructor that might run code, so no guard or depth counting is needed around them.
+
 ## ADR-2 Discovery
 
 **Options**: analyse call sites; require an attribute or declaration.

@@ -44,11 +44,16 @@ namespace ValueMapperUtility
         private Func<TSource[], TDestination[], int>? _fillArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
 
-        // A generated mapping is flat and its copies cannot fail, so only the constructor can run user code
-        public DirectMapper(Func<TSource, TDestination> map, int version)
+        // A generated mapping's copies cannot fail, and nested ones are only generated over
+        // constructors that cannot, so only the root constructor of a flat pair can run user code
+        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, int version)
         {
             Map = map;
+            HasNested = hasNested;
+            Depth = depth;
             Version = version;
+            if (hasNested)
+                _userCode = 1;
         }
 
         public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version,
@@ -111,7 +116,7 @@ namespace ValueMapperUtility
         private const int MaxDirectProperties = 256;
 
         private static readonly FieldInfo MappingDepthField =
-            typeof(ValueMapper).GetField(nameof(_mappingDepth), BindingFlags.NonPublic | BindingFlags.Static)!;
+            typeof(Nesting).GetField(nameof(Nesting.Depth))!;
 
         private sealed class DirectState
         {
@@ -130,7 +135,7 @@ namespace ValueMapperUtility
         // Nested objects are inlined without the cycle and depth bookkeeping, which is only
         // equivalent outside collection elements and within the depth limit.
         internal static bool CanRunInlined(int depth)
-            => _elementDepth == 0 && _mappingDepth + depth <= MaxMappingDepth;
+            => Nesting.Allows(depth);
 
         // Lists of objects share instances across one root operation, which the compiled
         // delegate can only honour when nothing has been tracked before it
@@ -476,7 +481,7 @@ namespace ValueMapperUtility
         }
 
         private static readonly FieldInfo ElementDepthField =
-            typeof(ValueMapper).GetField(nameof(_elementDepth), BindingFlags.NonPublic | BindingFlags.Static)!;
+            typeof(Nesting).GetField(nameof(Nesting.ElementDepth))!;
 
         private static bool IsList(Type type)
             => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);

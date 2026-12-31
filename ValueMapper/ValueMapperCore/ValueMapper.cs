@@ -52,7 +52,8 @@ namespace ValueMapperUtility
                 return false;
 
             Map = null;
-            _direct = new DirectMapper<TSource, TDestination>(generated, version);
+            _direct = new DirectMapper<TSource, TDestination>(generated,
+                GeneratedMapping<TSource, TDestination>.Nested, GeneratedMapping<TSource, TDestination>.Depth, version);
             Volatile.Write(ref _uses, int.MinValue);
             _isGenerated = true;
             return true;
@@ -224,11 +225,6 @@ namespace ValueMapperUtility
         private const int PARALLEL_THRESHOLD_COMPILED = 1500;
         private const int MAX_DEGREE_OF_PARALLELISM = 8;
 
-        // Circular-reference / depth guard. ThreadStatic so concurrent mappings
-        // on different threads never share depth state.
-        [ThreadStatic]
-        private static int _mappingDepth;
-
         // Cycle guard for collection elements (per thread, so parallel MapList items are
         // independent): the (source, destination type) pairs on the current mapping path, and
         // the objects already mapped by the current root operation.
@@ -236,9 +232,6 @@ namespace ValueMapperUtility
         private static List<(object? Source, Type Destination)>? _mappingPath;
         [ThreadStatic]
         private static Dictionary<Type, Dictionary<object, object>>? _mappedObjects;
-        [ThreadStatic]
-        private static int _elementDepth;
-
         // Emptied tracking dictionaries kept for the thread's next operation
         [ThreadStatic]
         private static Dictionary<Type, Dictionary<object, object>>? _spareMappedObjects;
@@ -248,7 +241,11 @@ namespace ValueMapperUtility
         /// Deepest level of nested objects of different types that is mapped; anything deeper is <see langword="null"/>. Default 32.
         /// </summary>
         /// <remarks>Stops cyclic object graphs from overflowing the stack. The setting is process-wide. Nesting between identical types is not limited by it.</remarks>
-        public static int MaxMappingDepth { get; set; } = 32;
+        public static int MaxMappingDepth
+        {
+            get => Nesting.MaxDepth;
+            set => Nesting.MaxDepth = value;
+        }
 
         /// <summary>
         /// Returns <paramref name="source"/> itself. No copy is made.
@@ -1062,10 +1059,10 @@ namespace ValueMapperUtility
         {
             if (source == null) return default!;
             if (TryResolveMapped(source, typeof(TDst), out var existing)) return (TDst)existing!;
-            if (_mappingDepth >= MaxMappingDepth) return default!;
+            if (Nesting.Depth >= MaxMappingDepth) return default!;
 
-            _mappingDepth++;
-            _elementDepth++;
+            Nesting.Depth++;
+            Nesting.ElementDepth++;
             try
             {
                 // A flat hot pair runs no user code but the constructor, so it can use the second tier
@@ -1078,8 +1075,8 @@ namespace ValueMapperUtility
             }
             finally
             {
-                _elementDepth--;
-                _mappingDepth--;
+                Nesting.ElementDepth--;
+                Nesting.Depth--;
             }
         }
 
@@ -1478,20 +1475,20 @@ namespace ValueMapperUtility
         private static TDst MapNested<TSrc, TDst>(TSrc source) where TDst : new()
         {
             if (source == null) return default!;
-            if (_elementDepth > 0 && TryResolveMapped(source, typeof(TDst), out var existing)) return (TDst)existing!;
-            if (_mappingDepth >= MaxMappingDepth) return default!;
+            if (Nesting.ElementDepth > 0 && TryResolveMapped(source, typeof(TDst), out var existing)) return (TDst)existing!;
+            if (Nesting.Depth >= MaxMappingDepth) return default!;
 
-            _mappingDepth++;
+            Nesting.Depth++;
             try
             {
                 var destination = Map<TSrc, TDst>(source);
-                if (_elementDepth > 0)
+                if (Nesting.ElementDepth > 0)
                     RememberMapped(source, typeof(TDst), destination!);
                 return destination;
             }
             finally
             {
-                _mappingDepth--;
+                Nesting.Depth--;
             }
         }
     }

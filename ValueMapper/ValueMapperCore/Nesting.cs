@@ -1,0 +1,24 @@
+using System;
+
+namespace ValueMapperUtility
+{
+    // How deep the current thread is in a mapping. Kept apart from ValueMapper so that an
+    // intercepted nested call can ask without initialising the mapper's caches
+    internal static class Nesting
+    {
+        // Circular-reference / depth guard. ThreadStatic so concurrent mappings
+        // on different threads never share depth state.
+        [ThreadStatic]
+        public static int Depth;
+
+        // Collection elements above the current object
+        [ThreadStatic]
+        public static int ElementDepth;
+
+        // ValueMapper.MaxMappingDepth
+        public static int MaxDepth = 32;
+
+        // Nested objects may be constructed directly: not under a collection element, and within the limit
+        public static bool Allows(int depth) => ElementDepth == 0 && Depth + depth <= MaxDepth;
+    }
+}

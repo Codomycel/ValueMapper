@@ -30,8 +30,9 @@ namespace ValueMapperUtility.Generator
 
     internal sealed class Assignment : IEquatable<Assignment>
     {
-        public Assignment(string destination, string source, string? convert)
+        public Assignment(string destination, string source, string? convert, NestedObject? nested = null)
         {
+            Nested = nested;
             Destination = destination;
             Source = source;
             Convert = convert;
@@ -40,13 +41,34 @@ namespace ValueMapperUtility.Generator
         public string Destination { get; }
         public string Source { get; }
         public string? Convert { get; } // a System.Convert method, or null for a plain copy
+        public NestedObject? Nested { get; } // an object constructed from the source property
 
         public bool Equals(Assignment? other)
-            => other != null && other.Destination == Destination && other.Source == Source && other.Convert == Convert;
+            => other != null && other.Destination == Destination && other.Source == Source && other.Convert == Convert &&
+               Equals(other.Nested, Nested);
 
         public override bool Equals(object? obj) => Equals(obj as Assignment);
 
         public override int GetHashCode() => Destination.GetHashCode() ^ Source.GetHashCode();
+    }
+
+    internal sealed class NestedObject : IEquatable<NestedObject>
+    {
+        public NestedObject(string typeName, EquatableList<Assignment> assignments)
+        {
+            TypeName = typeName;
+            Assignments = assignments;
+        }
+
+        public string TypeName { get; }
+        public EquatableList<Assignment> Assignments { get; }
+
+        public bool Equals(NestedObject? other)
+            => other != null && other.TypeName == TypeName && other.Assignments.Equals(Assignments);
+
+        public override bool Equals(object? obj) => Equals(obj as NestedObject);
+
+        public override int GetHashCode() => TypeName.GetHashCode();
     }
 
     internal sealed class CallLocation : IEquatable<CallLocation>
@@ -75,8 +97,9 @@ namespace ValueMapperUtility.Generator
     internal sealed class PairModel : IEquatable<PairModel>
     {
         public PairModel(string sourceName, string destinationName, EquatableList<Assignment> assignments,
-            string? fallbackReason, CallLocation? location, bool constructorCanThrow)
+            string? fallbackReason, CallLocation? location, bool constructorCanThrow, int depth)
         {
+            Depth = depth;
             ConstructorCanThrow = constructorCanThrow;
             SourceName = sourceName;
             DestinationName = destinationName;
@@ -91,20 +114,22 @@ namespace ValueMapperUtility.Generator
         public string? FallbackReason { get; }
         public CallLocation? Location { get; }
         public bool ConstructorCanThrow { get; }
+        public int Depth { get; } // levels of nesting between differing types
+        public bool HasNested => Assignments.Any(a => a.Nested != null);
 
         public string Key => SourceName + "|" + DestinationName;
         public string Id => Hash.Of(Key);
 
         public PairModel WithoutLocation()
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null, ConstructorCanThrow);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null, ConstructorCanThrow, Depth);
 
         public PairModel At(CallLocation location)
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location, ConstructorCanThrow);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location, ConstructorCanThrow, Depth);
 
         public bool Equals(PairModel? other)
             => other != null && other.SourceName == SourceName && other.DestinationName == DestinationName &&
                other.FallbackReason == FallbackReason &&
-               other.ConstructorCanThrow == ConstructorCanThrow && other.Assignments.Equals(Assignments) &&
+               other.ConstructorCanThrow == ConstructorCanThrow && other.Depth == Depth && other.Assignments.Equals(Assignments) &&
                Equals(other.Location, Location);
 
         public override bool Equals(object? obj) => Equals(obj as PairModel);

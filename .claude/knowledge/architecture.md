@@ -71,7 +71,7 @@ decisions: `design/generator-architecture.md`.
 | API | Path for a registered pair |
 |-----|----------------------------|
 | `Map`, `TryMap`, `Map` with `afterMap` | generated |
-| `MapList`, `MapToArray`, `MapToExistingList` | generated, one delegate call per item; parallel from 200 |
+| `MapList`, `MapToArray`, `MapToExistingList` | generated; flat pairs run as one loop with the runtime's parallel thresholds |
 | Nested objects and collection elements of runtime mappings | generated for that pair |
 | `PreWarmMapping` | nothing is compiled |
 | Any call with an ignored set, `MapToExisting` | runtime (first tier built on first such call) |
@@ -79,6 +79,13 @@ decisions: `design/generator-architecture.md`.
 A hot runtime graph (second tier) inlines its own copy of nested pairs rather than calling their
 registrations; the two are equivalent by contract. An exception from a generated mapping is never
 retried through the runtime.
+
+Nested objects are generated only for acyclic graphs of auto-properties whose nested constructors
+cannot run user code. `RegisterNested` records the depth; the runtime, and intercepted calls through
+`GeneratedMappings.CanInline`, use the generated code only where the runtime's own second tier could
+(not under a collection element, within `MaxMappingDepth`). Depth state lives in `Nesting.cs`, apart
+from `ValueMapper`, so that asking does not initialise the mapper. `ValueMapper.Generator.Interceptors`
+is the Roslyn 4.12 build that also intercepts `Map` calls.
 
 ## Caches
 
