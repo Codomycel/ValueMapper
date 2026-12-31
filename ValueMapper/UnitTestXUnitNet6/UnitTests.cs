@@ -3003,5 +3003,43 @@ namespace UnitTestXUnitNet6
             Assert.All(oneDeep, r => Assert.Null(r.Lamp));
             Assert.All(twoDeep, r => Assert.Null(r.Post.Lamp));
         }
+
+        public class Bead { public int Id { get; set; } }
+        public class BeadDto { public int Id { get; set; } }
+        public class Charm { public int Id { get; set; } }
+        public class CharmDto { public CharmDto() => Environment.CurrentManagedThreadId.ToString(); public int Id { get; set; } }
+
+        // Only a pair that runs no user code may change which threads a list is mapped on
+        [Fact]
+        public void MapList_HotPairs_OnlyThoseWithoutUserCodeMayStaySequential()
+        {
+            var bead = new Bead { Id = 1 };
+            var charm = new Charm { Id = 1 };
+            MapRepeatedly<Bead, BeadDto>(() => bead);
+            MapRepeatedly<Charm, CharmDto>(() => charm);
+
+            Assert.True(RunsNoUserCode<Bead, BeadDto>());
+            Assert.False(RunsNoUserCode<Charm, CharmDto>());
+
+            var beads = Enumerable.Range(0, 2000).Select(i => new Bead { Id = i }).ToArray();
+            foreach (var size in new[] { 0, 199, 200, 1499, 1500, 2000 })
+            {
+                var items = beads.Take(size).ToArray();
+                Assert.Equal(items.Select(b => b.Id), ValueMapper.MapList<Bead, BeadDto>(items).Select(b => b.Id));
+            }
+
+            var holed = beads.Take(1000).ToArray();
+            holed[700] = null;
+            var error = Assert.Throws<ArgumentNullException>(() => ValueMapper.MapList<Bead, BeadDto>(holed));
+            Assert.Contains("index 700", error.Message);
+        }
+
+        private static bool RunsNoUserCode<TSrc, TDst>() where TDst : new()
+        {
+            var mapper = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.StaticMapper`2")!
+                .MakeGenericType(typeof(TSrc), typeof(TDst));
+            var direct = mapper.GetField("_direct", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            return (bool)direct.GetType().GetField("RunsNoUserCode")!.GetValue(direct)!;
+        }
     }
 }
