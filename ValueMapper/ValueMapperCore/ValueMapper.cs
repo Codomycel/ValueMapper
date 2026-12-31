@@ -20,7 +20,11 @@ namespace ValueMapperUtility
     internal static class StaticMapper<TSource, TDestination> where TDestination : new()
     {
         // Static field to hold the mapping function - not readonly so it can be updated
-        public static volatile Action<TSource, TDestination, ISet<string>?> Map;
+        // Null while a generated mapping serves the pair and nothing has needed the first tier
+        public static volatile Action<TSource, TDestination, ISet<string>?>? Map;
+
+        // Whether the pair was last built from a generated mapping
+        private static volatile bool _isGenerated;
 
         // Flag to track if this mapper has been cleared by Clear<TSrc,TDst>()
         private static volatile bool _isCleared = false;
@@ -35,8 +39,23 @@ namespace ValueMapperUtility
         // Static constructor runs exactly once per TSource/TDestination pair
         static StaticMapper()
         {
-            Map = ValueMapper.BuildMap<TSource, TDestination>();
             _builtVersion = Volatile.Read(ref ValueMapper._globalCacheVersion);
+            if (!TryInstallGenerated(_builtVersion))
+                Map = ValueMapper.BuildMap<TSource, TDestination>();
+        }
+
+        // Puts a registered generated mapping in the second-tier slot, compiling nothing
+        private static bool TryInstallGenerated(int version)
+        {
+            var generated = GeneratedMapping<TSource, TDestination>.Map;
+            if (generated == null)
+                return false;
+
+            Map = null;
+            _direct = new DirectMapper<TSource, TDestination>(generated, version);
+            Volatile.Write(ref _uses, int.MinValue);
+            _isGenerated = true;
+            return true;
         }
 
         // Called by ValueMapper.Clear to mark this mapper as cleared.
@@ -51,9 +70,31 @@ namespace ValueMapperUtility
             }
         }
 
-        // Gets the map, rebuilding if Clear<TSrc,TDst>() or ClearCaches() was called.
-        // Double-checked locking: volatile reads are safe; the lock prevents concurrent rebuilds.
+        // Gets the first-tier map, compiling it now if a generated mapping made that unnecessary so far
         public static Action<TSource, TDestination, ISet<string>?> GetMap()
+        {
+            Refresh();
+            return Map ?? BuildDeferred();
+        }
+
+        // Like GetMap, but null instead of compiling when a generated mapping can serve the call
+        public static Action<TSource, TDestination, ISet<string>?>? MapUnlessGenerated(ISet<string>? ignoredProperties)
+        {
+            Refresh();
+            return _isGenerated && ignoredProperties == null ? Map : Map ?? BuildDeferred();
+        }
+
+        private static Action<TSource, TDestination, ISet<string>?> BuildDeferred()
+        {
+            lock (_syncRoot)
+            {
+                return Map ??= ValueMapper.BuildMap<TSource, TDestination>();
+            }
+        }
+
+        // Rebuilds if Clear<TSrc,TDst>() or ClearCaches() was called.
+        // Double-checked locking: volatile reads are safe; the lock prevents concurrent rebuilds.
+        public static void Refresh()
         {
             if (_isCleared || _builtVersion != Volatile.Read(ref ValueMapper._globalCacheVersion))
             {
@@ -62,16 +103,17 @@ namespace ValueMapperUtility
                     int currentVersion = Volatile.Read(ref ValueMapper._globalCacheVersion);
                     if (_isCleared || _builtVersion != currentVersion)
                     {
-                        Map = ValueMapper.BuildMap<TSource, TDestination>();
-                        _direct = null;
-                        Volatile.Write(ref _uses, 0);
+                        if (!TryInstallGenerated(currentVersion))
+                        {
+                            Map = ValueMapper.BuildMap<TSource, TDestination>();
+                            _direct = null;
+                            Volatile.Write(ref _uses, 0);
+                        }
                         _isCleared = false;
                         _builtVersion = currentVersion;
                     }
                 }
             }
-
-            return Map;
         }
 
         private static volatile DirectMapper<TSource, TDestination>? _direct;
@@ -250,7 +292,7 @@ namespace ValueMapperUtility
             where TDestination : new()
         {
             // Get mapping function from static cache - guaranteed thread-safe initialization
-            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            var mapFunc = StaticMapper<TSource, TDestination>.MapUnlessGenerated(ignoredProperties);
 
             return CreateGuarded(mapFunc, source, ignoredProperties);
         }
@@ -258,7 +300,7 @@ namespace ValueMapperUtility
         // Used by the collection APIs. The caller keeps the second-tier delegate in 'hot' so that
         // it is looked up once per call rather than once per item.
         private static TDestination CreateMapped<TSource, TDestination>(
-            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties,
+            Action<TSource, TDestination, ISet<string>?>? map, TSource source, ISet<string>? ignoredProperties,
             ref Func<TSource, TDestination>? hot)
             where TDestination : new()
         {
@@ -276,9 +318,18 @@ namespace ValueMapperUtility
         }
 
         private static TDestination CreateGuarded<TSource, TDestination>(
-            Action<TSource, TDestination, ISet<string>?> map, TSource source, ISet<string>? ignoredProperties)
+            Action<TSource, TDestination, ISet<string>?>? map, TSource source, ISet<string>? ignoredProperties)
             where TDestination : new()
         {
+            // No first tier means a generated mapping serves this pair
+            if (map == null)
+            {
+                if (ignoredProperties == null && source != null &&
+                    StaticMapper<TSource, TDestination>.TryMapDirect(source, out var generated))
+                    return generated;
+                map = StaticMapper<TSource, TDestination>.GetMap();
+            }
+
             if (ignoredProperties == null)
                 StaticMapper<TSource, TDestination>.CountUse();
 
@@ -376,7 +427,7 @@ namespace ValueMapperUtility
             var result = new List<TDestination>(array.Length);
 
             // Get mapping function from static cache
-            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            var mapFunc = StaticMapper<TSource, TDestination>.MapUnlessGenerated(ignoredProperties);
 
             var direct = ignoredProperties == null && !typeof(TSource).IsValueType
                 ? StaticMapper<TSource, TDestination>.ReusableMapper()
@@ -386,7 +437,7 @@ namespace ValueMapperUtility
             if (array.Length < (direct != null && direct.RunsNoUserCode ? PARALLEL_THRESHOLD_COMPILED : PARALLEL_THRESHOLD))
             {
                 // A hot flat pair runs as one compiled loop, up to any null item
-                int idx = direct != null ? direct.FillFromArray(array, result) : 0;
+                int idx = direct != null && direct.HasLoops ? direct.FillFromArray(array, result) : 0;
 
                 Func<TSource, TDestination>? hot = null;
                 for (; idx < array.Length; idx++)
@@ -449,7 +500,7 @@ namespace ValueMapperUtility
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (destination == null) throw new ArgumentNullException(nameof(destination));
 
-            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            var mapFunc = StaticMapper<TSource, TDestination>.MapUnlessGenerated(ignoredProperties);
             Func<TSource, TDestination>? hot = null;
 
             void Append(TSource item)
@@ -464,7 +515,7 @@ namespace ValueMapperUtility
                 var direct = ignoredProperties == null && !typeof(TSource).IsValueType
                     ? StaticMapper<TSource, TDestination>.ReusableMapper()
                     : null;
-                if (direct != null)
+                if (direct != null && direct.HasLoops)
                 {
                     direct.AppendFromList((List<TSource>)source, destination,
                         static () => CreateGuarded(StaticMapper<TSource, TDestination>.GetMap(), default(TSource)!, null));
@@ -522,7 +573,7 @@ namespace ValueMapperUtility
             var array = source as TSource[] ?? source.ToArray();
             var result = new TDestination[array.Length];
 
-            var mapFunc = StaticMapper<TSource, TDestination>.GetMap();
+            var mapFunc = StaticMapper<TSource, TDestination>.MapUnlessGenerated(ignoredProperties);
 
             // Null items behave as in MapList: preserved when it would return the source
             // references, otherwise rejected with the item index.
@@ -574,7 +625,7 @@ namespace ValueMapperUtility
         public static void PreWarmMapping<TSource, TDestination>()
             where TDestination : new()
         {
-            StaticMapper<TSource, TDestination>.GetMap();
+            StaticMapper<TSource, TDestination>.MapUnlessGenerated(null);
         }
 
         /// <summary>
@@ -1016,7 +1067,7 @@ namespace ValueMapperUtility
                 var hot = StaticMapper<TSrc, TDst>.ReusableDirect();
                 var destination = hot != null
                     ? hot(source)
-                    : CreateGuarded(StaticMapper<TSrc, TDst>.GetMap(), source, null);
+                    : CreateGuarded(StaticMapper<TSrc, TDst>.MapUnlessGenerated(null), source, null);
                 RememberMapped(source, typeof(TDst), destination);
                 return destination;
             }
