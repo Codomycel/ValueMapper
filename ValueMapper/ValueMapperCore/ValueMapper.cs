@@ -97,12 +97,14 @@ namespace ValueMapperUtility
 
         // The delegate for a collection call to keep: flat pairs only, because whether a nested one
         // may run depends on the thread and the depth at the time of each item
-        public static Func<TSource, TDestination>? ReusableDirect()
+        public static Func<TSource, TDestination>? ReusableDirect() => ReusableMapper()?.Map;
+
+        public static DirectMapper<TSource, TDestination>? ReusableMapper()
         {
             var direct = _direct;
             return direct != null && !direct.HasNested &&
                    direct.Version == Volatile.Read(ref ValueMapper._globalCacheVersion)
-                ? direct.Map
+                ? direct
                 : null;
         }
 
@@ -341,10 +343,19 @@ namespace ValueMapperUtility
             // For small lists, use sequential processing
             if (array.Length < PARALLEL_THRESHOLD)
             {
+                // A hot flat pair runs as one compiled loop, up to any null item
                 int idx = 0;
-                Func<TSource, TDestination>? hot = null;
-                foreach (var item in array)
+                if (ignoredProperties == null && !typeof(TSource).IsValueType)
                 {
+                    var direct = StaticMapper<TSource, TDestination>.ReusableMapper();
+                    if (direct != null)
+                        idx = direct.FillFromArray(array, result);
+                }
+
+                Func<TSource, TDestination>? hot = null;
+                for (; idx < array.Length; idx++)
+                {
+                    var item = array[idx];
                     // Tested in this order so that shared generic code looks the type up only for nulls
                     if (item == null && !typeof(TSource).IsValueType)
                         throw new ArgumentNullException(nameof(list), $"Item at index {idx} is null.");
@@ -352,7 +363,6 @@ namespace ValueMapperUtility
                     result.Add(hot != null && item != null
                         ? hot(item)
                         : CreateMapped(mapFunc, item, ignoredProperties, ref hot));
-                    idx++;
                 }
                 return result;
             }
@@ -409,6 +419,16 @@ namespace ValueMapperUtility
             // define its own enumeration.
             if (source.GetType() == typeof(List<TSource>))
             {
+                var direct = ignoredProperties == null && !typeof(TSource).IsValueType
+                    ? StaticMapper<TSource, TDestination>.ReusableMapper()
+                    : null;
+                if (direct != null)
+                {
+                    direct.AppendFromList((List<TSource>)source, destination,
+                        static () => CreateGuarded(StaticMapper<TSource, TDestination>.GetMap(), default(TSource)!, null));
+                    return;
+                }
+
                 foreach (var item in (List<TSource>)source)
                     Append(item);
             }
