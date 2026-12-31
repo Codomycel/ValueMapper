@@ -61,6 +61,25 @@ same element type in two lists, object lists inside elements, object arrays and 
 `List<T>` subclasses take the first-tier copy. Review traps: compile recursion on self-referencing
 element types, custom enumerators, and state changed by element constructors.
 
+## Generated mappings (epic #166, not yet published)
+
+`ValueMapper.Generator` registers a `Func<TSrc,TDst>` per eligible pair through
+`CompilerServices.GeneratedMappings`. `StaticMapper<,>` installs it in the second-tier slot and
+builds the first tier only if a call needs the runtime. Rules: `design/mapping-semantics.md`,
+decisions: `design/generator-architecture.md`.
+
+| API | Path for a registered pair |
+|-----|----------------------------|
+| `Map`, `TryMap`, `Map` with `afterMap` | generated |
+| `MapList`, `MapToArray`, `MapToExistingList` | generated, one delegate call per item; parallel from 200 |
+| Nested objects and collection elements of runtime mappings | generated for that pair |
+| `PreWarmMapping` | nothing is compiled |
+| Any call with an ignored set, `MapToExisting` | runtime (first tier built on first such call) |
+
+A hot runtime graph (second tier) inlines its own copy of nested pairs rather than calling their
+registrations; the two are equivalent by contract. An exception from a generated mapping is never
+retried through the runtime.
+
 ## Caches
 
 | Cache | Invalidation |
