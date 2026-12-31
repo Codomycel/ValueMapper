@@ -203,20 +203,30 @@ namespace ValueMapperUtility
         private const int MaxReusedEntries = 256; // larger ones are dropped rather than retained
 
         /// <summary>
-        /// Maximum recursion depth for deep (nested-object) mapping before the nested
-        /// property is mapped to null. Prevents StackOverflowException on cyclic graphs.
-        /// Default is 32. Set before calling Map to adjust for deeply nested models.
+        /// Deepest level of nested objects of different types that is mapped; anything deeper is <see langword="null"/>. Default 32.
         /// </summary>
+        /// <remarks>Stops cyclic object graphs from overflowing the stack. The setting is process-wide. Nesting between identical types is not limited by it.</remarks>
         public static int MaxMappingDepth { get; set; } = 32;
 
         /// <summary>
-        /// Fast-path for mapping objects of the same type - zero overhead
+        /// Returns <paramref name="source"/> itself. No copy is made.
         /// </summary>
+        /// <typeparam name="T">Type of the value.</typeparam>
+        /// <param name="source">Value to return, which may be <see langword="null"/>.</param>
+        /// <returns>The same instance.</returns>
         public static T Map<T>(T source) => source;
 
         /// <summary>
-        /// Maps a single source object to a new destination object
+        /// Creates a <typeparamref name="TDestination"/> and fills it from <paramref name="source"/>. Properties are matched by name, ignoring case.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="source">Object to read from.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns>The new destination object. If both types are identical and nothing is ignored, <paramref name="source"/> itself.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentException">A string does not name a value of the destination enum.</exception>
+        /// <remarks>Most other failed conversions leave the destination property at its initial value.</remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static TDestination Map<TSource, TDestination>(TSource source, ISet<string>? ignoredProperties = null)
             where TDestination : new()
@@ -278,8 +288,15 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Maps a single source object to a new destination object, then invokes afterMap on the result.
+        /// Maps like <c>Map</c>, then calls <paramref name="afterMap"/> to finish the destination object.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="source">Object to read from.</param>
+        /// <param name="afterMap">Called with the source and destination. A <see langword="null"/> delegate is skipped.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns>The destination object.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
         public static TDestination Map<TSource, TDestination>(TSource source, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -289,9 +306,15 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Attempts to map a source object to a destination object without throwing.
-        /// Returns true and sets destination on success; returns false and sets destination to default on failure.
+        /// Maps like <c>Map</c>, but reports failure through the return value instead of throwing.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="source">Object to read from.</param>
+        /// <param name="destination">The mapped object, or the default value when mapping failed.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns><see langword="true"/> on success; <see langword="false"/> if mapping threw, including for a <see langword="null"/> source.</returns>
+        /// <remarks>A conversion that only leaves a property unset counts as success.</remarks>
         public static bool TryMap<TSource, TDestination>(TSource source, out TDestination destination, ISet<string> ignoredProperties = null)
             where TDestination : new()
         {
@@ -308,9 +331,15 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Maps source properties onto an existing destination instance without constructing a new one.
-        /// Returns the same destination reference for fluent chaining.
+        /// Writes the mapped properties of <paramref name="source"/> onto an object you already have. Properties without a source are left as they are.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to write to.</typeparam>
+        /// <param name="source">Object to read from.</param>
+        /// <param name="destination">Object to update.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns><paramref name="destination"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="destination"/> is <see langword="null"/>.</exception>
         public static TDestination MapToExisting<TSource, TDestination>(TSource source, TDestination destination, ISet<string> ignoredProperties = null)
             where TDestination : new()
         {
@@ -321,8 +350,15 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Maps a collection of source objects to a list of destination objects
+        /// Maps every item into a new list, keeping the source order.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="list">Items to read.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns>A new list. If both types are identical and nothing is ignored, it holds the source instances.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="list"/> or one of its items is <see langword="null"/>.</exception>
+        /// <remarks>Large inputs (from 200 items) may be mapped on up to 8 threads, so constructors and setters of the destination type must be safe to run concurrently.</remarks>
         public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -398,9 +434,15 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Maps source items and appends them to an existing destination list.
-        /// Existing items in the destination list are preserved.
+        /// Maps every item and appends it to <paramref name="destination"/>. Existing entries are kept.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="source">Items to read.</param>
+        /// <param name="destination">List to append to.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="destination"/> is <see langword="null"/>.</exception>
+        /// <remarks>Always runs on the calling thread. A <see langword="null"/> item appends a destination object with its initial values.</remarks>
         public static void MapToExistingList<TSource, TDestination>(IEnumerable<TSource> source, List<TDestination> destination, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -439,8 +481,16 @@ namespace ValueMapperUtility
             }
         }
 
-        /// Maps a collection of source objects, invoking afterMap on each destination object after automatic mapping.
+        /// <summary>
+        /// Maps every item into a new list, then calls <paramref name="afterMap"/> for each pair in order on the calling thread.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="list">Items to read.</param>
+        /// <param name="afterMap">Called with each source item and its destination object.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns>A new list.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="list"/>, <paramref name="afterMap"/> or an item is <see langword="null"/>.</exception>
         public static List<TDestination> MapList<TSource, TDestination>(IEnumerable<TSource> list, Action<TSource, TDestination> afterMap, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -454,9 +504,16 @@ namespace ValueMapperUtility
             return result;
         }
 
-        /// Maps a collection of source objects to a TDestination[] array.
-        /// Avoids the extra allocation incurred by MapList + ToArray().
+        /// <summary>
+        /// Maps every item into a new array, keeping the source order.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
+        /// <param name="source">Items to read.</param>
+        /// <param name="ignoredProperties">Destination property names to leave unset for this call, or <see langword="null"/>.</param>
+        /// <returns>A new array.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="source"/> or one of its items is <see langword="null"/>. Null items are kept when both types are identical and nothing is ignored.</exception>
+        /// <remarks>From 200 items the work runs on up to 8 threads.</remarks>
         public static TDestination[] MapToArray<TSource, TDestination>(IEnumerable<TSource> source, ISet<string>? ignoredProperties = null)
             where TDestination : new()
         {
@@ -510,8 +567,10 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Pre-warms the mapping cache for a specific TSource/TDestination pair
+        /// Builds the mapping for this pair of types ahead of time, so that the first real call does not pay for it.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create. It needs a public parameterless constructor.</typeparam>
         public static void PreWarmMapping<TSource, TDestination>()
             where TDestination : new()
         {
@@ -519,15 +578,17 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Clears the mapping cache for a specific TSource/TDestination pair
+        /// Discards the cached mapping for one pair of types. It is rebuilt on next use.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to write to.</typeparam>
         public static void Clear<TSource, TDestination>() where TDestination : new()
         {
             StaticMapper<TSource, TDestination>.MarkCleared();
         }
 
         /// <summary>
-        /// Clears all caches (property, ignored properties)
+        /// Discards cached property information and marks every mapping to be rebuilt on next use.
         /// </summary>
         public static void ClearCaches()
         {
@@ -539,9 +600,12 @@ namespace ValueMapperUtility
         }
 
         /// <summary>
-        /// Returns a diagnostic report of which destination properties will be mapped,
-        /// ignored, or have no matching source property.
+        /// Lists which destination properties have a source, are ignored, or have no source.
         /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to write to.</typeparam>
+        /// <returns>The report.</returns>
+        /// <remarks>It matches by name and attribute only; a listed property can still stay unset if its types cannot be converted.</remarks>
         public static MappingReport GetMappingReport<TSource, TDestination>() where TDestination : new()
         {
             var srcProps = GetTypeProperties(typeof(TSource))
@@ -1382,8 +1446,11 @@ namespace ValueMapperUtility
     /// </summary>
     public sealed class MappingReport
     {
+        /// <summary>Writable destination properties that have a matching source property.</summary>
         public IReadOnlyList<string> MappedProperties { get; }
+        /// <summary>Destination properties excluded from mapping.</summary>
         public IReadOnlyList<string> IgnoredProperties { get; }
+        /// <summary>Writable destination properties with no matching source property.</summary>
         public IReadOnlyList<string> UnmappedProperties { get; }
 
         internal MappingReport(IReadOnlyList<string> mapped, IReadOnlyList<string> ignored, IReadOnlyList<string> unmapped)
