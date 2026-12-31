@@ -18,3 +18,5 @@
   href: architecture.md
 - name: Known limitations
   href: limitations.md
+- name: Generator diagnostics
+  href: diagnostics.md

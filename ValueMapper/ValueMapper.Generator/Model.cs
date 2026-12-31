@@ -1,0 +1,123 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace ValueMapperUtility.Generator
+{
+    // Pipeline models hold strings and value-equal lists only, so that unchanged pairs stay cached
+
+    internal sealed class EquatableList<T> : IEquatable<EquatableList<T>>, IEnumerable<T> where T : IEquatable<T>
+    {
+        private readonly T[] _items;
+
+        public EquatableList(T[] items) => _items = items;
+
+        public int Count => _items.Length;
+
+        public bool Equals(EquatableList<T>? other) => other != null && _items.SequenceEqual(other._items);
+
+        public override bool Equals(object? obj) => Equals(obj as EquatableList<T>);
+
+        public override int GetHashCode() => _items.Aggregate(17, (hash, item) => unchecked(hash * 31 + item.GetHashCode()));
+
+        public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)_items).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
+    }
+
+    internal sealed class Assignment : IEquatable<Assignment>
+    {
+        public Assignment(string destination, string source, string? convert)
+        {
+            Destination = destination;
+            Source = source;
+            Convert = convert;
+        }
+
+        public string Destination { get; }
+        public string Source { get; }
+        public string? Convert { get; } // a System.Convert method, or null for a plain copy
+
+        public bool Equals(Assignment? other)
+            => other != null && other.Destination == Destination && other.Source == Source && other.Convert == Convert;
+
+        public override bool Equals(object? obj) => Equals(obj as Assignment);
+
+        public override int GetHashCode() => Destination.GetHashCode() ^ Source.GetHashCode();
+    }
+
+    internal sealed class CallLocation : IEquatable<CallLocation>
+    {
+        public CallLocation(Location location)
+        {
+            var line = location.GetLineSpan();
+            Path = line.Path;
+            Span = location.SourceSpan;
+            Lines = line.Span;
+        }
+
+        public string Path { get; }
+        public TextSpan Span { get; }
+        public LinePositionSpan Lines { get; }
+
+        public Location ToLocation() => Location.Create(Path, Span, Lines);
+
+        public bool Equals(CallLocation? other) => other != null && other.Path == Path && other.Span == Span && other.Lines.Equals(Lines);
+
+        public override bool Equals(object? obj) => Equals(obj as CallLocation);
+
+        public override int GetHashCode() => Path.GetHashCode() ^ Span.GetHashCode();
+    }
+
+    internal sealed class PairModel : IEquatable<PairModel>
+    {
+        public PairModel(string sourceName, string destinationName, EquatableList<Assignment> assignments,
+            string? fallbackReason, CallLocation? location)
+        {
+            SourceName = sourceName;
+            DestinationName = destinationName;
+            Assignments = assignments;
+            FallbackReason = fallbackReason;
+            Location = location;
+        }
+
+        public string SourceName { get; } // fully qualified
+        public string DestinationName { get; }
+        public EquatableList<Assignment> Assignments { get; }
+        public string? FallbackReason { get; }
+        public CallLocation? Location { get; }
+
+        public string Key => SourceName + "|" + DestinationName;
+        public string Id => Hash.Of(Key);
+
+        public PairModel WithoutLocation()
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null);
+
+        public PairModel At(CallLocation location)
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location);
+
+        public bool Equals(PairModel? other)
+            => other != null && other.SourceName == SourceName && other.DestinationName == DestinationName &&
+               other.FallbackReason == FallbackReason && other.Assignments.Equals(Assignments) &&
+               Equals(other.Location, Location);
+
+        public override bool Equals(object? obj) => Equals(obj as PairModel);
+
+        public override int GetHashCode() => Key.GetHashCode();
+    }
+
+    internal static class Hash
+    {
+        // FNV-1a: the same on every machine and run, unlike string.GetHashCode
+        public static string Of(string text)
+        {
+            var hash = 14695981039346656037UL;
+            foreach (var c in text)
+                hash = unchecked((hash ^ c) * 1099511628211UL);
+            return hash.ToString("x16");
+        }
+    }
+}
