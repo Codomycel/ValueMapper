@@ -71,4 +71,14 @@ public static class TestData
         EnumToText = Status.Active,
         GuidToText = new Guid("6f9619ff-8b86-d011-b42d-00c04fc964ff")
     };
+
+    public static NullableSource Nullable() => new()
+    {
+        Number = 7,
+        When = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        Amount = 12.5m,
+        Flag = true
+    };
+
+    public static FlatSource[] Array(int count = 100) => Bulk(count).ToArray();
 }

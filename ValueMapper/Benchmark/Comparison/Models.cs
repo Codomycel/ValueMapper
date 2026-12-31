@@ -171,3 +171,7 @@ public class RenamedDto
     [ValueMapperIgnore]
     public string Secret { get; set; } = "";
 }
+
+// Nullable values copied to nullable values, one of them empty.
+public class NullableSource { public int? Number { get; set; } public int? Missing { get; set; } public DateTime? When { get; set; } public decimal? Amount { get; set; } public bool? Flag { get; set; } }
+public class NullableDto { public int? Number { get; set; } public int? Missing { get; set; } public DateTime? When { get; set; } public decimal? Amount { get; set; } public bool? Flag { get; set; } }
