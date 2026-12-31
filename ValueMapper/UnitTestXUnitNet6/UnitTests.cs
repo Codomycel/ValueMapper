@@ -2909,5 +2909,73 @@ namespace UnitTestXUnitNet6
                 Assert.Equal(results[0].Ratio, r.Ratio);
             });
         }
+
+        public class PlainBase { public List<int> Numbers { get; set; } = new(); }
+        public class Plain : PlainBase
+        {
+            public string Name { get; set; } = "";
+            public string Other { get; set; } = string.Empty;
+            public long Count { get; set; } = 5;
+            public double Ratio { get; set; } = 1.5;
+            public Dictionary<string, int> Index { get; set; } = new();
+            public Part Child { get; set; } = null;
+        }
+        public class Generic<T> { public List<T> Items { get; set; } = new(); }
+        public class Calls { public Guid Id { get; set; } = Guid.NewGuid(); }
+        public class Creates { public Part Child { get; set; } = new(); }
+        public class Reads { public int Id { get; set; } = Environment.TickCount; }
+        public class Throws { public Throws() => throw new FormatException(); }
+        public class WithStatic { public static readonly int Start = Environment.TickCount; }
+        public class OverThrows : Throws { }
+
+        [Theory]
+        [InlineData(typeof(Plain), true)]
+        [InlineData(typeof(Generic<Part>), true)]
+        [InlineData(typeof(Calls), false)]
+        [InlineData(typeof(Creates), false)]
+        [InlineData(typeof(Reads), false)]
+        [InlineData(typeof(Throws), false)]
+        [InlineData(typeof(OverThrows), false)]
+        [InlineData(typeof(WithStatic), false)]
+        public void InertConstructor_RecognisesOnlyConstructorsThatCannotThrow(Type type, bool inert)
+        {
+            var check = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.InertConstructor")!
+                .GetMethod("Is")!;
+
+            Assert.Equal(inert, (bool)check.Invoke(null, new object[] { type })!);
+        }
+
+        public class Seed { public int Id { get; set; } }
+        public class SeedDto
+        {
+            public static bool Fail;
+            public SeedDto() { if (Fail) throw new FormatException(); }
+            public int Id { get; set; }
+        }
+        public class Twin { public Seed Leaf { get; set; } }
+        public class TwinDto { public SeedDto Leaf { get; set; } }
+        public class Branch2 { public Twin Twin { get; set; } }
+        public class Branch2Dto { public TwinDto Twin { get; set; } }
+
+        // A guarded constructor deep in the graph keeps the guards of every level above it
+        [Fact]
+        public void Map_HotPairWithThrowingNestedConstructor_LeavesOnlyThatObjectNull()
+        {
+            var branch = new Branch2 { Twin = new Twin { Leaf = new Seed { Id = 1 } } };
+            MapRepeatedly<Branch2, Branch2Dto>(() => branch);
+
+            try
+            {
+                SeedDto.Fail = true;
+                var failed = MapRepeatedly<Branch2, Branch2Dto>(() => branch);
+                Assert.All(failed, r => { Assert.NotNull(r.Twin); Assert.Null(r.Twin.Leaf); });
+            }
+            finally
+            {
+                SeedDto.Fail = false;
+            }
+
+            Assert.Equal(1, ValueMapper.Map<Branch2, Branch2Dto>(branch).Twin.Leaf.Id);
+        }
     }
 }
