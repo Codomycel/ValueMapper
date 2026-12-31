@@ -24,7 +24,7 @@ consulted.
 | Source to destination | Result | Null source value | Failure |
 |---|---|---|---|
 | Same type (value, `string`, `object`) | copy | copied | - |
-| Numeric/string to numeric/string | `Convert.ToXxx`, current culture | `null` string: the converter's default | property keeps its value |
+| Numeric/string to numeric/string | `Convert.ToXxx`, current culture | `null` string: the converter's default | the destination's default is written |
 | `T` to `T?` | wrapped | `null` | - |
 | `T?` to non-nullable | converted | destination untouched | property keeps its value |
 | String to enum | name, ignoring case; empty gives the zero value | zero value | `ArgumentException` propagates |
@@ -33,12 +33,12 @@ consulted.
 | Enum to a different enum | zero value (#115) | default | - |
 | String to `Guid` / `TimeSpan` | `TryParse`, else empty / zero | empty / zero | - |
 | `Guid` / `TimeSpan` to string | `ToString()` | default | - |
-| Other value destinations | `Convert.ChangeType` | default | property keeps its value |
+| Other value destinations | `Convert.ChangeType` | default | the destination's default is written |
 | Other reference destinations (`Uri`, `Version`, interfaces, no parameterless constructor) | never assigned, also from the same type | - | - |
 
 | ID | Rule |
 |----|------|
-| C1 | A failing getter, conversion or setter affects only its property. |
+| C1 | A failing getter, setter or throwing converter affects only its property, which keeps its value. |
 | C2 | `ArgumentException` propagates from a property, except when the destination is a non-nullable enum or struct fed from a non-string. |
 | C3 | A null `source` argument throws `ArgumentNullException`. |
 | C4 | A throwing destination constructor surfaces as `TargetInvocationException`. |
