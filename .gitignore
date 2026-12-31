@@ -34,3 +34,7 @@
 /ValueMapper/Benchmark.Historical/bin
 /ValueMapper/Benchmark.Historical/obj
 BenchmarkDotNet.Artifacts/
+
+# Build output of any project
+ValueMapper/**/bin/
+ValueMapper/**/obj/
