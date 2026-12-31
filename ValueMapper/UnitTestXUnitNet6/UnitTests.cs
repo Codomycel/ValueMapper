@@ -2,6 +2,7 @@ using ValueMapperUtility;
 using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -2787,6 +2788,46 @@ namespace UnitTestXUnitNet6
                 Assert.Equal(new long[] { 2, 1 }, r.Counts);
                 Assert.Empty(r.Levels);
             });
+        }
+
+        public class Stamp { public int Value { get; set; } }
+        public class StampDto
+        {
+            public static Action Created;
+            public StampDto() => Created?.Invoke();
+            public int Value { get; set; }
+        }
+
+        [Fact]
+        public void ListApis_HotFlatPair_KeepOrderNullIndexAndListChecks()
+        {
+            var stamps = Enumerable.Range(0, 5).Select(i => new Stamp { Value = i }).ToList();
+            MapRepeatedly<Stamp, StampDto>(() => stamps[0]);
+
+            var appended = new List<StampDto> { new StampDto { Value = -1 } };
+            ValueMapper.MapToExistingList<Stamp, StampDto>(stamps, appended);
+            Assert.Equal(new[] { -1, 0, 1, 2, 3, 4 }, appended.Select(s => s.Value));
+            Assert.Equal(stamps.Select(s => s.Value), ValueMapper.MapList<Stamp, StampDto>(stamps).Select(s => s.Value));
+
+            var error = Assert.Throws<ArgumentNullException>(() =>
+                ValueMapper.MapList<Stamp, StampDto>(new[] { stamps[0], stamps[1], null, stamps[2] }));
+            Assert.Contains("index 2", error.Message);
+
+            try
+            {
+                StampDto.Created = () => stamps.Add(new Stamp());
+                Assert.Throws<InvalidOperationException>(() =>
+                    ValueMapper.MapToExistingList<Stamp, StampDto>(stamps, new List<StampDto>()));
+
+                StampDto.Created = () => throw new FormatException();
+                var failed = Assert.Throws<TargetInvocationException>(() =>
+                    ValueMapper.MapList<Stamp, StampDto>(stamps));
+                Assert.IsType<FormatException>(failed.InnerException);
+            }
+            finally
+            {
+                StampDto.Created = null;
+            }
         }
     }
 }
