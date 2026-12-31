@@ -26,9 +26,19 @@ namespace ValueMapperUtility
         public readonly bool RunsNoUserCode;
 
         // The mapping as an expression, to inline into list loops; those are compiled on first use
-        private readonly Expression<Func<TSource, TDestination>> _body;
+        // Null for a generated mapping, which has no loops to compile
+        private readonly Expression<Func<TSource, TDestination>>? _body;
         private Func<TSource[], List<TDestination>, int>? _fillFromArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
+
+        // A generated mapping: flat, and nothing is assumed about the code it runs
+        public DirectMapper(Func<TSource, TDestination> map, int version)
+        {
+            Map = map;
+            Version = version;
+        }
+
+        public bool HasLoops => _body != null;
 
         public DirectMapper(Expression<Func<TSource, TDestination>> body, bool hasNested, bool hasElements, int depth, int version,
             bool runsNoUserCode)
@@ -45,11 +55,11 @@ namespace ValueMapperUtility
         // For flat pairs of reference types. Maps the items into the list up to the first null one
         // and returns its index, or the length
         public Func<TSource[], List<TDestination>, int> FillFromArray
-            => _fillFromArray ??= ValueMapper.BuildArrayLoop(_body);
+            => _fillFromArray ??= ValueMapper.BuildArrayLoop(_body!);
 
         // For flat pairs of reference types. Appends every item; a null one gets mapNull's result
         public Action<List<TSource>, List<TDestination>, Func<TDestination>> AppendFromList
-            => _appendFromList ??= ValueMapper.BuildListLoop(_body);
+            => _appendFromList ??= ValueMapper.BuildListLoop(_body!);
     }
 
     public static partial class ValueMapper
