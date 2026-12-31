@@ -124,7 +124,9 @@ public class ItemDto
 ```
 
 - `MapList` and `MapToArray` process 200 or more items in parallel (at most 8 threads),
-  preserving order. `MapToExistingList` is sequential and appends to the list.
+  preserving order. `MapList` keeps a frequently used flat pair on one thread below 1,500 items
+  when its constructor and properties run no code of yours, because that is faster.
+  `MapToExistingList` is sequential and appends to the list.
 - `null` items: `MapList` and `MapToArray` throw `ArgumentNullException`; `MapToExistingList`
   appends an object with default values.
 - With identical types and nothing ignored, `MapList` returns a new list holding the **original
