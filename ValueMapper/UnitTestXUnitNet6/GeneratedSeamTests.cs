@@ -10,6 +10,7 @@ namespace UnitTestXUnitNet6
     {
         public class Source { public int Value { get; set; } = 1; }
         public class Target { public int Value { get; set; } public bool Generated { get; set; } }
+        public class LoopSource { public int Value { get; set; } = 1; }
         public class StaleSource { public int Value { get; set; } = 1; }
         public class LateSource { public int Value { get; set; } = 1; }
         public class UnusedSource { public int Value { get; set; } = 1; }
@@ -57,6 +58,26 @@ namespace UnitTestXUnitNet6
             Assert.Equal(1, ValueMapper.MapToExisting(item, new Target()).Value);
             Assert.NotNull(FirstTier<Source>());
             Assert.True(ValueMapper.Map<Source, Target>(item).Generated);
+        }
+
+        // The loop paths of a generated pair call its delegate, with the same null handling
+        [Fact]
+        public void RegisteredPair_CollectionLoopsHandleNullItems()
+        {
+            Register<LoopSource>();
+            var item = new LoopSource();
+            var holed = new[] { item, null!, item };
+
+            Assert.Contains("index 1 is", Assert.Throws<ArgumentNullException>(
+                () => ValueMapper.MapList<LoopSource, Target>(holed)).Message);
+            Assert.Contains("index 1 is", Assert.Throws<ArgumentNullException>(
+                () => ValueMapper.MapToArray<LoopSource, Target>(holed)).Message);
+
+            var appended = new List<Target>();
+            ValueMapper.MapToExistingList(holed.ToList(), appended);
+            Assert.Equal(new[] { true, false, true }, appended.Select(t => t.Generated));
+            Assert.All(ValueMapper.MapList<LoopSource, Target>(Enumerable.Repeat(item, 2000).ToArray()),
+                t => Assert.True(t.Generated));
         }
 
         [Fact]

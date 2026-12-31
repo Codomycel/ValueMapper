@@ -1884,6 +1884,31 @@ namespace UnitTestXUnitNet6
 
             Assert.Null(Assert.Single(result));
         }
+
+        public class HotItem { public int Id { get; set; } }
+        public class HotItemDto { public int Id { get; set; } }
+
+        // Issue #280: a hot flat pair maps an array in one loop, which stops at a null item
+        [Fact]
+        public void MapToArray_HotPair_MapsInOrderAndRejectsNullItems()
+        {
+            var items = Enumerable.Range(0, 150).Select(i => new HotItem { Id = i }).ToArray();
+
+            for (var call = 0; call < 3; call++)
+            {
+                var result = ValueMapper.MapToArray<HotItem, HotItemDto>(items);
+                Assert.Equal(items.Select(i => i.Id), result.Select(r => r.Id));
+                Assert.Equal(items.Length, result.Distinct().Count());
+            }
+
+            foreach (var hole in new[] { 0, 75, 149 })
+            {
+                var holed = (HotItem[])items.Clone();
+                holed[hole] = null!;
+                var ex = Assert.Throws<ArgumentNullException>(() => ValueMapper.MapToArray<HotItem, HotItemDto>(holed));
+                Assert.Contains($"index {hole} is", ex.Message);
+            }
+        }
     }
 
     // Issue #107: collections whose element types differ

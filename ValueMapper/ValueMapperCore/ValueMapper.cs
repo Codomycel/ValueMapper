@@ -437,7 +437,7 @@ namespace ValueMapperUtility
             if (array.Length < (direct != null && direct.RunsNoUserCode ? PARALLEL_THRESHOLD_COMPILED : PARALLEL_THRESHOLD))
             {
                 // A hot flat pair runs as one compiled loop, up to any null item
-                int idx = direct != null && direct.HasLoops ? direct.FillFromArray(array, result) : 0;
+                int idx = direct != null ? direct.FillFromArray(array, result) : 0;
 
                 Func<TSource, TDestination>? hot = null;
                 for (; idx < array.Length; idx++)
@@ -515,7 +515,7 @@ namespace ValueMapperUtility
                 var direct = ignoredProperties == null && !typeof(TSource).IsValueType
                     ? StaticMapper<TSource, TDestination>.ReusableMapper()
                     : null;
-                if (direct != null && direct.HasLoops)
+                if (direct != null)
                 {
                     direct.AppendFromList((List<TSource>)source, destination,
                         static () => CreateGuarded(StaticMapper<TSource, TDestination>.GetMap(), default(TSource)!, null));
@@ -598,7 +598,12 @@ namespace ValueMapperUtility
 
             if (array.Length < PARALLEL_THRESHOLD)
             {
-                for (int i = 0; i < array.Length; i++)
+                var direct = ignoredProperties == null && !typeof(TSource).IsValueType
+                    ? StaticMapper<TSource, TDestination>.ReusableMapper()
+                    : null;
+
+                // A hot flat pair runs as one loop, up to any null item
+                for (int i = direct != null ? direct.FillArray(array, result) : 0; i < array.Length; i++)
                     MapItem(i);
                 return result;
             }
