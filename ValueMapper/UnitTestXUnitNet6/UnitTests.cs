@@ -2829,5 +2829,36 @@ namespace UnitTestXUnitNet6
                 StampDto.Created = null;
             }
         }
+
+        public class Seal { public int Id { get; set; } }
+        public class SealDto
+        {
+            public static bool Fail;
+            public SealDto() { if (Fail) throw new FormatException(); }
+            public int Id { get; set; }
+        }
+        public class Crate { public List<Seal> Seals { get; set; } }
+        public class CrateDto { public List<SealDto> Seals { get; set; } }
+
+        [Fact]
+        public void Map_HotPairWithFailingElementConstructor_MatchesFirstCallAndRecovers()
+        {
+            var crate = new Crate { Seals = new List<Seal> { new Seal { Id = 3 } } };
+            MapRepeatedly<Crate, CrateDto>(() => crate);
+
+            try
+            {
+                SealDto.Fail = true;
+                // More failures than MaxMappingDepth, so a leaked depth count would show
+                var failed = MapRepeatedly<Crate, CrateDto>(() => crate);
+                Assert.All(failed, r => Assert.Null(r.Seals));
+            }
+            finally
+            {
+                SealDto.Fail = false;
+            }
+
+            Assert.Equal(3, ValueMapper.Map<Crate, CrateDto>(crate).Seals[0].Id);
+        }
     }
 }

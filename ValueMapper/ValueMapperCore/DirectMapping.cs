@@ -372,11 +372,11 @@ namespace ValueMapperUtility
             if (body == null || elementState.HasNested)
                 return null;
 
-            var funcType = typeof(Func<,>).MakeGenericType(srcElem, dstElem);
-            var map = Expression.Lambda(funcType, body, item).Compile();
-            return CallHelper(nameof(MapFlatElements), new[] { srcElem, dstElem },
-                source, Expression.Constant(map, funcType));
+            return BuildElementLoop(source, dstType, item, body);
         }
+
+        private static readonly FieldInfo ElementDepthField =
+            typeof(ValueMapper).GetField(nameof(_elementDepth), BindingFlags.NonPublic | BindingFlags.Static)!;
 
         private static bool IsList(Type type)
             => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
@@ -385,75 +385,126 @@ namespace ValueMapperUtility
         private const int MaxScannedElements = 16;
 
         // The second-tier form of CopyListWithConvert with MapElement: null elements stay null and
-        // a repeated source instance maps to the same destination
-        private static List<TDst> MapFlatElements<TSrc, TDst>(List<TSrc> source, Func<TSrc, TDst> map)
-            where TSrc : class
-            where TDst : class, new()
+        // a repeated source instance maps to the same destination. The loop is written out with the
+        // element mapping in its body, so that there is no delegate call per element
+        private static Expression BuildElementLoop(
+            Expression source, Type dstType, ParameterExpression item, Expression body)
         {
-            if (source == null)
-                return new List<TDst>();
+            var srcType = source.Type;
+            var srcElem = item.Type;
+            var dstElem = body.Type;
+            var seenType = typeof(Dictionary<,>).MakeGenericType(ObjectType, dstElem);
+
+            var list = Expression.Variable(srcType, "list");
+            var result = Expression.Variable(dstType, "result");
+            var seen = Expression.Variable(seenType, "seen");
+            var items = Expression.Variable(srcType.GetMethod(nameof(List<int>.GetEnumerator))!.ReturnType, "items");
+            var mapped = Expression.Variable(dstElem, "mapped");
+            var index = Expression.Variable(typeof(int), "index");
+            var i = Expression.Variable(typeof(int), "i");
+            var done = Expression.Label("done");
+            var found = Expression.Label("found");
+
+            var noElement = Expression.Constant(null, dstElem);
+            var mappingDepth = Expression.Field(null, MappingDepthField);
+            var elementDepth = Expression.Field(null, ElementDepthField);
+
+            // Repeats are found by scanning the earlier items, and by dictionary in long lists
+            var scan = Expression.Block(typeof(void), new[] { i },
+                Expression.Assign(i, Expression.Constant(0)),
+                Expression.Loop(
+                    Expression.IfThenElse(
+                        Expression.LessThan(i, index),
+                        Expression.Block(typeof(void),
+                            Expression.IfThen(
+                                Expression.ReferenceEqual(Expression.Property(list, "Item", i), item),
+                                Expression.Block(typeof(void),
+                                    Expression.Assign(mapped, Expression.Property(result, "Item", i)),
+                                    Expression.Break(found))),
+                            Expression.PreIncrementAssign(i)),
+                        Expression.Break(found)),
+                    found));
+
+            var convert = Expression.Block(typeof(void), new[] { index, mapped },
+                Expression.Assign(mapped, noElement),
+                Expression.Assign(index, Expression.Property(result, nameof(List<int>.Count))),
+                Expression.IfThenElse(
+                    Expression.LessThanOrEqual(index, Expression.Constant(MaxScannedElements)),
+                    scan,
+                    Expression.Assign(mapped, Expression.Call(typeof(ValueMapper), nameof(FindMappedElement),
+                        new[] { srcElem, dstElem }, seen, list, result, item))),
+                // The limit can change while elements are being constructed
+                Expression.IfThen(
+                    Expression.AndAlso(
+                        Expression.ReferenceEqual(mapped, noElement),
+                        Expression.LessThanOrEqual(mappingDepth, Expression.Property(null, typeof(ValueMapper), nameof(MaxMappingDepth)))),
+                    Expression.Block(typeof(void),
+                        Expression.Assign(mapped, body),
+                        // May repeat after a depth-limited null
+                        Expression.IfThen(
+                            Expression.ReferenceNotEqual(seen, Expression.Constant(null, seenType)),
+                            Expression.Assign(Expression.Property(seen, "Item", item), mapped)))),
+                Expression.Call(result, nameof(List<int>.Add), null, mapped));
+
+            var loop = Expression.Block(typeof(void), new[] { items },
+                Expression.Assign(items, Expression.Call(list, nameof(List<int>.GetEnumerator), null)),
+                Expression.Loop(
+                    Expression.IfThenElse(
+                        Expression.Call(items, nameof(List<int>.Enumerator.MoveNext), null),
+                        Expression.Block(typeof(void), new[] { item },
+                            Expression.Assign(item, Expression.Property(items, nameof(List<int>.Enumerator.Current))),
+                            Expression.IfThenElse(
+                                Expression.ReferenceEqual(item, Expression.Constant(null, srcElem)),
+                                Expression.Call(result, nameof(List<int>.Add), null, noElement),
+                                convert)),
+                        Expression.Break(done)),
+                    done));
+
+            var tracked = Expression.Block(typeof(void), new[] { seen },
+                Expression.Assign(result, Expression.New(dstType.GetConstructor(new[] { typeof(int) })!,
+                    Expression.Property(list, nameof(List<int>.Count)))),
+                Expression.PreIncrementAssign(mappingDepth),
+                Expression.PreIncrementAssign(elementDepth),
+                Expression.TryFinally(loop, Expression.Block(typeof(void),
+                    Expression.PreDecrementAssign(elementDepth),
+                    Expression.PreDecrementAssign(mappingDepth))));
 
             // A subclass may define its own enumeration: map it exactly as the first tier does
-            if (source.GetType() != typeof(List<TSrc>))
-                return CopyTracked<TSrc, TDst>(source);
+            var copy = Expression.IfThenElse(
+                Expression.ReferenceEqual(list, Expression.Constant(null, srcType)),
+                Expression.Assign(result, Expression.New(dstType)),
+                Expression.IfThenElse(
+                    Expression.Equal(
+                        Expression.Call(list, ObjectType.GetMethod(nameof(GetType))!),
+                        Expression.Constant(srcType, typeof(Type))),
+                    tracked,
+                    Expression.Assign(result, CallHelper(nameof(CopyTracked), new[] { srcElem, dstElem },
+                        Expression.Convert(list, typeof(IEnumerable<>).MakeGenericType(srcElem))))));
 
-            var result = new List<TDst>(source.Count);
-            Dictionary<object, TDst>? seen = null;
+            return Expression.Block(dstType, new[] { list, result },
+                Expression.Assign(list, source),
+                copy,
+                result);
+        }
 
-            _mappingDepth++;
-            _elementDepth++;
-            try
+        // The destination already made for an item that appeared earlier in a long list, or null
+        private static TDst? FindMappedElement<TSrc, TDst>(
+            ref Dictionary<object, TDst>? seen, List<TSrc> source, List<TDst> result, TSrc item)
+            where TSrc : class
+            where TDst : class
+        {
+            if (seen == null)
             {
-                foreach (var item in source)
+                seen = new Dictionary<object, TDst>(source.Count, ReferenceEqualityComparer.Instance);
+                for (var i = 0; i < result.Count; i++)
                 {
-                    TDst? mapped = null;
-                    if (item != null)
-                    {
-                        var index = result.Count;
-                        if (index <= MaxScannedElements)
-                        {
-                            for (var i = 0; i < index; i++)
-                            {
-                                if (ReferenceEquals(source[i], item))
-                                {
-                                    mapped = result[i];
-                                    break;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            if (seen == null)
-                            {
-                                seen = new Dictionary<object, TDst>(source.Count, ReferenceEqualityComparer.Instance);
-                                for (var i = 0; i < index; i++)
-                                {
-                                    if (source[i] != null)
-                                        seen[source[i]] = result[i];
-                                }
-                            }
-                            seen.TryGetValue(item, out mapped);
-                        }
-
-                        // The limit can change while elements are being constructed
-                        if (mapped == null && _mappingDepth <= MaxMappingDepth)
-                        {
-                            mapped = map(item);
-                            if (seen != null)
-                                seen[item] = mapped!; // may repeat after a depth-limited null
-                        }
-                    }
-
-                    result.Add(mapped!);
+                    if (source[i] != null)
+                        seen[source[i]] = result[i];
                 }
             }
-            finally
-            {
-                _elementDepth--;
-                _mappingDepth--;
-            }
 
-            return result;
+            seen.TryGetValue(item, out var mapped);
+            return mapped;
         }
 
         // CopyListWithConvert as a tracked root would run it
