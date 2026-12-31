@@ -562,6 +562,11 @@ namespace ValueMapperUtility
 
             if (dstType == StringType)
             {
+                // A defined name needs no boxing of the value. Flags enums format differently
+                if (srcType.IsEnum && !srcType.IsDefined(typeof(FlagsAttribute), false))
+                    return Expression.Coalesce(
+                        Expression.Call(typeof(Enum), nameof(Enum.GetName), new[] { srcType }, value),
+                        Expression.Call(value, ObjectType.GetMethod(nameof(ToString))!));
                 if (srcType.IsEnum || srcType == typeof(Guid) || srcType == typeof(TimeSpan))
                     return Expression.Call(value, srcType.GetMethod(nameof(ToString), Type.EmptyTypes)
                         ?? ObjectType.GetMethod(nameof(ToString))!);

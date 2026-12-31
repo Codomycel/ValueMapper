@@ -2860,5 +2860,27 @@ namespace UnitTestXUnitNet6
 
             Assert.Equal(3, ValueMapper.Map<Crate, CrateDto>(crate).Seals[0].Id);
         }
+
+        public enum Tone : long { Dark = -1, Plain = 0, Light = 1, Pale = 1 }
+        [Flags] public enum Sides { None = 0, Left = 1, Right = 2, Start = 1 }
+        public class Paint { public Tone Tone { get; set; } public Sides Sides { get; set; } }
+        public class PaintDto { public string Tone { get; set; } public string Sides { get; set; } }
+
+        [Theory]
+        [InlineData(Tone.Dark, Sides.Left)]
+        [InlineData(Tone.Light, Sides.Left | Sides.Right)]
+        [InlineData((Tone)42, (Sides)42)]
+        public void Map_HotPairWithEnumToString_MatchesToString(Tone tone, Sides sides)
+        {
+            var paint = new Paint { Tone = tone, Sides = sides };
+
+            var results = MapRepeatedly<Paint, PaintDto>(() => paint);
+
+            Assert.All(results, r =>
+            {
+                Assert.Equal(tone.ToString(), r.Tone);
+                Assert.Equal(sides.ToString(), r.Sides);
+            });
+        }
     }
 }
