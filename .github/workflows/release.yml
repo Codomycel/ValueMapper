@@ -1,4 +1,5 @@
 name: "Release to NuGet"
+
 on:
   push:
     tags:
@@ -7,16 +8,23 @@ on:
 env:
   SOLUTION_FILE: ValueMapper/ValueMapper.sln
   PROJECT_PATH: ValueMapper/ValueMapperCore/ValueMapper.csproj
-  PACKAGE_OUTPUT_DIRECTORY: D:/a/ValueMapper/ValueMapper/output
+  PACKAGE_OUTPUT_DIRECTORY: ${{ github.workspace }}/output
   NUGET_SOURCE_URL: "https://api.nuget.org/v3/index.json"
 
 jobs:
   release:
     name: "Release"
     runs-on: "windows-latest"
+
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: "Checkout"
         uses: actions/checkout@v3
+        with:
+          persist-credentials: false
 
       - name: "Install dotnet"
         uses: actions/setup-dotnet@v3
@@ -24,26 +32,67 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: "Restore packages"
-        run: dotnet restore ${{ env.SOLUTION_FILE }}
+        run: dotnet restore "${{ env.SOLUTION_FILE }}"
 
       - name: "Build project"
-        run: dotnet build ${{ env.SOLUTION_FILE }} --no-restore --configuration Release
+        run: dotnet build "${{ env.SOLUTION_FILE }}" --no-restore --configuration Release
 
       - name: "Get Version"
         id: version
-        uses: battila7/get-version-action@v2
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Release version: $version"
 
       - name: "Pack project"
-        run: dotnet pack ${{ env.PROJECT_PATH }} --no-restore --no-build --configuration Release --include-symbols -p:PackageVersion=${{ steps.version.outputs.version-without-v }} --output ${{ env.PACKAGE_OUTPUT_DIRECTORY }}
+        run: >
+          dotnet pack "${{ env.PROJECT_PATH }}"
+          --no-restore
+          --no-build
+          --configuration Release
+          --include-symbols
+          -p:SymbolPackageFormat=snupkg
+          -p:PackageVersion=${{ steps.version.outputs.version }}
+          --output "${{ env.PACKAGE_OUTPUT_DIRECTORY }}"
 
       - name: "List package directory contents"
-        run: dir "${{ env.PACKAGE_OUTPUT_DIRECTORY }}"
-        shell: cmd
+        shell: pwsh
+        run: Get-ChildItem "$env:PACKAGE_OUTPUT_DIRECTORY"
+
+      - name: "NuGet Login"
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: jeevasusej07
 
       - name: "Push packages with PowerShell"
         shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          $packages = Get-ChildItem "${{ env.PACKAGE_OUTPUT_DIRECTORY }}\*.nupkg"
+          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
+            throw "NuGet authentication failed."
+          }
+
+          $packages = Get-ChildItem `
+            -Path "$env:PACKAGE_OUTPUT_DIRECTORY" `
+            -Filter "*.nupkg" -File |
+            Where-Object { $_.Name -notlike "*.symbols.nupkg" }
+
+          if (-not $packages) {
+            throw "No NuGet packages found."
+          }
+
           foreach ($package in $packages) {
-            dotnet nuget push $package.FullName -k "${{ secrets.NUGET_API_KEY }}" -s "${{ env.NUGET_SOURCE_URL }}" --skip-duplicate
+            Write-Host "Publishing: $($package.Name)"
+
+            dotnet nuget push "$($package.FullName)" `
+              --api-key "$env:NUGET_API_KEY" `
+              --source "$env:NUGET_SOURCE_URL" `
+              --skip-duplicate
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to publish $($package.Name)"
+            }
           }
