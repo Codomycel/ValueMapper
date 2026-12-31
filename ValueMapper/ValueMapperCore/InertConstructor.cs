@@ -4,7 +4,8 @@ using System.Reflection;
 
 namespace ValueMapperUtility
 {
-    // Recognises constructors that only store constants and empty framework collections. They can
+    // Recognises constructors that only store constants, empty framework collections and objects
+    // whose constructors are of the same kind. They can
     // neither throw (short of running out of memory) nor call back into the mapper, so the second
     // tier needs no exception handling or depth counting around them. Anything unrecognised is
     // assumed to run user code.
@@ -13,14 +14,20 @@ namespace ValueMapperUtility
         public static bool Is(Type type)
         {
             var constructor = type.GetConstructor(Type.EmptyTypes);
-            return constructor != null && IsInert(constructor);
+            return constructor != null && IsInert(constructor, 0);
         }
 
-        private static bool IsInert(ConstructorInfo constructor)
+        // Also ends the recursion for a type whose constructor creates another of itself
+        private const int MaxNesting = 16;
+
+        private static bool IsInert(ConstructorInfo constructor, int nesting)
         {
             var declaring = constructor.DeclaringType!;
             if (declaring == typeof(object))
                 return true;
+
+            if (nesting > MaxNesting)
+                return false;
 
             // A static constructor may not have run yet, and can throw
             if (declaring.TypeInitializer != null)
@@ -92,17 +99,17 @@ namespace ValueMapperUtility
                         break;
 
                     case 0x28: // call: the base constructor
-                    case 0x73: // newobj: an empty framework collection
+                    case 0x73: // newobj: an empty framework collection or another inert object
                         var method = constructor.Module.ResolveMethod(BitConverter.ToInt32(il, i), typeArguments, null);
                         if (method is not ConstructorInfo called || called.GetParameters().Length != 0)
                             return false;
                         if (code == 0x28)
                         {
                             if (stack.Count == 0 || !stack.Pop() ||
-                                called.DeclaringType != declaring.BaseType || !IsInert(called))
+                                called.DeclaringType != declaring.BaseType || !IsInert(called, nesting + 1))
                                 return false;
                         }
-                        else if (!IsFrameworkCollection(called.DeclaringType!))
+                        else if (!IsFrameworkCollection(called.DeclaringType!) && !IsInert(called, nesting + 1))
                         {
                             return false;
                         }
