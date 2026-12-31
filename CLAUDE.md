@@ -61,6 +61,16 @@ int    MaxMappingDepth { get; set; }                      // default 32
 [ValueMapperIgnore]                     // on destination property — suppress mapping
 ```
 
+## Publishing safety
+
+The repository is public. History was rewritten on 2026-12-31 after build output with local paths and
+an internal feed URL, and an old hard-coded API key, were found in it.
+
+- Stage files by name; review `git status` before committing. Never commit `bin/`, `obj/`,
+  `nuget.config` or restore artifacts.
+- Run `python tools/security_scan.py` before pushing; CI and the release workflow run it too.
+- Never push commits or branches created before 2026-12-31; recreate work from `origin/main`.
+
 ## Coding conventions
 
 - **Zero runtime dependencies** — do not add NuGet references to ValueMapperCore.

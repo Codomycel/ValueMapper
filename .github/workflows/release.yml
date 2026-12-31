@@ -34,6 +34,9 @@ jobs:
             8.0.x
             10.0.x
 
+      - name: "Security scan of sources"
+        run: python tools/security_scan.py
+
       - name: "Restore packages"
         run: dotnet restore "${{ env.SOLUTION_FILE }}"
 
@@ -61,6 +64,9 @@ jobs:
           -p:SymbolPackageFormat=snupkg
           -p:PackageVersion=${{ steps.version.outputs.version }}
           --output "${{ env.PACKAGE_OUTPUT_DIRECTORY }}"
+
+      - name: "Security scan of packages"
+        run: python tools/security_scan.py --packages "${{ env.PACKAGE_OUTPUT_DIRECTORY }}"
 
       - name: "List package directory contents"
         shell: pwsh

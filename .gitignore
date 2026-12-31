@@ -38,3 +38,17 @@ BenchmarkDotNet.Artifacts/
 # Build output of any project
 ValueMapper/**/bin/
 ValueMapper/**/obj/
+
+# Never publish build output, restore artifacts or local package configuration
+[Bb]in/
+[Oo]bj/
+BenchmarkDotNet.Artifacts/
+[Nn]u[Gg]et.[Cc]onfig
+project.assets.json
+*.nuget.dgspec.json
+*.nuget.g.props
+*.nuget.g.targets
+*.nupkg
+*.snupkg
+.env
+.security-terms.local

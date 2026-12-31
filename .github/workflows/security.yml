@@ -1,0 +1,24 @@
+name: "Security"
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: "Sensitive data scan"
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: "Scan tracked files"
+        run: python3 tools/security_scan.py
+      - name: "Scan every commit of the pull request"
+        if: github.event_name == 'pull_request'
+        run: python3 tools/security_scan.py --commits "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
