@@ -549,6 +549,11 @@ namespace ValueMapperUtility
             [typeof(decimal)] = new[] { typeof(float), typeof(double) }
         };
 
+        // Enum.GetName<TEnum>. Looked up as public: later runtimes have private overloads of the name
+        private static readonly MethodInfo EnumGetName = typeof(Enum)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Single(m => m.Name == nameof(Enum.GetName) && m.IsGenericMethodDefinition);
+
         // The same value the cached converter would produce, for conversions that cannot fail;
         // null for every other pair
         private static Expression? InlineConversion(Expression value, Type dstType)
@@ -571,7 +576,7 @@ namespace ValueMapperUtility
                 // A defined name needs no boxing of the value. Flags enums format differently
                 if (srcType.IsEnum && !srcType.IsDefined(typeof(FlagsAttribute), false))
                     return Expression.Coalesce(
-                        Expression.Call(typeof(Enum), nameof(Enum.GetName), new[] { srcType }, value),
+                        Expression.Call(EnumGetName.MakeGenericMethod(srcType), value),
                         Expression.Call(value, ObjectType.GetMethod(nameof(ToString))!));
                 if (srcType.IsEnum || srcType == typeof(Guid) || srcType == typeof(TimeSpan))
                     return Expression.Call(value, srcType.GetMethod(nameof(ToString), Type.EmptyTypes)
