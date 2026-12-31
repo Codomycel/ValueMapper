@@ -1,0 +1,12 @@
+- name: Guides
+  href: guides/
+- name: API guide
+  href: api-guide/
+- name: API reference
+  href: api/
+- name: Comparison
+  href: feature-comparison.md
+- name: Benchmarks
+  href: benchmarks/
+- name: GitHub
+  href: https://github.com/Codomycel/ValueMapper

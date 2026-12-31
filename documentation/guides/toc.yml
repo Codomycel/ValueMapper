@@ -1,0 +1,20 @@
+- name: Getting started
+  href: getting-started.md
+- name: Basic mapping
+  href: basic.md
+- name: Intermediate
+  href: intermediate.md
+- name: Advanced
+  href: advanced.md
+- name: Recipes and examples
+  href: recipes.md
+- name: Best practices
+  href: best-practices.md
+- name: Troubleshooting
+  href: troubleshooting.md
+- name: Upgrading
+  href: upgrading.md
+- name: How it works
+  href: architecture.md
+- name: Known limitations
+  href: limitations.md

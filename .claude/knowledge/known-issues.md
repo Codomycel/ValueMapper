@@ -27,20 +27,12 @@ project board. Check open issues before promoting one.
 | Narrowing dictionary keys out of range become 0 instead of nulling the dictionary | `CopyDictionaryWithConvert` |
 | A source with several `IEnumerable<T>` interfaces uses the first, not the matching one | `GetSourceElementType` |
 | A dictionary subclass mapped to an unrelated list yields `[null]` | `GetSourceElementType` |
-| Identical types: `Map` and `MapList` return the source instances, `MapToArray` and `MapToExistingList` copy them (documented in the README) | the same-type fast paths |
+| Identical types: `Map` and `MapList` return the source instances, `MapToArray` and `MapToExistingList` copy them (documented on the limitations page) | the same-type fast paths |
 | A null `afterMap` is ignored by `Map` but throws in `MapList` | `Map`, `MapList` |
 
 The XML doc of `ValueMapperMappingAttribute` says it has no effect on source properties, but
 `BuildMap` honours it there. The library also still emits nullable warnings (CS86xx/CS8714);
 the bug scan records them only if `include_nullable_warnings` is enabled.
-
-### Stale README statements
-
-- `README.md`: says collections with different element types are only partly supported (fixed
-  by #110) and that some paths use reflection-based invocation.
-- `ValueMapper/ValueMapperCore/README.md` (shipped in the NuGet package): wrong on dictionary
-  copying, null lists and collection type conversion; its examples put the attributes on source
-  properties; its performance tables predate the P6 work.
 
 ---
 
@@ -67,6 +59,8 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 | Topic | Resolution |
 |-------|------------|
+| Stale and wrong README statements, root and package | Rewritten for 1.3.0 |
+| 1.2.7 left nullable and same-enum-type properties unset | Correct since 1.2.9/1.3.0; listed in the upgrade guide |
 | Collection elements lost when element types differ | #110 |
 | CI ignored test failures | `build.yml` propagates the `dotnet test` exit code |
 | Non-atomic `StaticMapper.GetMap()` rebuild / lost `Clear` signal | Double-checked lock; `MarkCleared` takes the same lock |
