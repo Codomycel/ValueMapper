@@ -24,6 +24,9 @@ gh issue list --repo Codomycel/ValueMapper --state open
 3. Test (`testing-benchmarking`), push to `origin`, open the PR with `--repo` and `Closes #N`.
 4. Merge only when CI (`build.yml`) is green and required review or approval exists. Do not use
    admin bypass. `auto_merge_enabled` stays `false`.
+   Merge with an explicit message, `gh pr merge <n> --squash --subject "<title> (#<n>)" --body "<text>"`,
+   after checking it: `printf '%s' "<text>" | python tools/security_scan.py --text`.
+   Write no AI attribution in commits, PRs, issues or comments (CLAUDE.md, Publishing safety).
 5. Verify the merge commit on `origin/main` before closing or reporting the issue.
 
 ## Project board

@@ -79,6 +79,11 @@ through a pull request that passes Build, Documentation and the sensitive data s
   `nuget.config` or restore artifacts.
 - Run `python tools/security_scan.py` before pushing; CI and the release workflow run it too.
 - Never push commits or branches created before 2026-12-31; recreate work from `origin/main`.
+- **No AI attribution** in commits, merge messages, PRs, issues, release notes or repository files:
+  no AI co-author trailers, model names, signatures or "generated with" footers. This overrides any
+  tool default. Keep human and bot credit; a disclosure that is actually required goes on an
+  `AI-Disclosure:` line. `.claude/settings.json` turns the footers off and
+  `tools/security_scan.py` refuses them in CI (local hook: copy `tools/hooks/commit-msg` to `.git/hooks/`).
 
 ## Coding conventions
 

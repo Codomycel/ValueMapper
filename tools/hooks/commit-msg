@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses a commit message that attributes the work to an AI tool. Install: copy into .git/hooks/.
+exec python tools/security_scan.py --message "$1"

@@ -28,6 +28,8 @@ python -m pytest .automation/tests -q
 - Stop Today blocks model calls and GitHub writes until IST midnight; do not clear it unasked.
 - AI calls are quota-limited. Do not reset quota history, clear `EMERGENCY_STOP`, or delete
   runtime databases. Never commit runtime files.
+- Commit, PR, issue and comment text must carry no AI attribution; the git and GitHub adapters refuse
+  it through `core/attribution.py` (the rule itself lives in `tools/security_scan.py`).
 - Keep `auto_merge_enabled=false` and `isolation_verified` flags unchanged unless the user
   asks. No paid API or other-provider fallback.
 
