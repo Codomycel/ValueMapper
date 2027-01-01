@@ -199,6 +199,10 @@ namespace UnitTestXUnitNet6
             => Assert.Equal(new Point(5, "Ada"), ValueMapper.Create<Person, Point>(Sample()));
 
         [Fact]
+        public void NullableDestination_IsRejected()
+            => Assert.Throws<InvalidOperationException>(() => ValueMapper.Create<Person, Point?>(Sample()));
+
+        [Fact]
         public void ParameterlessDestination_MapsAsMapDoes()
         {
             var result = ValueMapper.Create<Person, Plain>(Sample());

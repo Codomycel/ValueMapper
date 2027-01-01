@@ -126,6 +126,10 @@ namespace ValueMapperUtility
             if (type.IsAbstract || type.IsInterface)
                 return Fail("it is abstract or an interface.");
 
+            // Its one constructor takes "value", which would silently leave every result null
+            if (Nullable.GetUnderlyingType(type) != null)
+                return Fail("create the underlying type instead of a nullable one.");
+
             var parameterless = type.GetConstructor(Type.EmptyTypes);
             var requiredNames = RequiredMembers(type);
 
