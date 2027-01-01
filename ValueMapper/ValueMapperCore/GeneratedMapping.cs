@@ -9,6 +9,9 @@ namespace ValueMapperUtility
     {
         public static Func<TSource, TDestination>? Map;
 
+        // For destinations built through a constructor
+        public static Func<TSource, TDestination>? Creation;
+
         // Appends a list's items, a null one as mapNull's result
         public static Action<List<TSource>, List<TDestination>, Func<TDestination>>? Append;
 

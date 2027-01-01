@@ -42,6 +42,11 @@ existing methods only. Record structs are built through their constructor. The g
 constructor call only for shapes it can prove equivalent, and otherwise leaves the pair to the
 runtime with a diagnostic.
 
+Each engine has one planning step: the runtime reads reflection and the generator compiler symbols, so
+they cannot share code. The generator covers a strict subset: one public constructor, every parameter
+fed by a source property of the same type, no mapping attributes or required members. Parity tests
+hold the two together.
+
 **Reverse if**: a single `Map` proves necessary in practice and a relaxed constraint is shown to be
 binary compatible for existing callers.
 

@@ -20,4 +20,8 @@ per pair and gives the reason, for example:
 A reason about a property names it; inside a nested object or list it also names the outer
 property, for example `in 'Child', ...`.
 
+For `Create` with a destination that has no public parameterless constructor, code is generated only
+when there is one public constructor, each parameter has a source property of the same type, and no
+mapping attributes or `required` members are involved.
+
 No action is needed: the mapping works either way.
