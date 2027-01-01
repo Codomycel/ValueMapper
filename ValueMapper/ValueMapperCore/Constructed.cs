@@ -176,13 +176,19 @@ namespace ValueMapperUtility
             CompilerServices.GeneratedMappings.RunDeferred();
             var generated = parameterless == null ? Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Creation) : null;
 
-            // Trimming removes parameter names. Generated construction does not need them
-            if (parameterless == null && type.GetConstructors().Any(c => c.GetParameters().Any(p => p.Name == null)))
+            // Trimming removes parameter names, and native AOT whole constructors, from reflection.
+            // Generated construction needs neither
+            if (parameterless == null)
             {
-                var unnamed = Fail("its constructor parameter names are not available, as after trimming.");
-                return generated == null
-                    ? unnamed
-                    : new ConstructorPlan<TSource, TDestination>(version, generated, null, failure: unnamed.Failure);
+                var constructors = type.GetConstructors();
+                var unnamed = constructors.Any(c => c.GetParameters().Any(p => p.Name == null));
+                if (unnamed || (constructors.Length == 0 && generated != null))
+                {
+                    var failed = Fail("its constructor details are not available, as after trimming.");
+                    return generated == null
+                        ? failed
+                        : new ConstructorPlan<TSource, TDestination>(version, generated, null, failure: failed.Failure);
+                }
             }
 
             var srcProps = GetTypeProperties(typeof(TSource))

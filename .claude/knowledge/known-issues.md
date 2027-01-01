@@ -94,4 +94,5 @@ Performance: keeping shared objects shared in generated object lists costs about
 
 The runtime engine uses reflection and publishing reports IL2104. `tools/verify_package.py` runs a
 trimmed sample (and a native AOT one off Windows). Trimming removes constructor parameter names, so
-`Create` then works only where construction was generated.
+`Create` then works only where construction was generated. Under native AOT `MapList` also throws
+`PlatformNotSupportedException`.
