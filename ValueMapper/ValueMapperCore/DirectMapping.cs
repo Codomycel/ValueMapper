@@ -635,7 +635,7 @@ namespace ValueMapperUtility
         private static Expression Construct(Type type)
         {
             var error = Expression.Parameter(typeof(Exception), "e");
-            var wrap = typeof(TargetInvocationException).GetConstructor(new[] { typeof(Exception) })!;
+            var wrap = WrapFailure;
             return Expression.TryCatch(
                 Expression.New(type),
                 Expression.Catch(error, Expression.Throw(Expression.New(wrap, error), type)));
