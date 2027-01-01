@@ -79,7 +79,9 @@ namespace ValueMapperUtility
 
         // For flat pairs of reference types. Appends every item; a null one gets mapNull's result
         public Action<List<TSource>, List<TDestination>, Func<TDestination>> AppendFromList
-            => _appendFromList ??= _body != null ? ValueMapper.BuildListLoop(_body) : AppendElements;
+            => _appendFromList ??= _body != null
+                ? ValueMapper.BuildListLoop(_body)
+                : Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Append) ?? AppendElements;
 
         private int FillList(TSource[] source, List<TDestination> result)
         {

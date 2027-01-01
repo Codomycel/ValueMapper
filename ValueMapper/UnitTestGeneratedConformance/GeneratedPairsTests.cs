@@ -20,5 +20,22 @@ namespace UnitTestGeneratedConformance
                 .GetField("Map", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
             Assert.Equal(registered, map != null);
         }
+
+        // A flat pair also registers a loop, used by list calls on a List<T>
+        [Fact]
+        public void FlatPairs_AppendToAListThroughTheGeneratedLoop()
+        {
+            var source = new List<Leaf> { new Leaf(), null!, new Leaf() };
+            var result = new List<LeafDto>();
+
+            ValueMapper.MapToExistingList<Leaf, LeafDto>(source, result);
+
+            var loop = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.GeneratedMapping`2")!
+                .MakeGenericType(typeof(Leaf), typeof(LeafDto))
+                .GetField("Append", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
+            Assert.NotNull(loop);
+            Assert.Equal(3, result.Count);
+            Assert.All(result, Assert.NotNull);
+        }
     }
 }
