@@ -157,8 +157,9 @@ namespace ValueMapperUtility.Generator
                 .Append("        internal static ").Append(pair.DestinationName).Append(" Map_").Append(pair.Id).Append('(')
                 .Append(pair.SourceName).Append(" source, global::System.Collections.Generic.ISet<string> ignoredProperties = null)\n        {\n")
                 .Append("            if (ignoredProperties != null");
-            if (pair.HasNested)
-                code.Append(" || !global::ValueMapperUtility.CompilerServices.GeneratedMappings.CanInline(").Append(pair.Depth).Append(')');
+            if (pair.HasNested || pair.HasElements)
+                code.Append(" || !global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
+                    .Append(pair.HasElements ? "CanMapElements(" : "CanInline(").Append(pair.Depth).Append(')');
             code.Append(")\n")
                 .Append("                return global::ValueMapperUtility.ValueMapper.Map<").Append(pair.SourceName).Append(", ")
                 .Append(pair.DestinationName).Append(">(source, ignoredProperties);\n")

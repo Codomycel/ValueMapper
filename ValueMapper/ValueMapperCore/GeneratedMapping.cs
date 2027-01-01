@@ -15,6 +15,7 @@ namespace ValueMapperUtility
         // Written before Map, and read after it
         public static bool Nested;
         public static int Depth;
+        public static bool Elements; // maps a list of objects
         public static bool RunsUserCode; // written once, by Interlocked
     }
 }

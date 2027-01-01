@@ -25,6 +25,7 @@ namespace ValueMapperUtility.Generator
             public int Objects;
             public int Properties;
             public bool CopiesCollections;
+            public readonly HashSet<string> ElementTypes = new HashSet<string>(StringComparer.Ordinal);
             public bool SetsInitOnly;
         }
 
@@ -41,8 +42,12 @@ namespace ValueMapperUtility.Generator
                 source.ToDisplayString(TypeNames.Format),
                 destination.ToDisplayString(TypeNames.Format),
                 new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
-                reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? depth : 0, source.IsReferenceType);
+                reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? AtLeastElementDepth(depth, assignments) : 0, source.IsReferenceType);
         }
+
+        // Elements count one level towards MaxMappingDepth
+        private static int AtLeastElementDepth(int depth, List<Assignment> assignments)
+            => assignments.Any(a => a.Copy?.Kind == CopyKind.Elements) ? Math.Max(depth, 1) : depth;
 
         // Whether constructing the type might run code that fails. Only implicit constructors over
         // initializers that store constants, empty framework collections and objects of the same
@@ -187,6 +192,33 @@ namespace ValueMapperUtility.Generator
                     continue;
                 }
 
+                if (isRoot && Elements(origin.Type, target.Type, compilation, cancellation) is var (item, mappedItem))
+                {
+                    // Each element type once, so that shared instances only need to be found within
+                    // one list, and none that could be the root object
+                    if (!graph.ElementTypes.Add(mappedItem.ToDisplayString(TypeNames.Format)) ||
+                        SymbolEqualityComparer.Default.Equals(mappedItem, destination))
+                        return $"the elements of '{target.Name}' may be shared with another property";
+
+                    var members = new List<Assignment>();
+                    var reason = Analyze(item, mappedItem, compilation, members, new Graph(), out _, cancellation);
+                    if (reason != null)
+                        return reason;
+                    if (members.Any(m => m.Nested != null || m.Copy != null))
+                        return $"the elements of '{target.Name}' hold objects or collections";
+                    if (++graph.Properties > MaxProperties)
+                        return "there are too many properties";
+
+                    graph.CopiesCollections = true;
+                    var itemName = item.ToDisplayString(TypeNames.Format);
+                    var mappedName = mappedItem.ToDisplayString(TypeNames.Format);
+                    assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), null,
+                        copy: new CollectionCopy(CopyKind.Elements, itemName + ", " + mappedName, itemName,
+                            element: new NestedObject(mappedName, new EquatableList<Assignment>(members.ToArray())),
+                            elementCanThrow: CanThrow(mappedItem, 0, cancellation))));
+                    continue;
+                }
+
                 if (IsComplex(origin.Type, cancellation) && IsComplex(target.Type, cancellation))
                 {
                     var from = (INamedTypeSymbol)origin.Type;
@@ -219,6 +251,21 @@ namespace ValueMapperUtility.Generator
             if (isRoot && graph.CopiesCollections && graph.SetsInitOnly)
                 return "a collection is copied into an object with init-only properties";
             return null;
+        }
+
+        // The element types of List<A> to List<B> where both are objects the runtime deep-maps
+        private static (INamedTypeSymbol, INamedTypeSymbol)? Elements(ITypeSymbol from, ITypeSymbol to,
+            Compilation compilation, CancellationToken cancellation)
+        {
+            if (!IsFramework(from, "List", 1) || !IsFramework(to, "List", 1))
+                return null;
+
+            var source = ((INamedTypeSymbol)from).TypeArguments[0];
+            var destination = ((INamedTypeSymbol)to).TypeArguments[0];
+            return IsComplex(source, cancellation) && IsComplex(destination, cancellation) &&
+                   !compilation.HasImplicitConversion(source, destination)
+                ? ((INamedTypeSymbol)source, (INamedTypeSymbol)destination)
+                : null;
         }
 
         // Arrays, lists and dictionaries of built-in values become new ones, as on the runtime.

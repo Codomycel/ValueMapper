@@ -59,13 +59,17 @@ namespace ValueMapperUtility.Generator
         List,
         Array,
         Dictionary,
-        WidenedList
+        WidenedList,
+        Elements // a list of objects
     }
 
     internal sealed class CollectionCopy : IEquatable<CollectionCopy>
     {
-        public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null, bool spans = false)
+        public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null, bool spans = false,
+            NestedObject? element = null, bool elementCanThrow = false)
         {
+            Element = element;
+            ElementCanThrow = elementCanThrow;
             Spans = spans;
             Kind = kind;
             TypeArguments = typeArguments;
@@ -75,13 +79,17 @@ namespace ValueMapperUtility.Generator
 
         public CopyKind Kind { get; }
         public string TypeArguments { get; } // of the new collection
-        public string? SourceElement { get; } // WidenedList only
+        public string? SourceElement { get; } // WidenedList and Elements
         public string? Convert { get; } // WidenedList only
         public bool Spans { get; } // WidenedList only: the target framework can size a list in place
 
+        public NestedObject? Element { get; } // Elements only
+        public bool ElementCanThrow { get; } // its constructor
+
         public bool Equals(CollectionCopy? other)
             => other != null && other.Kind == Kind && other.TypeArguments == TypeArguments &&
-               other.SourceElement == SourceElement && other.Convert == Convert && other.Spans == Spans;
+               other.SourceElement == SourceElement && other.Convert == Convert && other.Spans == Spans &&
+               Equals(other.Element, Element) && other.ElementCanThrow == ElementCanThrow;
 
         public override bool Equals(object? obj) => Equals(obj as CollectionCopy);
 
@@ -154,6 +162,7 @@ namespace ValueMapperUtility.Generator
         public int Depth { get; } // levels of nesting between differing types
         public bool HasNested => Assignments.Any(a => a.Nested != null);
         public bool HasCollections => Assignments.Any(a => a.Copy != null);
+        public bool HasElements => Assignments.Any(a => a.Copy?.Kind == CopyKind.Elements);
         public bool ReferenceSource { get; } // its values can be null
 
         public string Key => SourceName + "|" + DestinationName;

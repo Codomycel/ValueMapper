@@ -13,11 +13,12 @@ namespace ValueMapperUtility.Generator
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        internal static void Register_").Append(pair.Id).Append("()\n        {\n")
                 .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
-                .Append(pair.HasNested ? "RegisterNested<" : pair.HasCollections ? "RegisterWithCollections<" : "Register<")
+                .Append(pair.HasElements ? "RegisterWithElements<" : pair.HasNested ? "RegisterNested<"
+                    : pair.HasCollections ? "RegisterWithCollections<" : "Register<")
                 .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n");
             Body(code, pair, "                ");
             code.Append("            }, ");
-            if (pair.HasNested)
+            if (pair.HasNested || pair.HasElements)
                 code.Append(pair.Depth).Append(", ");
             code.Append("1);\n");
             if (pair.ReferenceSource && !pair.HasNested && !pair.HasCollections)
@@ -106,6 +107,12 @@ namespace ValueMapperUtility.Generator
             code.Append(indent).Append("var ").Append(source).Append(" = source.").Append(assignment.Source).Append(";\n");
             const string generic = "global::System.Collections.Generic.";
 
+            if (copy.Kind == CopyKind.Elements)
+            {
+                Elements(code, assignment.Destination, copy, source, indent, ref locals);
+                return;
+            }
+
             if (copy.Kind != CopyKind.WidenedList)
             {
                 code.Append(indent).Append("d.").Append(assignment.Destination).Append(" = ").Append(source).Append(" == null ? null : ");
@@ -146,6 +153,36 @@ namespace ValueMapperUtility.Generator
                 .Append(indent).Append("            ").Append(add)
                 .Append(indent).Append("}\n")
                 .Append(indent).Append("d.").Append(assignment.Destination).Append(" = ").Append(result).Append(";\n");
+        }
+
+        // The library runs the loop; only the construction of one element is written here
+        private static void Elements(StringBuilder code, string destination, CollectionCopy copy, string source,
+            string indent, ref int locals)
+        {
+            var element = copy.Element!;
+            var item = "e" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var body = indent + "    ";
+            code.Append(indent).Append("d.").Append(destination)
+                .Append(" = global::ValueMapperUtility.CompilerServices.GeneratedMappings.MapElements<")
+                .Append(copy.TypeArguments).Append(">(").Append(source).Append(", static ").Append(item).Append(" =>\n")
+                .Append(indent).Append("{\n");
+            var inner = body;
+            if (copy.ElementCanThrow)
+            {
+                code.Append(body).Append("try\n").Append(body).Append("{\n");
+                inner += "    ";
+            }
+
+            code.Append(inner).Append("return new ").Append(element.TypeName).Append('\n').Append(inner).Append("{\n");
+            Members(code, element.Assignments, item, inner + "    ", ref locals);
+            code.Append(inner).Append("};\n");
+
+            if (copy.ElementCanThrow)
+                code.Append(body).Append("}\n")
+                    .Append(body).Append("catch (global::System.Exception exception)\n").Append(body).Append("{\n")
+                    .Append(body).Append("    throw new global::System.Reflection.TargetInvocationException(exception);\n")
+                    .Append(body).Append("}\n");
+            code.Append(indent).Append("});\n");
         }
 
         private static void Value(StringBuilder code, Assignment assignment, string source, string indent, ref int locals)

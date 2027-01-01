@@ -54,7 +54,8 @@ namespace ValueMapperUtility
             Map = null;
             _direct = new DirectMapper<TSource, TDestination>(generated,
                 GeneratedMapping<TSource, TDestination>.Nested, GeneratedMapping<TSource, TDestination>.Depth,
-                GeneratedMapping<TSource, TDestination>.RunsUserCode, version);
+                GeneratedMapping<TSource, TDestination>.RunsUserCode, version,
+                GeneratedMapping<TSource, TDestination>.Elements);
             Volatile.Write(ref _uses, int.MinValue);
             _isGenerated = true;
             return true;
@@ -229,8 +230,6 @@ namespace ValueMapperUtility
         // Cycle guard for collection elements (per thread, so parallel MapList items are
         // independent): the (source, destination type) pairs on the current mapping path, and
         // the objects already mapped by the current root operation.
-        [ThreadStatic]
-        private static List<(object? Source, Type Destination)>? _mappingPath;
         [ThreadStatic]
         private static Dictionary<Type, Dictionary<object, object>>? _mappedObjects;
         // Emptied tracking dictionaries kept for the thread's next operation
@@ -760,7 +759,7 @@ namespace ValueMapperUtility
 
             return (src, dest, ignored) =>
             {
-                var path = _mappingPath ??= new List<(object? Source, Type Destination)>();
+                var path = Nesting.MappingPath ??= new List<(object? Source, Type Destination)>();
                 path.Add((src, typeof(TDestination)));
                 try
                 {
@@ -781,9 +780,9 @@ namespace ValueMapperUtility
         private static bool TryResolveMapped(object source, Type destinationType, out object? destination)
         {
             destination = null;
-            if (_mappingPath != null)
+            if (Nesting.MappingPath != null)
             {
-                foreach (var entry in _mappingPath)
+                foreach (var entry in Nesting.MappingPath)
                 {
                     if (ReferenceEquals(entry.Source, source) && entry.Destination == destinationType)
                         return true;
@@ -812,7 +811,7 @@ namespace ValueMapperUtility
         private static void RememberMapped(object source, Type destinationType, object destination)
         {
             // Only meaningful below a tracked root, which also releases the references
-            if (_mappingPath == null || _mappingPath.Count == 0)
+            if (Nesting.MappingPath == null || Nesting.MappingPath.Count == 0)
                 return;
 
             if (_mappedObjects == null)
