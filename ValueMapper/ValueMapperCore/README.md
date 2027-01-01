@@ -35,6 +35,19 @@ public class CustomerDto
 - Enum, string, number, `Guid`, `TimeSpan` and nullable conversions
 - Existing destination objects (`MapToExisting`, `MapToExistingList`)
 
+## Records and immutable types
+
+Not in a published release yet. `Create` and `CreateList` need no parameterless constructor:
+
+```csharp
+public record PersonDto(int Id, string Name);
+
+PersonDto dto = ValueMapper.Create<Person, PersonDto>(person);
+```
+
+The constructor with the most parameters matched by source properties is used, unmatched
+parameters need a default value, and remaining writable properties are assigned afterwards.
+
 ## Not supported
 
 Flattening, constructor or record-constructor mapping, custom value resolvers and a

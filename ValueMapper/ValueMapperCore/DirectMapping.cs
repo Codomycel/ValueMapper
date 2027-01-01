@@ -298,7 +298,7 @@ namespace ValueMapperUtility
                     if (HoldsBuiltInValues(propSrc) && HoldsBuiltInValues(propDst))
                     {
                         var copy = BuildWideningListCopy(source, destination, src, dst)
-                            ?? BuildAssignment(source, destination, src, dst);
+                            ?? BuildAssignment(source, src, dst.PropertyType, Setter(destination, dst));
                         if (copy != null)
                             statements.Add(copy);
                         continue;
@@ -378,7 +378,7 @@ namespace ValueMapperUtility
                     continue;
                 }
 
-                var assignment = BuildAssignment(source, destination, src, dst);
+                var assignment = BuildAssignment(source, src, dst.PropertyType, Setter(destination, dst));
                 if (assignment == null)
                     continue;
 
