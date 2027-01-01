@@ -94,7 +94,13 @@ is the Roslyn 4.12 build that also intercepts `Map` calls.
 
 Arrays, lists and dictionaries of built-in values are copied by generated code on the root object,
 each under its own guard as on the runtime; `RegisterWithCollections` tells the runtime that
-enumeration may run user code. Lists of objects are not generated.
+enumeration may run user code. Lists of flat objects on the root are generated too (see the table).
+
+Conversions generated: numeric widening, text to number, number and enum to text, `Guid` and
+`TimeSpan` to text. Anything not listed in `Analysis.cs` falls back to the runtime.
+
+The generator ships inside the `ValueMapper` package (both analyzer builds, `buildTransitive`
+props); `ValueMapperGeneration=false` turns it off. No published release contains it yet.
 
 ## Caches
 

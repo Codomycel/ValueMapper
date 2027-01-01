@@ -115,6 +115,13 @@ Against 1.2.7, 1.3.0 is faster in 10 of 12 comparable scenarios, slower in 1 and
 
 <!-- perf:end -->
 
+## Source generator (in development)
+
+The main branch includes a source generator that creates mappings at build time for the pairs it
+can reproduce exactly; everything else is mapped at run time, as before. No code changes are
+needed, and `<ValueMapperGeneration>false</ValueMapperGeneration>` switches it off. It is not
+part of any published release yet.
+
 ## Building
 
 ```shell
