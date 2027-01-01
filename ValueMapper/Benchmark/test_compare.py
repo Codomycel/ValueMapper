@@ -1,7 +1,10 @@
 """python -m unittest discover -s ValueMapper/Benchmark"""
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from compare import compare, futile
+from compare import compare, futile, load
 from run import invocations
 
 
@@ -29,6 +32,20 @@ class CompareTests(unittest.TestCase):
 
     def test_nothing_measured_is_not_futile(self):
         self.assertFalse(futile({}, 0.05))
+
+
+class LoadTests(unittest.TestCase):
+    def test_reads_a_benchmark_without_a_memory_diagnoser(self):
+        report = {"HostEnvironmentInfo": {}, "Benchmarks": [{
+            "Type": "ColdUnseenBenchmarks", "Method": "ValueMapper",
+            "Statistics": {"Mean": 5.0, "Median": 5.0, "StandardDeviation": 0, "StandardError": 0,
+                           "ConfidenceInterval": {"Margin": 0}, "N": 15}}]}
+        with tempfile.TemporaryDirectory() as out:
+            run = Path(out) / "runtime-run1"
+            (run / "results").mkdir(parents=True)
+            (run / "results" / "x-report-full-compressed.json").write_text(json.dumps(report))
+            (run / "done").touch()
+            self.assertEqual({1: {("ColdUnseen", "ValueMapper"): 5.0}}, load(Path(out), "runtime"))
 
 
 class InvocationTests(unittest.TestCase):

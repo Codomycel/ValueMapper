@@ -46,6 +46,7 @@ public class UnseenBenchmarks
 }
 
 [SimpleJob(RunStrategy.ColdStart, launchCount: 15, iterationCount: 1, invocationCount: 1)]
+[MemoryDiagnoser]
 public class ColdUnseenBenchmarks
 {
     private readonly UnseenSource _source = Dispatch.Source();
