@@ -29,7 +29,7 @@ namespace ValueMapperUtility.CompilerServices
         /// </remarks>
         public static void Register<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
             where TDestination : new()
-            => Keep(map, false, 0, false, contractVersion);
+            => Keep(map, false, 0, false, false, contractVersion);
 
         /// <summary>
         /// Like <see cref="Register{TSource,TDestination}"/>, for a mapping that constructs nested objects.
@@ -42,7 +42,7 @@ namespace ValueMapperUtility.CompilerServices
         /// <remarks>The mapping is used only where <see cref="CanInline"/> allows it.</remarks>
         public static void RegisterNested<TSource, TDestination>(Func<TSource, TDestination> map, int depth, int contractVersion)
             where TDestination : new()
-            => Keep(map, true, depth, true, contractVersion);
+            => Keep(map, true, depth, true, false, contractVersion);
 
         /// <summary>
         /// Like <see cref="Register{TSource,TDestination}"/>, for a mapping that copies collections, whose
@@ -54,7 +54,7 @@ namespace ValueMapperUtility.CompilerServices
         /// <param name="contractVersion">The contract the code was generated for.</param>
         public static void RegisterWithCollections<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
             where TDestination : new()
-            => Keep(map, false, 0, true, contractVersion);
+            => Keep(map, false, 0, true, false, contractVersion);
 
         /// <summary>
         /// Registers the loop that appends a list's items for a flat pair, used with the mapping
@@ -81,7 +81,42 @@ namespace ValueMapperUtility.CompilerServices
         /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
         public static bool CanInline(int depth) => Nesting.Allows(depth);
 
-        private static void Keep<TSource, TDestination>(Func<TSource, TDestination> map, bool nested, int depth, bool userCode, int contractVersion)
+        /// <summary>
+        /// Like <see cref="RegisterNested{TSource,TDestination}"/>, for a mapping that maps lists of
+        /// objects with <see cref="MapElements{TSource,TDestination}"/>.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <param name="map">The generated mapping.</param>
+        /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        /// <remarks>The mapping is used only where <see cref="CanMapElements"/> allows it.</remarks>
+        public static void RegisterWithElements<TSource, TDestination>(Func<TSource, TDestination> map, int depth, int contractVersion)
+            where TDestination : new()
+            => Keep(map, true, depth, true, true, contractVersion);
+
+        /// <summary>
+        /// Whether a mapping with lists of objects may run directly on the calling thread: as
+        /// <see cref="CanInline"/>, and not within another mapping that tracks its objects.
+        /// </summary>
+        /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
+        /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
+        public static bool CanMapElements(int depth) => Nesting.Allows(depth) && Nesting.IsRootOperation;
+
+        /// <summary>
+        /// Maps the objects of a list into a new one, as the runtime does.
+        /// </summary>
+        /// <typeparam name="TSource">Element type to read from.</typeparam>
+        /// <typeparam name="TDestination">Element type to create.</typeparam>
+        /// <param name="source">The list, which may be <see langword="null"/>.</param>
+        /// <param name="map">Creates the destination for one element that is not <see langword="null"/>.</param>
+        /// <returns>A new list, empty for a missing source.</returns>
+        public static List<TDestination> MapElements<TSource, TDestination>(List<TSource>? source, Func<TSource, TDestination> map)
+            where TSource : class
+            where TDestination : class, new()
+            => ValueMapper.MapGeneratedElements(source, map);
+
+        private static void Keep<TSource, TDestination>(Func<TSource, TDestination> map, bool nested, int depth, bool userCode, bool elements, int contractVersion)
             where TDestination : new()
         {
             if (map == null || contractVersion != ContractVersion)
@@ -94,6 +129,7 @@ namespace ValueMapperUtility.CompilerServices
                     return;
                 GeneratedMapping<TSource, TDestination>.Nested = nested;
                 GeneratedMapping<TSource, TDestination>.Depth = depth;
+                GeneratedMapping<TSource, TDestination>.Elements = elements;
                 GeneratedMapping<TSource, TDestination>.RunsUserCode = userCode;
                 Volatile.Write(ref GeneratedMapping<TSource, TDestination>.Map, map);
             }

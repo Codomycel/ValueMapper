@@ -73,6 +73,7 @@ decisions: `design/generator-architecture.md`.
 | `Map`, `TryMap`, `Map` with `afterMap` | generated |
 | `MapList`, `MapToArray`, `MapToExistingList` | generated; flat pairs run as one loop with the runtime's parallel thresholds |
 | `MapToExistingList` of a `List<T>`, flat pair | generated loop (`RegisterList`), so no delegate call per item |
+| List property of flat objects on the root | generated element constructor, library loop (`MapElements`); a list subclass and calls inside a tracked mapping use the runtime |
 | Nested objects and collection elements of runtime mappings | generated for that pair |
 | `PreWarmMapping` | nothing is compiled |
 | Any call with an ignored set, `MapToExisting` | runtime (first tier built on first such call) |

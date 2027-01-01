@@ -46,9 +46,11 @@ namespace ValueMapperUtility
 
         // Unless the registration says otherwise, a generated mapping's copies cannot fail, so only
         // the root constructor can run user code
-        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, bool runsUserCode, int version)
+        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, bool runsUserCode, int version,
+            bool hasElements)
         {
             Map = map;
+            HasElements = hasElements;
             HasNested = hasNested;
             Depth = depth;
             Version = version;
@@ -139,9 +141,7 @@ namespace ValueMapperUtility
         internal static bool CanRunInlined(int depth)
             => Nesting.Allows(depth);
 
-        // Lists of objects share instances across one root operation, which the compiled
-        // delegate can only honour when nothing has been tracked before it
-        internal static bool IsRootOperation => _mappingPath == null || _mappingPath.Count == 0;
+        internal static bool IsRootOperation => Nesting.IsRootOperation;
 
         // Returns null when the pair is not eligible.
         internal static DirectMapper<TSource, TDestination>? BuildDirect<TSource, TDestination>(int version)
@@ -617,7 +617,7 @@ namespace ValueMapperUtility
         // CopyListWithConvert as a tracked root would run it
         private static List<TDst> CopyTracked<TSrc, TDst>(IEnumerable<TSrc> source) where TDst : new()
         {
-            var path = _mappingPath ??= new List<(object? Source, Type Destination)>();
+            var path = Nesting.MappingPath ??= new List<(object? Source, Type Destination)>();
             path.Add((null, typeof(List<TDst>)));
             try
             {
