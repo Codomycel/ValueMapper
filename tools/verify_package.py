@@ -3,7 +3,9 @@
 Checks the package layout and that it holds nothing sensitive; that the generator runs with no
 configuration on .NET 6, 8 and 10, beside the SDK's own generators; that runtime-only mode switches
 it off; that no dependency or Roslyn assembly reaches the consumer; and that upgrading from the
-published release and removing the package both leave a clean build. Nothing is published.
+published release and removing the package both leave a clean build. It also runs the documentation
+examples against the package with and without generation, an application of several projects, and
+incremental builds after member changes. Nothing is published.
 
     python tools/verify_package.py
 """
@@ -159,6 +161,12 @@ def main():
 
         upgrade_and_remove(work, environment)
         print("upgrade and removal: ok")
+        examples(work, environment)
+        print("examples: ok")
+        several_projects(work, environment)
+        print("several projects: ok")
+        incremental_builds(work, environment)
+        print("incremental builds: ok")
 
 
 def upgrade_and_remove(work, environment):
@@ -183,6 +191,133 @@ def upgrade_and_remove(work, environment):
         check(output == "5 6", f"{version}: unexpected output {output!r}")
     output = build_and_run('System.Console.WriteLine("removed");', None)
     check(output == "removed", f"after removal: unexpected output {output!r}")
+
+
+def project(directory, files, framework="net8.0", executable=False, references=(), package=True, extra=""):
+    """Writes a project that treats warnings as errors; returns its folder."""
+    directory.mkdir(parents=True, exist_ok=True)
+    items = "".join(f'<ProjectReference Include="../{r}/{r}.csproj" />' for r in references)
+    if package:
+        items += f'<PackageReference Include="ValueMapper" Version="{VERSION}" />'
+    targets = "TargetFrameworks" if ";" in framework else "TargetFramework"
+    output = "<OutputType>Exe</OutputType>" if executable else ""
+    (directory / f"{directory.name}.csproj").write_text(
+        f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>{output}<{targets}>{framework}</{targets}>'
+        "<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>"
+        "<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>"
+        "<CompilerGeneratedFilesOutputPath>obj/emitted</CompilerGeneratedFilesOutputPath>"
+        f"<TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>{extra}<ItemGroup>{items}</ItemGroup></Project>",
+        encoding="utf-8")
+    for name, text in files.items():
+        (directory / name).write_text(text, encoding="utf-8")
+    return directory
+
+
+def build_and_output(directory, environment, framework="net8.0", arguments=()):
+    run(["dotnet", "build", "-c", "Release", "-p:UseSharedCompilation=false", *arguments], directory, environment)
+    return run(["dotnet", directory / "bin" / "Release" / framework / f"{directory.name}.dll"], directory,
+               dict(environment, DOTNET_ROLL_FORWARD="Major")).strip()
+
+
+def generates(directory):
+    return any((directory / "obj" / "emitted").rglob("*.Initializer.g.cs"))
+
+
+def examples(work, environment):
+    """The documentation examples as a package consumer: same output with and without generation."""
+    source = ROOT / "ValueMapper" / "Examples"
+    outputs = []
+    for name, arguments in (("generated", []), ("plain", ["-p:ValueMapperGeneration=false"])):
+        directory = project(work / f"examples-{name}" / "Examples", {}, executable=True,
+                            extra='<ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /></ItemGroup>')
+        for file in source.glob("*.cs"):
+            shutil.copy(file, directory)
+        shutil.copytree(source / "Expected", directory / "Expected")
+        outputs.append(build_and_output(directory, environment, arguments=arguments))
+        check(generates(directory) == (name == "generated"), f"examples-{name}: generation did not match the mode")
+    check(outputs[0] == outputs[1], f"examples differ with generation:\n{outputs[0]}\n---\n{outputs[1]}")
+
+
+SHARED = """using System.Runtime.CompilerServices;
+[assembly: InternalsVisibleTo("First")]
+[assembly: InternalsVisibleTo("Second")]
+namespace Shared
+{
+    public class Source { public int Value { get; set; } }
+    public class Target { public int Value { get; set; } }
+    internal class Hidden { public int Value { get; set; } }
+    internal class HiddenTarget { public int Value { get; set; } }
+}
+"""
+
+# Both libraries map the same pairs, so each registers them
+LIBRARY = """using Shared;
+using ValueMapperUtility;
+namespace {name};
+public static class Maps
+{
+    public static string Run()
+    {
+        var source = new Source { Value = 3 };
+        return $"{ValueMapper.Map<Source, Target>(source).Value} "
+            + $"{ValueMapper.Map<Hidden, HiddenTarget>(new Hidden { Value = 4 }).Value} "
+            + $"{ValueMapper.MapList<Source, Target>(new[] { source })[0].Value}";
+    }
+}
+"""
+
+APPLICATION = """if (args.Length > 0)
+    System.Console.WriteLine(Second.Maps.Run() + "," + First.Maps.Run());
+else
+    System.Console.WriteLine(First.Maps.Run() + "," + Second.Maps.Run());
+"""
+
+
+def several_projects(work, environment):
+    """Internal types, InternalsVisibleTo, a shared library, transitive references and multi-targeting."""
+    root = work / "solution"
+    project(root / "Shared", {"Types.cs": SHARED}, framework="net6.0", package=False)
+    for name, framework in (("First", "net6.0;net8.0"), ("Second", "net6.0")):
+        project(root / name, {"Maps.cs": LIBRARY.replace("{name}", name)}, framework=framework,
+                references=["Shared"])
+    # The package reaches the application only through the libraries
+    for framework in ("net6.0", "net8.0"):
+        application = project(root / f"App{framework[3]}", {"Program.cs": APPLICATION}, framework=framework,
+                              executable=True, references=["First", "Second"], package=False)
+        output = build_and_output(application, environment, framework)
+        reverse = run(["dotnet", application / "bin" / "Release" / framework / f"{application.name}.dll", "reverse"],
+                      application, dict(environment, DOTNET_ROLL_FORWARD="Major")).strip()
+        check(output == reverse == "3 4 3,3 4 3", f"several projects on {framework}: {output!r} {reverse!r}")
+    for name in ("First", "Second"):
+        check(generates(root / name), f"several projects: nothing was generated in {name}")
+
+
+def incremental_builds(work, environment):
+    """Member changes, in the application and in a referenced library, reach the next build."""
+    root = work / "incremental"
+    library = project(root / "Library", {}, package=False)
+    application = project(root / "Application", {"Program.cs": """using ValueMapperUtility;
+var target = ValueMapper.Map<Source, Target>(new Source());
+System.Console.WriteLine(string.Join(" ", typeof(Target).GetProperties().OrderBy(p => p.Name)
+    .Select(p => $"{p.Name}={p.GetValue(target)}")));
+"""}, executable=True, references=["Library"])
+
+    def step(label, source, target, expected):
+        (library / "Source.cs").write_text("public class Source {" + source + "}", encoding="utf-8")
+        (application / "Target.cs").write_text("public class Target {" + target + "}", encoding="utf-8")
+        output = build_and_output(application, environment)
+        check(output == expected, f"incremental build after {label}: {output!r}, expected {expected!r}")
+        check(generates(application), f"incremental build after {label}: nothing was generated")
+
+    a, b = "public int A { get; set; } = 1;", "public int B { get; set; } = 2;"
+    plain_a, plain_b = "public int A { get; set; }", "public int B { get; set; }"
+    step("the first build", a, plain_a, "A=1")
+    step("adding a member", a + b, plain_a + plain_b, "A=1 B=2")
+    step("renaming one", a + "public int C { get; set; } = 3;", plain_a + "public int C { get; set; }", "A=1 C=3")
+    step("retyping one", a.replace("int", "long") + b, plain_a.replace("int", "long") + plain_b, "A=1 B=2")
+    step("deleting one", a, plain_a, "A=1")
+    # Only the referenced library changes
+    step("a library change", "public int A { get; set; } = 5;", plain_a, "A=5")
 
 
 if __name__ == "__main__":
