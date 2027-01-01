@@ -18,5 +18,7 @@
   href: architecture.md
 - name: Known limitations
   href: limitations.md
+- name: Source generator and fallback
+  href: source-generator.md
 - name: Generator diagnostics
   href: diagnostics.md

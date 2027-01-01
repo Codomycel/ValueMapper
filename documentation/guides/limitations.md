@@ -3,10 +3,12 @@
 ## Not supported
 
 - Flattening (`Customer.Name` to `CustomerName`)
-- Constructor parameters, positional records, interfaces or abstract types as destinations
+- Constructor parameters and positional records as destinations (the next, unreleased version adds
+  `Create` and `CreateList` for them)
+- Interfaces or abstract types as destinations, and polymorphic mapping
 - A configuration API, value resolvers and conditional mapping
 - `IQueryable` projection
-- Trimming and Native AOT have not been verified
+- Trimming and Native AOT are not supported ([details](source-generator.md#limits))
 
 ## Behaviour to know about
 

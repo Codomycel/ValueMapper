@@ -7,5 +7,6 @@
 3. `MapList` and `MapToArray` use up to 8 threads for large inputs. `MapList` stays on one thread
    below 1,500 items for simple pairs where that is faster.
 
-There is no code generation at build time and no configuration step, so the first call for each
-pair pays for compilation.
+Version 1.3.0 has no code generation at build time and no configuration step, so the first call for
+each pair pays for compilation. The next version adds a [source generator](source-generator.md) that
+does this work at build time for eligible pairs.

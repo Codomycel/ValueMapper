@@ -6,6 +6,8 @@
   href: map-same-type.md
 - name: Map with afterMap
   href: map-after.md
+- name: Create and CreateList
+  href: create.md
 - name: TryMap
   href: try-map.md
 - name: MapToExisting

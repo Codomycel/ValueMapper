@@ -4,6 +4,8 @@ The source generator is in development and is not part of a published package ye
 mappings at build time for pairs it can reproduce exactly; every other pair is mapped at run time,
 as before. Nothing needs to change in your code.
 
+`VMG001` is the only diagnostic.
+
 ## VMG001: pair is mapped at run time
 
 Informational: it never fails a build, also with warnings treated as errors. It is reported once
@@ -25,3 +27,22 @@ when there is one public constructor, each parameter has a source property of th
 mapping attributes or `required` members are involved.
 
 No action is needed: the mapping works either way.
+
+**Cause**: something about the pair could make generated code behave differently. **Fix**, if you
+want the pair generated: change what the reason names, for example make the property an
+auto-property with a public getter and setter, or give it the same type on both sides.
+
+This pair reports VMG001, because `Name` runs code of yours:
+
+```csharp
+public class Customer { public string Name { get; set; } = ""; }
+
+public class CustomerDto
+{
+    private string _name = "";
+    public string Name { get => _name; set => _name = value.Trim(); }
+}
+
+// ...
+var dto = ValueMapper.Map<Customer, CustomerDto>(customer);
+```
