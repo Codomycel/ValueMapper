@@ -50,6 +50,8 @@ namespace UnitTestGeneratedConformance
         [InlineData(typeof(CrateSource), typeof(CrateTarget))]
         public void PairsWithObjectLists_AreRegistered(Type source, Type destination)
         {
+            typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.CompilerServices.GeneratedMappings")!
+                .GetMethod("RunDeferred", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
             var registration = typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.GeneratedMapping`2")!
                 .MakeGenericType(source, destination);
 

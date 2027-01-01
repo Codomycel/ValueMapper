@@ -76,6 +76,9 @@ decisions: `design/generator-architecture.md`.
 | List property of flat objects on the root | generated element constructor, library loop (`MapElements`); a list subclass and calls inside a tracked mapping use the runtime |
 | Nested objects and collection elements of runtime mappings | generated for that pair |
 | `PreWarmMapping` | nothing is compiled |
+
+Registrations are deferred: the module initializer calls `RegisterLater`, and the first
+`StaticMapper<,>` to need a mapping runs them. Intercepted `Map` calls never run them.
 | Any call with an ignored set, `MapToExisting` | runtime (first tier built on first such call) |
 
 A hot runtime graph (second tier) inlines its own copy of nested pairs rather than calling their

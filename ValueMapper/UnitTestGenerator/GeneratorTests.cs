@@ -103,10 +103,14 @@ namespace Demo
     }
 }";
 
-        private static bool IsRegistered(Type source, Type destination) =>
-            typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.GeneratedMapping`2")!
+        private static bool IsRegistered(Type source, Type destination)
+        {
+            typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.CompilerServices.GeneratedMappings")!
+                .GetMethod("RunDeferred", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+            return typeof(ValueMapper).Assembly.GetType("ValueMapperUtility.GeneratedMapping`2")!
                 .MakeGenericType(source, destination)
                 .GetField("Map", BindingFlags.Public | BindingFlags.Static)!.GetValue(null) != null;
+        }
 
         [Fact]
         public void FlatPairs_AreGeneratedWarningFreeAndMatchTheRuntime()
