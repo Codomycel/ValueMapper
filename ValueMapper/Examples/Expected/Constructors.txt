@@ -1,0 +1,5 @@
+PersonRecord { Name = Ada, Age = 36 }
+Ada Guest London
+Ada, Bob
+mapped: Name, City
+unmapped: Title

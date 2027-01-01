@@ -68,6 +68,29 @@ public static class Program
             Assert.Null(Registered(runtime, "Person"));
         }
 
+        // The example of documentation/guides/diagnostics.md
+        [Fact]
+        public void TheDocumentedDiagnosticExample_ReportsVMG001()
+        {
+            var (_, result) = Generate(Compile("""
+                using ValueMapperUtility;
+                public class Customer { public string Name { get; set; } = ""; }
+                public class CustomerDto
+                {
+                    private string _name = "";
+                    public string Name { get => _name; set => _name = value.Trim(); }
+                }
+                public static class Program
+                {
+                    public static void Run(Customer customer) { var dto = ValueMapper.Map<Customer, CustomerDto>(customer); }
+                }
+                """));
+
+            var diagnostic = Assert.Single(result.Diagnostics);
+            Assert.Equal("VMG001", diagnostic.Id);
+            Assert.Contains("'Name' is not an auto-property", diagnostic.GetMessage());
+        }
+
         [Theory]
         [InlineData("public record D(int A, int B = 2);", "'B'")]
         [InlineData("public record D(long A);", "'A'")]

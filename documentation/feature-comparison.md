@@ -40,6 +40,10 @@ package or tool) · **No** · **Unverified**
 
 ## Notes
 
+- The next version, not released, adds constructor mapping for records and get-only classes
+  (`Create`), and build-time generation for eligible pairs. The table describes 1.3.0. Flattening,
+  projection, polymorphism, converters, Native AOT and trimming remain gaps.
+
 - ValueMapper's scope is deliberately small. If you need flattening, projection, constructor
   mapping or custom converters, one of the other libraries fits better.
 - AutoMapper 15 and later has a free community licence with eligibility limits; check
