@@ -50,7 +50,7 @@ namespace UnitTestGeneratedConformance
                 When = value == null ? null : new DateTime(2020, 1, 1)
             };
 
-            AssertParity<NullableSource, NullableTarget>(source, generated: true);
+            AssertParity(source, ValueMapper.Map<NullableSource, NullableTarget>(source), generated: true);
         }
 
         [Theory]
@@ -59,17 +59,21 @@ namespace UnitTestGeneratedConformance
         [InlineData(-3)]
         public void UnwrappingAndConvertedNullables_MatchTheRuntime(int? value)
         {
-            AssertParity<Unwrapped, UnwrappedDto>(new Unwrapped { Value = value }, generated: false);
-            AssertParity<Unwrapped, UnwrappedWide>(new Unwrapped { Value = value }, generated: false);
-            AssertParity<Narrow, WideDto>(new Narrow { Value = value ?? 1 }, generated: false);
-            AssertParity<NarrowMaybe, WideMaybeDto>(new NarrowMaybe { Value = value }, generated: false);
-            AssertParity<Unwrapped, TextDto>(new Unwrapped { Value = value }, generated: false);
+            var unwrapped = new Unwrapped { Value = value };
+            var narrow = new Narrow { Value = value ?? 1 };
+            var maybe = new NarrowMaybe { Value = value };
+
+            AssertParity(unwrapped, ValueMapper.Map<Unwrapped, UnwrappedDto>(unwrapped), generated: false);
+            AssertParity(unwrapped, ValueMapper.Map<Unwrapped, UnwrappedWide>(unwrapped), generated: false);
+            AssertParity(narrow, ValueMapper.Map<Narrow, WideDto>(narrow), generated: false);
+            AssertParity(maybe, ValueMapper.Map<NarrowMaybe, WideMaybeDto>(maybe), generated: false);
+            AssertParity(unwrapped, ValueMapper.Map<Unwrapped, TextDto>(unwrapped), generated: false);
         }
 
-        private static void AssertParity<TSource, TDestination>(TSource source, bool generated)
+        // Map is called by the tests themselves: the generator registers only pairs it can see
+        private static void AssertParity<TSource, TDestination>(TSource source, TDestination actual, bool generated)
             where TDestination : new()
         {
-            var actual = ValueMapper.Map<TSource, TDestination>(source);
             var expected = ValueMapper.Map<TSource, TDestination>(source, new HashSet<string>());
 
             foreach (var property in typeof(TDestination).GetProperties())
