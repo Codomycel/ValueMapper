@@ -2,15 +2,20 @@
 
     python report.py collect <runs-dir>   # BenchmarkDotNet JSON -> documentation/benchmarks/dataset.json
     python report.py render               # dataset.json -> reports, charts and the README summary
+    python report.py baseline <runs-dir>  # run.py v127 and v130 runs -> documentation/benchmarks/baseline.json
 
 <runs-dir> holds current-run1..N and v127-run1..N (--artifacts directories) and commit.txt.
 """
 import glob
 import json
 import math
+import os
+import platform
 import statistics
 import sys
 from pathlib import Path
+
+from stats import verdict
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "documentation" / "benchmarks"
@@ -114,6 +119,46 @@ def collect(runs_dir):
     print(f"{len(dataset['results'])} results -> {DATASET}")
 
 
+def hardware():
+    """What BenchmarkDotNet may report as unknown."""
+    name = platform.processor()
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+            name = winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+    elif Path("/proc/cpuinfo").exists():
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                name = line.split(":", 1)[1].strip()
+                break
+    return {"ProcessorName": name, "LogicalCoreCount": os.cpu_count()}
+
+
+def baseline(runs_dir):
+    """Freezes the published releases' figures with the environment they were measured in."""
+    runs_dir = Path(runs_dir)
+    dataset = {"commit": (runs_dir / "commit.txt").read_text().strip(), "results": []}
+    for suite in ("v127", "v130"):
+        runs = []
+        for directory in sorted(runs_dir.glob(f"{suite}-run*")):
+            rows, host = read_run(directory)
+            runs.append(rows)
+            dataset["host"] = {**host, **hardware()}
+        if len(runs) < 5 or any(run.keys() != runs[0].keys() for run in runs):
+            raise SystemExit(f"{suite}: need 5 complete runs of the same benchmarks, found {len(runs)}")
+        for scenario, method in sorted(runs[0]):
+            each = [run[(scenario, method)] for run in runs]
+            dataset["results"].append({
+                "suite": suite, "scenario": scenario, "method": method,
+                "mean": statistics.fmean(r["mean"] for r in each),
+                "bytes": statistics.fmean(r["bytes"] for r in each),
+                "runs": [r["mean"] for r in each],
+            })
+    target = OUT / "baseline.json"
+    target.write_text(json.dumps(dataset, indent=1), encoding="utf-8")
+    print(f"{len(dataset['results'])} results -> {target}")
+
+
 def time(ns):
     for limit, unit, scale in ((1e3, "ns", 1), (1e6, "µs", 1e3), (math.inf, "ms", 1e6)):
         if ns < limit:
@@ -146,12 +191,15 @@ class Data:
         return self.index.get((suite, scenario, method))
 
     def ranked(self, scenario, field="mean"):
-        """[(position, library, row)]; a position is shared when the three-run range overlaps that of the first library holding it."""
+        """[(position, library, row)]; a position is shared only when equivalence with its first holder is shown (stats.py)."""
         rows = sorted(((lib, self.get(scenario, lib)) for lib in LIBRARIES), key=lambda x: x[1][field])
         result, leader = [], None
         for i, (lib, row) in enumerate(rows):
             if leader is not None:
-                tied = row["low"] <= leader["high"] if field == "mean" else round(row[field]) == round(leader[field])
+                if field == "mean":
+                    tied = verdict([r["mean"] for r in row["runs"]], [r["mean"] for r in leader["runs"]]) == "equivalent"
+                else:
+                    tied = round(row[field]) == round(leader[field])
             if leader is not None and tied:
                 position = result[-1][0]
             else:
@@ -232,7 +280,8 @@ def history_rows(d):
 
 def change(old, new):
     """Plain wording for a time change."""
-    if new["low"] <= old["high"] and old["low"] <= new["high"]:
+    means = [[r["mean"] for r in row["runs"]] for row in (new, old)]
+    if verdict(*means) in ("equivalent", "inconclusive"):
         return "no clear change"
     ratio = old["mean"] / new["mean"]
     return f"{ratio:.1f}× faster" if ratio >= 1 else f"{1 / ratio:.1f}× slower"
@@ -277,8 +326,14 @@ def ranking_table(d):
         winners = [lib for p, lib, _ in ranked if p == 1]
         best = ranked[0][2]
         ratio = mine["mean"] / best["mean"]
-        gap = ("fastest" if ranked[0][1] == "ValueMapper" else "within run variation" if "ValueMapper" in winners else
-               f"{ratio:.0f}× as long" if ratio >= 2 else f"{(ratio - 1) * 100:.0f}% longer")
+        # "Fastest" only when the runs show it against the next one
+        other = ranked[1][2] if ranked[0][1] == "ValueMapper" else best
+        outcome = verdict([r["mean"] for r in mine["runs"]], [r["mean"] for r in other["runs"]])
+        longer = f"{ratio:.0f}× as long" if ratio >= 2 else f"{(ratio - 1) * 100:.0f}% longer"
+        gap = ("equivalent" if outcome == "equivalent" else
+               "fastest" if outcome == "faster" else
+               "lowest mean, not conclusive" if ranked[0][1] == "ValueMapper" else
+               f"{longer}, not conclusive" if outcome == "inconclusive" else longer)
         rows.append([SCENARIOS[s][0], " / ".join(winners), place(*d.position(s)), gap,
                      place(*d.position(s, "bytes")) if has_memory(s) else "not measured"])
     return table(["Scenario", "Fastest library", "ValueMapper speed", "Gap to fastest", "ValueMapper memory"], rows)
@@ -328,7 +383,7 @@ def summary(d):
             "## ValueMapper's place in each scenario",
             "",
             ranking_table(d),
-            "A position is shared (joint) when a library's three runs overlap those of the leader of that position. Bulk figures for "
+            "A position is shared (joint) only when the runs show the library is within 3% of the leader of that position. Bulk figures for "
             "ValueMapper use several processor cores for large lists; the others use one.",
             "",
             "## Improvement over version 1.2.7",
@@ -371,7 +426,8 @@ def technical(d):
             "- Outputs are checked against hand-written code before timing; a mapper must not share mutable "
             "objects with the source.",
             "- Figures below are the mean of the three run means. The range is the lowest and highest run "
-            "mean. A position is shared when a range overlaps that of the first library in it; memory positions when byte counts are equal.",
+            "mean. A time position is shared only when the 90% confidence interval of the per-run ratio to its first library "
+            "lies within 3% (`ValueMapper/Benchmark/stats.py`); memory positions when byte counts are equal.",
             "- 1.2.7 is measured by `ValueMapper/Benchmark.Historical` with the same data and job settings.", "",
             "## Reproduce", "",
             "```sh",
@@ -459,6 +515,8 @@ def readme(d):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["collect"]:
         collect(sys.argv[2])
+    elif sys.argv[1:2] == ["baseline"]:
+        baseline(sys.argv[2])
     elif sys.argv[1:] == ["render"]:
         data = Data()
         charts(data)

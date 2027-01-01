@@ -24,7 +24,7 @@ Libraries: ValueMapper 1.3.0, AutoMapper 17.0.0, Mapster 10.0.16, Mapperly 4.3.1
 - Three full runs of each suite, alternating, with no other benchmark running; BenchmarkDotNet default jobs, Release, memory diagnoser.
 - First-use figures: one call in each of 15 fresh processes per run.
 - Outputs are checked against hand-written code before timing; a mapper must not share mutable objects with the source.
-- Figures below are the mean of the three run means. The range is the lowest and highest run mean. A position is shared when a range overlaps that of the first library in it; memory positions when byte counts are equal.
+- Figures below are the mean of the three run means. The range is the lowest and highest run mean. A time position is shared only when the 90% confidence interval of the per-run ratio to its first library lies within 3% (`ValueMapper/Benchmark/stats.py`); memory positions when byte counts are equal.
 - 1.2.7 is measured by `ValueMapper/Benchmark.Historical` with the same data and job settings.
 
 ## Reproduce
@@ -77,8 +77,8 @@ Input: seven plain properties.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 10.0 ns | 9.39 ns – 11.0 ns | 0.99× | 72 B | 99.8 M/s |
-| 1 | Mapster | 10.5 ns | 9.89 ns – 11.7 ns | 1.04× | 72 B | 95.0 M/s |
-| 1 | **ValueMapper** | 11.0 ns | 10.5 ns – 11.8 ns | 1.08× | 72 B | 91.2 M/s |
+| 2 | Mapster | 10.5 ns | 9.89 ns – 11.7 ns | 1.04× | 72 B | 95.0 M/s |
+| 3 | **ValueMapper** | 11.0 ns | 10.5 ns – 11.8 ns | 1.08× | 72 B | 91.2 M/s |
 | 4 | AutoMapper | 58.2 ns | 54.7 ns – 63.9 ns | 5.75× | 72 B | 17.2 M/s |
 | ref | hand-written | 10.1 ns | 9.03 ns – 11.5 ns | 1.00× | 72 B | 98.9 M/s |
 
@@ -91,7 +91,7 @@ Input: two renamed, one ignored.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 10.2 ns | 9.86 ns – 10.4 ns | 0.98× | 48 B | 97.8 M/s |
-| 1 | Mapster | 10.8 ns | 10.2 ns – 11.2 ns | 1.04× | 48 B | 92.3 M/s |
+| 2 | Mapster | 10.8 ns | 10.2 ns – 11.2 ns | 1.04× | 48 B | 92.3 M/s |
 | 3 | **ValueMapper** | 12.2 ns | 10.9 ns – 14.1 ns | 1.17× | 48 B | 82.0 M/s |
 | 4 | AutoMapper | 55.3 ns | 52.9 ns – 58.8 ns | 5.33× | 48 B | 18.1 M/s |
 | ref | hand-written | 10.4 ns | 9.59 ns – 11.6 ns | 1.00× | 48 B | 96.3 M/s |
@@ -119,7 +119,7 @@ Input: two levels.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapster | 32.6 ns | 31.7 ns – 34.1 ns | 0.95× | 208 B | 30.7 M/s |
-| 1 | Mapperly | 34.9 ns | 33.3 ns – 37.1 ns | 1.01× | 208 B | 28.7 M/s |
+| 2 | Mapperly | 34.9 ns | 33.3 ns – 37.1 ns | 1.01× | 208 B | 28.7 M/s |
 | 3 | **ValueMapper** | 37.8 ns | 36.3 ns – 39.9 ns | 1.10× | 208 B | 26.5 M/s |
 | 4 | AutoMapper | 86.4 ns | 80.5 ns – 89.5 ns | 2.51× | 208 B | 11.6 M/s |
 | ref | hand-written | 34.4 ns | 32.9 ns – 36.4 ns | 1.00× | 208 B | 29.0 M/s |
@@ -147,7 +147,7 @@ Input: nested customer and ten order lines.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapster | 134.0 ns | 126.6 ns – 147.8 ns | 1.06× | 872 B | 7.5 M/s |
-| 1 | Mapperly | 146.9 ns | 138.4 ns – 158.0 ns | 1.16× | 912 B | 6.8 M/s |
+| 2 | Mapperly | 146.9 ns | 138.4 ns – 158.0 ns | 1.16× | 912 B | 6.8 M/s |
 | 3 | **ValueMapper** | 178.1 ns | 172.1 ns – 186.9 ns | 1.41× | 872 B | 5.6 M/s |
 | 4 | AutoMapper | 252.4 ns | 232.8 ns – 282.2 ns | 2.00× | 1.0 KB | 4.0 M/s |
 | ref | hand-written | 126.4 ns | 120.6 ns – 136.8 ns | 1.00× | 872 B | 7.9 M/s |
@@ -175,7 +175,7 @@ Input: 100 objects into an array.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 1.01 µs | 997.0 ns – 1.03 µs | 0.97× | 7.8 KB | 991.1 K/s |
-| 1 | Mapster | 1.03 µs | 1.01 µs – 1.05 µs | 0.99× | 7.8 KB | 966.3 K/s |
+| 2 | Mapster | 1.03 µs | 1.01 µs – 1.05 µs | 0.99× | 7.8 KB | 966.3 K/s |
 | 3 | AutoMapper | 1.17 µs | 1.15 µs – 1.18 µs | 1.12× | 7.8 KB | 856.4 K/s |
 | 4 | **ValueMapper** | 1.49 µs | 1.48 µs – 1.51 µs | 1.43× | 7.9 KB | 670.7 K/s |
 | ref | hand-written | 1.04 µs | 988.9 ns – 1.07 µs | 1.00× | 7.8 KB | 960.1 K/s |
@@ -189,7 +189,7 @@ Input: two dictionaries of 50 entries.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 740.7 ns | 713.1 ns – 773.2 ns | 1.00× | 3.7 KB | 1.4 M/s |
-| 1 | **ValueMapper** | 754.2 ns | 726.9 ns – 805.8 ns | 1.02× | 3.7 KB | 1.3 M/s |
+| 2 | **ValueMapper** | 754.2 ns | 726.9 ns – 805.8 ns | 1.02× | 3.7 KB | 1.3 M/s |
 | 3 | Mapster | 2.33 µs | 2.22 µs – 2.52 µs | 3.15× | 6.6 KB | 429.7 K/s |
 | 4 | AutoMapper | 3.35 µs | 3.33 µs – 3.37 µs | 4.54× | 9.2 KB | 298.1 K/s |
 | ref | hand-written | 739.4 ns | 701.8 ns – 799.2 ns | 1.00× | 3.7 KB | 1.4 M/s |
@@ -203,8 +203,8 @@ Input: nine converted values.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 31.2 ns | 29.1 ns – 34.3 ns | 0.80× | 184 B | 32.1 M/s |
-| 1 | **ValueMapper** | 34.7 ns | 33.3 ns – 36.8 ns | 0.89× | 184 B | 28.8 M/s |
-| 1 | Mapster | 35.1 ns | 32.8 ns – 39.2 ns | 0.90× | 184 B | 28.5 M/s |
+| 2 | **ValueMapper** | 34.7 ns | 33.3 ns – 36.8 ns | 0.89× | 184 B | 28.8 M/s |
+| 3 | Mapster | 35.1 ns | 32.8 ns – 39.2 ns | 0.90× | 184 B | 28.5 M/s |
 | 4 | AutoMapper | 85.3 ns | 80.8 ns – 93.8 ns | 2.19× | 208 B | 11.7 M/s |
 | ref | hand-written | 38.9 ns | 35.9 ns – 44.5 ns | 1.00× | 208 B | 25.7 M/s |
 
@@ -217,8 +217,8 @@ Input: a list of 100.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 1.18 µs | 1.10 µs – 1.28 µs | 0.93× | 7.9 KB | 848.6 K/s |
-| 1 | Mapster | 1.21 µs | 1.13 µs – 1.28 µs | 0.96× | 7.9 KB | 826.7 K/s |
-| 1 | **ValueMapper** | 1.25 µs | 1.14 µs – 1.36 µs | 0.99× | 8.7 KB | 797.6 K/s |
+| 2 | Mapster | 1.21 µs | 1.13 µs – 1.28 µs | 0.96× | 7.9 KB | 826.7 K/s |
+| 3 | **ValueMapper** | 1.25 µs | 1.14 µs – 1.36 µs | 0.99× | 8.7 KB | 797.6 K/s |
 | 4 | AutoMapper | 1.60 µs | 1.47 µs – 1.69 µs | 1.26× | 9.2 KB | 626.1 K/s |
 | ref | hand-written | 1.26 µs | 1.16 µs – 1.37 µs | 1.00× | 7.9 KB | 791.1 K/s |
 | – | ValueMapper `MapToExistingList` (one thread) | 1.22 µs | 1.13 µs – 1.32 µs | 0.97× | 7.9 KB | 816.6 K/s |
@@ -233,7 +233,7 @@ Input: a list of 1,000.
 |---|---|---|---|---|---|---|
 | 1 | **ValueMapper** | 12.2 µs | 11.2 µs – 13.1 µs | 1.01× | 86.1 KB | 82.1 K/s |
 | 1 | Mapster | 12.2 µs | 11.3 µs – 12.9 µs | 1.01× | 78.2 KB | 81.9 K/s |
-| 1 | Mapperly | 12.5 µs | 11.2 µs – 13.6 µs | 1.03× | 78.2 KB | 80.2 K/s |
+| 3 | Mapperly | 12.5 µs | 11.2 µs – 13.6 µs | 1.03× | 78.2 KB | 80.2 K/s |
 | 4 | AutoMapper | 14.9 µs | 13.7 µs – 16.1 µs | 1.24× | 86.5 KB | 66.9 K/s |
 | ref | hand-written | 12.1 µs | 11.5 µs – 13.1 µs | 1.00× | 78.2 KB | 82.7 K/s |
 | – | ValueMapper `MapToExistingList` (one thread) | 12.2 µs | 11.8 µs – 12.6 µs | 1.01× | 78.2 KB | 82.1 K/s |
@@ -248,7 +248,7 @@ Input: a list of 10,000.
 |---|---|---|---|---|---|---|
 | 1 | **ValueMapper** | 121.8 µs | 114.5 µs – 132.6 µs | 0.86× | 940.6 KB | 8.2 K/s |
 | 2 | Mapster | 141.1 µs | 133.0 µs – 147.2 µs | 0.99× | 781.3 KB | 7.1 K/s |
-| 2 | Mapperly | 149.2 µs | 142.7 µs – 156.3 µs | 1.05× | 781.3 KB | 6.7 K/s |
+| 3 | Mapperly | 149.2 µs | 142.7 µs – 156.3 µs | 1.05× | 781.3 KB | 6.7 K/s |
 | 4 | AutoMapper | 517.5 µs | 478.7 µs – 589.5 µs | 3.64× | 959.5 KB | 1.9 K/s |
 | ref | hand-written | 142.0 µs | 131.7 µs – 150.1 µs | 1.00× | 781.3 KB | 7.0 K/s |
 | – | ValueMapper `MapToExistingList` (one thread) | 146.9 µs | 136.4 µs – 155.5 µs | 1.03× | 781.3 KB | 6.8 K/s |
@@ -262,7 +262,7 @@ Input: every processor core mapping at once, per object.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 8.83 ns | 8.00 ns – 9.39 ns | 0.99× | 72 B | 113.3 M/s |
-| 1 | **ValueMapper** | 9.03 ns | 8.04 ns – 9.79 ns | 1.02× | 72 B | 110.8 M/s |
+| 2 | **ValueMapper** | 9.03 ns | 8.04 ns – 9.79 ns | 1.02× | 72 B | 110.8 M/s |
 | 3 | Mapster | 9.61 ns | 9.43 ns – 9.74 ns | 1.08× | 72 B | 104.0 M/s |
 | 4 | AutoMapper | 13.2 ns | 12.4 ns – 13.9 ns | 1.49× | 72 B | 75.8 M/s |
 | ref | hand-written | 8.87 ns | 7.86 ns – 9.41 ns | 1.00× | 72 B | 112.7 M/s |

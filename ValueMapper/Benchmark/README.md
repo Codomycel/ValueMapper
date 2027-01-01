@@ -58,6 +58,21 @@ dotnet run -c Release -- verify      # which scenarios 1.2.7 gets right
 dotnet run -c Release
 ```
 
+## Paired runs and the equivalence rule
+
+`run.py` builds and runs each variant once per round, alternating, so that ratios can be taken within
+a round. Variants: the published `v127` and `v130` packages, the `runtime` engine, the generator
+`registered`, `intercepted` or `disabled`, and `libraries` (every library, intercepted).
+
+```sh
+python ValueMapper/Benchmark/run.py <dir> --rounds 5 --variants v127 v130 runtime
+python ValueMapper/Benchmark/report.py baseline <dir>   # documentation/benchmarks/baseline.json
+```
+
+`stats.py` decides "as fast as the fastest": the 90% confidence interval of the per-round ratio must
+lie within 3% (equivalent) or wholly below 1 (faster). Overlapping ranges are not a tie. A claim at a
+checkpoint needs five rounds. Check the rule with `python -m unittest discover -s ValueMapper/Benchmark`.
+
 ## Limitations
 
 - **AutoMapper** is referenced by this project only. Version 15 and later is dual-licensed
