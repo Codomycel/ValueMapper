@@ -109,10 +109,22 @@ namespace ValueMapperUtility.Generator
                 .Append(copy.TypeArguments).Append(">(").Append(source).Append(" == null ? 0 : ").Append(source).Append(".Count);\n")
                 .Append(indent).Append("if (").Append(source).Append(" != null)\n").Append(indent).Append("{\n")
                 .Append(indent).Append("    if (").Append(source).Append(".GetType() == typeof(").Append(generic).Append("List<")
-                .Append(copy.SourceElement).Append(">))\n")
-                .Append(indent).Append("        foreach (var item in ").Append(source).Append(")\n")
-                .Append(indent).Append("            ").Append(add)
-                .Append(indent).Append("    else\n")
+                .Append(copy.SourceElement).Append(">))\n");
+            if (copy.Spans)
+            {
+                const string marshal = "global::System.Runtime.InteropServices.CollectionsMarshal.";
+                code.Append(indent).Append("    {\n")
+                    .Append(indent).Append("        ").Append(marshal).Append("SetCount(").Append(result).Append(", ").Append(source).Append(".Count);\n")
+                    .Append(indent).Append("        var from = ").Append(marshal).Append("AsSpan(").Append(source).Append(");\n")
+                    .Append(indent).Append("        var to = ").Append(marshal).Append("AsSpan(").Append(result).Append(");\n")
+                    .Append(indent).Append("        for (var i = 0; i < from.Length; i++)\n")
+                    .Append(indent).Append("            to[i] = global::System.Convert.").Append(copy.Convert).Append("(from[i]);\n")
+                    .Append(indent).Append("    }\n");
+            }
+            else
+                code.Append(indent).Append("        foreach (var item in ").Append(source).Append(")\n")
+                    .Append(indent).Append("            ").Append(add);
+            code.Append(indent).Append("    else\n")
                 .Append(indent).Append("        foreach (var item in (").Append(generic).Append("IEnumerable<")
                 .Append(copy.SourceElement).Append(">)").Append(source).Append(")\n")
                 .Append(indent).Append("            ").Append(add)

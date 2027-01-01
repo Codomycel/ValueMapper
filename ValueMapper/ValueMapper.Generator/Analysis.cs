@@ -178,7 +178,7 @@ namespace ValueMapperUtility.Generator
                 graph.SetsInitOnly |= setter.IsInitOnly;
 
                 // Each copy has its own guard, which only the root object is written to hold
-                if (isRoot && Copy(origin.Type, target.Type) is { } copy)
+                if (isRoot && Copy(origin.Type, target.Type, compilation) is { } copy)
                 {
                     if (++graph.Properties > MaxProperties)
                         return "there are too many properties";
@@ -223,7 +223,7 @@ namespace ValueMapperUtility.Generator
 
         // Arrays, lists and dictionaries of built-in values become new ones, as on the runtime.
         // Null for every other pair of types
-        private static CollectionCopy? Copy(ITypeSymbol from, ITypeSymbol to)
+        private static CollectionCopy? Copy(ITypeSymbol from, ITypeSymbol to, Compilation compilation)
         {
             var source = Element(from);
             var destination = Element(to);
@@ -236,7 +236,9 @@ namespace ValueMapperUtility.Generator
                 return from.TypeKind != TypeKind.Array && to.TypeKind != TypeKind.Array &&
                        Widens(source.SpecialType, destination.SpecialType)
                     ? new CollectionCopy(CopyKind.WidenedList, destination.ToDisplayString(TypeNames.Format),
-                        source.ToDisplayString(TypeNames.Format), "To" + destination.MetadataName)
+                        source.ToDisplayString(TypeNames.Format), "To" + destination.MetadataName,
+                        compilation.GetTypeByMetadataName("System.Runtime.InteropServices.CollectionsMarshal")?
+                            .GetMembers("SetCount").Length > 0)
                     : null;
             }
 
