@@ -9,6 +9,7 @@ code from the worktree.  Only explicitly validated files are staged (correction 
 """
 import subprocess
 
+from .attribution import attribution
 from .emergency import check_stop_today
 from .github_identity import IdentityError, verify_push_remote, verify_write_identity
 
@@ -36,6 +37,8 @@ class GitPrAdapter:
     def commit(self, worktree_path: str, message: str) -> str:
         """Commit staged changes using --no-verify (bypass untrusted hooks).
         Returns new HEAD SHA."""
+        if attribution(message):
+            raise GitPrError("Commit message carries AI attribution")
         result = subprocess.run(
             [_GIT, "commit", "--no-verify", "-m", message],
             capture_output=True, text=True, cwd=worktree_path,

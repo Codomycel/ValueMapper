@@ -4,6 +4,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]  # edited: the title and body are checked too
 
 permissions:
   contents: read
@@ -19,6 +20,20 @@ jobs:
           persist-credentials: false
       - name: "Scan tracked files"
         run: python3 tools/security_scan.py
+      - name: "Test the scanner"
+        run: python3 -m pip install --quiet pytest && python3 -m pytest -q .automation/tests/test_security_scan.py
+      # The squash message is made of these commit messages and the title
+      - name: "Refuse AI attribution in the pull request"
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$PR_TITLE" "$PR_BODY" | python3 tools/security_scan.py --text
+          python3 tools/security_scan.py --messages "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: "Refuse AI attribution in the merged messages"
+        if: github.event_name == 'push'
+        run: python3 tools/security_scan.py --messages "${{ github.event.before }}..${{ github.sha }}"
       - name: "Scan every commit of the pull request"
         if: github.event_name == 'pull_request'
         run: python3 tools/security_scan.py --commits "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"

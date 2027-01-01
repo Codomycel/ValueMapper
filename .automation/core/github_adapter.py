@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 
+from .attribution import attribution
 from .emergency import check_stop_today
 from .github_identity import (
     ALLOWED_REPO, IdentityError, verify_push_remote, verify_write_identity,
@@ -159,9 +160,15 @@ class GhCliAdapter:
                 return GithubIssue(number=i["number"], title=i["title"], state=i["state"])
         return None
 
+    @staticmethod
+    def _refuse_attribution(*texts: str) -> None:
+        if any(attribution(text) for text in texts):
+            raise GithubAdapterError("Text carries AI attribution")
+
     def create_issue(self, title: str, body: str) -> GithubIssue:
         if self.issue_exists(title):
             raise GithubAdapterError(f"An issue with a matching title already exists: {title!r}")
+        self._refuse_attribution(title, body)
         self._authorize()
         # gh issue create returns the issue URL (e.g. https://github.com/owner/repo/issues/42)
         # --json is not supported by gh issue create; use URL parsing instead.
@@ -188,6 +195,7 @@ class GhCliAdapter:
             raise GithubAdapterError(f"Cannot create PR with head branch '{branch}'")
         if branch == base_branch:
             raise GithubAdapterError("head and base branches must differ")
+        self._refuse_attribution(title, body)
         self._authorize()
         head_ref = branch  # same-repository pull request
         # gh pr create returns a bare URL
@@ -308,6 +316,7 @@ class GhCliAdapter:
 
     def close_issue(self, issue_number: int, comment: str = "") -> bool:
         """Close a GitHub issue. Posts comment first if provided."""
+        self._refuse_attribution(comment)
         self._authorize()
         if comment:
             self._gh("issue", "comment", str(issue_number), "--body", comment)
