@@ -15,6 +15,12 @@
     <PackageReference Include="Riok.Mapperly" Version="4.3.1" />
   </ItemGroup>
 
+  <!-- A project reference does not bring the package's props, and without this the generator
+       never sees the property that switches it off -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="ValueMapperGeneration" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\ValueMapperCore\ValueMapper.csproj" />
     <!-- Set the environment variable UseValueMapperGenerator to measure the generated engine:
