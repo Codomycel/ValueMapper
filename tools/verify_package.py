@@ -6,7 +6,7 @@ it off; that no dependency or Roslyn assembly reaches the consumer; and that upg
 published release and removing the package both leave a clean build. It also runs the documentation
 examples against the package with and without generation, an application of several projects, and
 incremental builds after member changes. It publishes a trimmed application, and a native AOT one
-where the platform linker is available (not on Windows), and runs them. Nothing is published to a
+where the platform linker is installed, and runs them. Nothing is published to a
 feed.
 
     python tools/verify_package.py
@@ -351,16 +351,20 @@ public record Widened(long Value);
 def trimmed_and_aot(work, environment):
     """Records what works after trimming. Not a support claim: the publish reports trim warnings."""
     system = {"win32": "win", "darwin": "osx"}.get(sys.platform, "linux")
-    modes = {"trimmed": ["-p:PublishTrimmed=true", "--self-contained"]}
-    if system != "win":  # native AOT needs the C++ build tools there
-        modes["aot"] = ["-p:PublishAot=true"]
+    modes = {"trimmed": ["-p:PublishTrimmed=true", "--self-contained"], "aot": ["-p:PublishAot=true"]}
     for mode, arguments in modes.items():
         directory = project(work / mode / "Application", {"Program.cs": TRIMMED}, executable=True)
         file = directory / "Application.csproj"
         file.write_text(file.read_text(encoding="utf-8").replace("<TreatWarningsAsErrors>true", "<TreatWarningsAsErrors>false"),
                         encoding="utf-8")
-        log = run(["dotnet", "publish", "-c", "Release", "-r", f"{system}-x64", "-o", "out",
-                   "-p:UseSharedCompilation=false", *arguments], directory, environment)
+        try:
+            log = run(["dotnet", "publish", "-c", "Release", "-r", f"{system}-x64", "-o", "out",
+                       "-p:UseSharedCompilation=false", *arguments], directory, environment)
+        except SystemExit as failure:
+            if mode != "aot" or "Platform linker not found" not in str(failure):
+                raise
+            print("aot: not run, the platform linker is not installed")
+            continue
         executable = directory / "out" / ("Application.exe" if system == "win" else "Application")
         output = run([executable], directory, environment).splitlines()
         codes = sorted(set(re.findall(r"warning (IL\d+)", log)))
