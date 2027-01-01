@@ -33,3 +33,6 @@ jobs:
 
       - name: "Run tests"
         run: dotnet test ${{ env.SOLUTION_FILE }} --no-build --configuration Release
+
+      - name: "Verify the package in clean projects"
+        run: python tools/verify_package.py

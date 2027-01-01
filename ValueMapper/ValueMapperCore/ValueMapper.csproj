@@ -27,4 +27,15 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!-- The source generator travels in this package. The compiler picks the newest build it can
+       load, and neither is a dependency of the consumer. The API documentation build skips the
+       references, as docfx would document and warn about the generator projects too. -->
+  <ItemGroup Condition="'$(DocumentationBuild)' != 'true'">
+    <ProjectReference Include="..\ValueMapper.Generator\ValueMapper.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\ValueMapper.Generator.Interceptors\ValueMapper.Generator.Interceptors.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="..\ValueMapper.Generator\bin\$(Configuration)\netstandard2.0\ValueMapper.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/roslyn4.8/cs" Visible="false" />
+    <None Include="..\ValueMapper.Generator.Interceptors\bin\$(Configuration)\netstandard2.0\ValueMapper.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/roslyn4.12/cs" Visible="false" />
+    <None Include="buildTransitive\ValueMapper.props" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
 </Project>

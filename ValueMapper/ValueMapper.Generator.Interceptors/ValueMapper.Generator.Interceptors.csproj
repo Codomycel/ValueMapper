@@ -6,6 +6,8 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <AssemblyName>ValueMapper.Generator</AssemblyName>
+    <!-- Restore tells the two generator projects apart by this -->
+    <PackageId>ValueMapper.Generator.Interceptors</PackageId>
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsPackable>false</IsPackable>

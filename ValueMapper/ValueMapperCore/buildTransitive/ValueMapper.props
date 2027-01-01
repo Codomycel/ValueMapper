@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- Lets <ValueMapperGeneration>false</ValueMapperGeneration> switch the source generator off -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="ValueMapperGeneration" />
+  </ItemGroup>
+
+  <!-- The generator may intercept Map calls from code in this namespace only -->
+  <PropertyGroup>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);ValueMapperUtility.Generated</InterceptorsNamespaces>
+    <InterceptorsPreviewNamespaces>$(InterceptorsPreviewNamespaces);ValueMapperUtility.Generated</InterceptorsPreviewNamespaces>
+  </PropertyGroup>
+
+</Project>
