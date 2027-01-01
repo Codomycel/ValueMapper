@@ -60,3 +60,6 @@ does not predict the library's shared generic code: confirm in the real benchmar
 - After adding a scenario, confirm it appears in the results: an equivalence check alone does not
   create a benchmark (this happened for 1.3.0).
 - First-use (cold) memory figures are meaningless in BenchmarkDotNet; do not report them.
+
+The generator registers only pairs it sees at concrete call sites. A test that calls `Map` through a
+generic helper passes without generating anything: call `Map` in the test and assert registration.
