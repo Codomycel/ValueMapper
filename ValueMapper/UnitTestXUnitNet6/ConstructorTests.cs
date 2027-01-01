@@ -114,6 +114,58 @@ namespace UnitTestXUnitNet6
 
         public record NodeRecord(int Id, NodeRecord? Next);
 
+        public record Line(int Id);
+
+        public class LineSource
+        {
+            public int Id { get; set; }
+        }
+
+        public class OrderSource
+        {
+            public List<LineSource?>? Lines { get; set; }
+            public LineSource[]? Extra { get; set; }
+        }
+
+        public record OrderRecord(IReadOnlyList<Line?>? Lines, Line[]? Extra);
+
+        public record Positional(int Id)
+        {
+            public string Name { get; init; } = "";
+        }
+
+        public record Parameterless
+        {
+            public int Id { get; set; }
+            public string Name { get; init; } = "";
+        }
+
+        [Fact]
+        public void PositionalRecord_AlsoSetsInitProperties()
+            => Assert.Equal(new Positional(5) { Name = "Ada" }, ValueMapper.Create<Person, Positional>(Sample()));
+
+        [Fact]
+        public void RecordWithParameterlessConstructor_MapsAsMapDoes()
+            => Assert.Equal(ValueMapper.Map<Person, Parameterless>(Sample()), ValueMapper.Create<Person, Parameterless>(Sample()));
+
+        [Fact]
+        public void ListsAndArraysOfRecords_AreBuilt_KeepingNulls()
+        {
+            var source = new OrderSource
+            {
+                Lines = new List<LineSource?> { new LineSource { Id = 1 }, null, new LineSource { Id = 3 } },
+                Extra = new[] { new LineSource { Id = 4 } },
+            };
+
+            var result = ValueMapper.Create<OrderSource, OrderRecord>(source);
+            var empty = ValueMapper.Create<OrderSource, OrderRecord>(new OrderSource());
+
+            Assert.Equal(new Line?[] { new Line(1), null, new Line(3) }, result.Lines);
+            Assert.Equal(new[] { new Line(4) }, result.Extra);
+            Assert.Null(empty.Lines);
+            Assert.Null(empty.Extra);
+        }
+
         private static Person Sample() => new()
         {
             Id = 5,
@@ -241,6 +293,15 @@ namespace UnitTestXUnitNet6
             public required int Id { get; init; }
             public required string Surname { get; init; }
         }
+
+        public record RequiredRecord(int Id)
+        {
+            public required string Name { get; init; }
+        }
+
+        [Fact]
+        public void RequiredMemberOnRecord_IsSet()
+            => Assert.Equal("Ada", ValueMapper.Create<Person, RequiredRecord>(Sample()).Name);
 
         public class RequiredPresent
         {

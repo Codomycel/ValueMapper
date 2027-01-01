@@ -314,19 +314,59 @@ namespace ValueMapperUtility
             return Expression.Convert(Expression.Constant(value), type);
         }
 
-        // BuildAssignment, plus nested objects that themselves need a constructor
+        // BuildAssignment, plus nested objects and list elements that themselves need a constructor
         private static Expression? ConstructionAssignment(
             Expression source, PropertyInfo src, Type dstType, Func<Expression, Expression> store)
         {
             var srcType = src.PropertyType;
-            if (!NeedsConstructor(dstType) || !IsObject(srcType))
-                return BuildAssignment(source, src, dstType, store);
+            var read = Expression.Property(source, src);
+            Expression mapped;
 
-            var mapped = Expression.TryCatch(
-                CallHelper(nameof(CreateNested), new[] { srcType, dstType }, Expression.Property(source, src)),
+            var element = ElementToFill(dstType);
+            var sourceElement = element == null || !IsCollection(srcType) ? null : GetSourceElementType(srcType, element);
+            if (sourceElement != null && sourceElement != element && NeedsConstructor(element!) && IsObject(sourceElement))
+            {
+                mapped = CallHelper(dstType.IsArray ? nameof(CreateArray) : nameof(CreateElements),
+                    new[] { sourceElement, element! },
+                    AsType(read, typeof(IEnumerable<>).MakeGenericType(sourceElement)));
+            }
+            else if (NeedsConstructor(dstType) && IsObject(srcType))
+            {
+                mapped = CallHelper(nameof(CreateNested), new[] { srcType, dstType }, read);
+            }
+            else
+            {
+                return BuildAssignment(source, src, dstType, store);
+            }
+
+            var safe = Expression.TryCatch(AsType(mapped, dstType),
                 Expression.Catch(typeof(Exception), Expression.Default(dstType)));
-            return Guard(Expression.Block(typeof(void), store(mapped)), rethrowArgument: true);
+            return Guard(Expression.Block(typeof(void), store(safe)), rethrowArgument: true);
         }
+
+        // The element type of an array, or of a collection that a List<T> can be assigned to
+        private static Type? ElementToFill(Type type)
+        {
+            if (type.IsArray)
+                return type.GetArrayRank() == 1 ? type.GetElementType() : null;
+            if (!type.IsGenericType || type.GetGenericArguments().Length != 1)
+                return null;
+
+            var element = type.GetGenericArguments()[0];
+            return type.IsAssignableFrom(typeof(List<>).MakeGenericType(element)) ? element : null;
+        }
+
+        private static List<TDestination> CreateElements<TSource, TDestination>(IEnumerable<TSource> items)
+        {
+            if (items == null) return null!;
+            var result = new List<TDestination>();
+            foreach (var item in items)
+                result.Add(CreateNested<TSource, TDestination>(item));
+            return result;
+        }
+
+        private static TDestination[] CreateArray<TSource, TDestination>(IEnumerable<TSource> items)
+            => CreateElements<TSource, TDestination>(items)?.ToArray()!;
 
         private static bool IsUserClass(Type type)
             => type.IsClass && type != ObjectType && type != StringType && !IsCollection(type)
