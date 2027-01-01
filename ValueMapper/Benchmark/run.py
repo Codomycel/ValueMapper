@@ -3,7 +3,7 @@
 
     python ValueMapper/Benchmark/run.py <out-dir> [--rounds 5] [--variants v127 v130 runtime ...]
                                         [--classes Flat Nested ...] [--profile full|quick|smoke]
-                                        [--base <checkout> [--reject-below 0.05]] [--dry-run]
+                                        [--base <checkout> [--reject-below 0.05]] [--affinity MASK] [--dry-run]
 
 Writes <out-dir>/<variant>-run<N> (BenchmarkDotNet artifacts), logs and commit.txt. With --base,
 the same variant of another checkout runs beside each one as <variant>-base-run<N> (compare.py
@@ -80,6 +80,8 @@ def main():
     parser.add_argument("--base", type=Path, help="checkout to compare this one against")
     parser.add_argument("--reject-below", type=float, metavar="GAIN",
                         help="with --base: stop once no benchmark can still be GAIN faster")
+    parser.add_argument("--affinity", type=int, metavar="MASK",
+                        help="pin benchmark processes to these logical processors, e.g. the performance cores")
     parser.add_argument("--dry-run", action="store_true", help="print the commands only")
     args = parser.parse_args()
     if args.reject_below is not None and not args.base:
@@ -92,11 +94,12 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         record(out / "commit.txt", revision(HERE), out)
         previous = out / "profile.txt"
+        profile = args.profile + (f" affinity={args.affinity}" if args.affinity else "")
         # Directories written before profiles existed hold full runs
-        if previous.exists() or args.profile != "full" or any(out.glob("*-run*")):
-            if not previous.exists() and any(out.glob("*-run*")) and args.profile != "full":
+        if previous.exists() or profile != "full" or any(out.glob("*-run*")):
+            if not previous.exists() and any(out.glob("*-run*")) and profile != "full":
                 raise SystemExit(f"{out} holds results of another profile")
-            record(previous, args.profile, out)
+            record(previous, profile, out)
         if args.base:
             record(out / "base.txt", revision(args.base.resolve()), out)
 
@@ -111,7 +114,8 @@ def main():
                     continue
                 commands = [["dotnet", "run", "-c", "Release", "--", "--filter",
                              *[pattern.format(c) for c in group], "--exporters", "json",
-                             "--artifacts", str(target), *extra]
+                             "--artifacts", str(target), *extra,
+                             *(["--affinity", str(args.affinity)] if args.affinity else [])]
                             for group, extra in invocations(args.classes, args.profile)]
                 if args.dry_run:
                     for command in commands:
