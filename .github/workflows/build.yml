@@ -20,9 +20,13 @@ jobs:
       - name: "Install dotnet"
         uses: actions/setup-dotnet@v3
         with:
+          # 7.0, 8.0.100 and 9.0.100 are only for the package's support matrix
           dotnet-version: |
             6.0.x
+            7.0.x
+            8.0.100
             8.0.x
+            9.0.100
             10.0.x
 
       - name: "Restore packages"
@@ -35,4 +39,4 @@ jobs:
         run: dotnet test ${{ env.SOLUTION_FILE }} --no-build --configuration Release
 
       - name: "Verify the package in clean projects"
-        run: python tools/verify_package.py
+        run: python tools/verify_package.py --all-sdks

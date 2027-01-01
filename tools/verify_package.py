@@ -9,7 +9,10 @@ incremental builds after member changes. It publishes a trimmed application, and
 where the platform linker is installed, and runs them. Nothing is published to a
 feed.
 
-    python tools/verify_package.py
+The support matrix (design/generator-architecture.md) is checked for each listed SDK that is
+installed; --all-sdks fails if one is missing.
+
+    python tools/verify_package.py [--all-sdks]
 """
 import os
 import re
@@ -87,6 +90,49 @@ CONSUMERS = {
     "runtime-only": ("net8.0", ["-p:ValueMapperGeneration=false"], False, False),
     "net6": ("net6.0", [], True, False),  # C# 10 has no interceptors
     "net10": ("net10.0", [], True, True),
+}
+
+
+# The support matrix: SDK prefix: (target framework, expects registration, expects interception)
+SDKS = {
+    "6.0.": ("net6.0", False, False),  # compiler too old for the generator
+    "7.0.": ("net6.0", False, False),
+    "8.0.1": ("net8.0", True, False),  # the oldest compiler that generates
+    "9.0.1": ("net8.0", True, True),
+    "10.0.": ("net10.0", True, True),
+}
+
+
+# Languages that stay on the runtime path: extension: (extra project property, source)
+LANGUAGES = {
+    "cs": ("<LangVersion>8.0</LangVersion>", """using ValueMapperUtility;
+public class Source { public int Value { get; set; } }
+public class Target { public int Value { get; set; } }
+public static class Program
+{
+    public static void Main() => System.Console.WriteLine(ValueMapper.Map<Source, Target>(new Source { Value = 5 }).Value);
+}
+"""),
+    "vb": ("", """Imports ValueMapperUtility
+Public Class Source
+    Public Property Value As Integer
+End Class
+Public Class Target
+    Public Property Value As Integer
+End Class
+Module Program
+    Sub Main()
+        System.Console.WriteLine(ValueMapper.Map(Of Source, Target)(New Source With {.Value = 5}).Value)
+    End Sub
+End Module
+"""),
+    "fs": ("", """open ValueMapperUtility
+type Source() =
+    member val Value = 0 with get, set
+type Target() =
+    member val Value = 0 with get, set
+printfn "%d" (ValueMapper.Map<Source, Target>(Source(Value = 5)).Value)
+"""),
 }
 
 
@@ -173,6 +219,7 @@ def main():
         incremental_builds(work, environment)
         print("incremental builds: ok")
         trimmed_and_aot(work, environment)
+        support_matrix(work, environment, "--all-sdks" in sys.argv)
 
 
 def upgrade_and_remove(work, environment):
@@ -373,6 +420,49 @@ def trimmed_and_aot(work, environment):
         # and lists do not work under native AOT
         expected = {"map=5", "converted=12", "create=5"} | ({"list=5"} if mode == "trimmed" else set())
         check(expected <= set(output), f"{mode}: {output}, expected {sorted(expected)}")
+
+
+def support_matrix(work, environment, require_all):
+    """Each SDK builds the same consumer with warnings as errors and gets the documented path."""
+    installed = [line.split()[0] for line in run(["dotnet", "--list-sdks"], work, environment).splitlines()]
+    for prefix, (framework, registered, intercepted) in SDKS.items():
+        version = next((v for v in installed if v.startswith(prefix)), None)
+        if version is None:
+            check(not require_all, f"SDK {prefix}x is not installed")
+            print(f"SDK {prefix}x: not installed, not verified")
+            continue
+        directory = work / f"sdk-{version}"
+        directory.mkdir()
+        (directory / "global.json").write_text(
+            f'{{"sdk": {{"version": "{version}", "rollForward": "disable"}}}}', encoding="utf-8")
+        (directory / "Program.cs").write_text(PROGRAM, encoding="utf-8")
+        (directory / "Consumer.csproj").write_text(
+            CONSUMER.format(framework=framework, version=VERSION), encoding="utf-8")
+        run(["dotnet", "build", "-c", "Release", "-p:UseSharedCompilation=false"], directory, environment)
+        output = run(["dotnet", directory / "bin" / "Release" / framework / "Consumer.dll"], directory,
+                     dict(environment, DOTNET_ROLL_FORWARD="Major")).strip()
+        generated = [p.name for p in (directory / "generated").rglob("*.g.cs")]
+        paths = (any(n.endswith("Initializer.g.cs") for n in generated),
+                 any(n.endswith("Interceptor.g.cs") for n in generated))
+        check(output == "5 6" and paths == (registered, intercepted),
+              f"SDK {version}: output {output!r}, registration and interception {paths}, expected "
+              f"{(registered, intercepted)}")
+        print(f"SDK {version}: ok")
+
+    for language, (extra, source) in LANGUAGES.items():
+        directory = work / f"language-{language}"
+        directory.mkdir()
+        (directory / f"Program.{language}").write_text(source, encoding="utf-8")
+        compile_items = '<ItemGroup><Compile Include="Program.fs" /></ItemGroup>' if language == "fs" else ""
+        (directory / f"Consumer.{language}proj").write_text(
+            CONSUMER.format(framework="net8.0", version=VERSION)
+            .replace("</PropertyGroup>", f"{extra}</PropertyGroup>{compile_items}"), encoding="utf-8")
+        run(["dotnet", "build", "-c", "Release", "-p:UseSharedCompilation=false"], directory, environment)
+        output = run(["dotnet", directory / "bin" / "Release" / "net8.0" / "Consumer.dll"], directory,
+                     dict(environment, DOTNET_ROLL_FORWARD="Major")).strip()
+        generated = any((directory / "generated").rglob("*.Initializer.g.cs"))
+        check(output == "5" and not generated, f"{language}: output {output!r}, generated {generated}")
+        print(f"{'C# 8' if language == 'cs' else language.upper()}: ok")
 
 
 if __name__ == "__main__":

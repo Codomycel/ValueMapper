@@ -134,8 +134,9 @@ version. A separate package needs an install step and a version-skew rule.
 **Decision**: the analyzer targets `netstandard2.0` and `Microsoft.CodeAnalysis.CSharp` 4.8.0.
 
 **Evidence**: a 4.8 analyzer generates on SDK 8.0.300. A 4.12 analyzer on that SDK raises CS9057,
-which fails a build that treats warnings as errors, hence the targets guard in ADR-4. The 8.0.100
-floor, SDK 9 and the guard itself are unverified until SG-702.
+which fails a build that treats warnings as errors, hence the targets guard in ADR-4. Every row, on
+SDK 6.0, 7.0, 8.0.100, 9.0.100 and 10.0, is checked by `tools/verify_package.py` (SG-702);
+interception starts at 9.0.100.
 
 **Reverse if**: SDK 6 or 7 consumers need generation.
 
