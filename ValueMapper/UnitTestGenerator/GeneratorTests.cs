@@ -10,7 +10,7 @@ using ValueMapperUtility.Generator;
 
 namespace UnitTestGenerator
 {
-    public class GeneratorTests
+    public partial class GeneratorTests
     {
         private static readonly MetadataReference[] Framework =
             ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
