@@ -203,8 +203,8 @@ namespace UnitTestXUnitNet6
         {
             var report = ValueMapper.GetCreationReport<Person, Immutable>();
 
-            Assert.Equal(new[] { "Id", "Note" }, report.Mapped.OrderBy(n => n));
-            Assert.Equal(new[] { "Name" }, report.Unmapped);
+            Assert.Equal(new[] { "Id", "Note" }, report.MappedProperties.OrderBy(n => n));
+            Assert.Equal(new[] { "Name" }, report.UnmappedProperties);
             Assert.Equal("computed", ValueMapper.Create<Person, Immutable>(Sample()).Name);
             Assert.Throws<InvalidOperationException>(() => ValueMapper.GetCreationReport<Person, Unmatched>());
         }
