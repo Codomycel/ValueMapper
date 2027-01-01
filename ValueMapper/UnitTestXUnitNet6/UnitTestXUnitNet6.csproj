@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ValueMapperCore\ValueMapper.csproj" />
+    <ProjectReference Include="..\CompatibilityConsumer130\CompatibilityConsumer130.csproj" />
   </ItemGroup>
 
   <ItemGroup>

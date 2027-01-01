@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ValueMapper.Generator.Inter
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UnitTestInterceptedConformance", "UnitTestInterceptedConformance\UnitTestInterceptedConformance.csproj", "{F819B1E5-B061-4ED2-B187-BD7839743A9D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CompatibilityConsumer130", "CompatibilityConsumer130\CompatibilityConsumer130.csproj", "{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -129,6 +131,18 @@ Global
 		{F819B1E5-B061-4ED2-B187-BD7839743A9D}.Release|x64.Build.0 = Release|Any CPU
 		{F819B1E5-B061-4ED2-B187-BD7839743A9D}.Release|x86.ActiveCfg = Release|Any CPU
 		{F819B1E5-B061-4ED2-B187-BD7839743A9D}.Release|x86.Build.0 = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|x64.Build.0 = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Debug|x86.Build.0 = Debug|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|x64.ActiveCfg = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|x64.Build.0 = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|x86.ActiveCfg = Release|Any CPU
+		{04ECC201-CF5A-46D0-963F-5593B2A8FFF3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

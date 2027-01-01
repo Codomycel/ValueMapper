@@ -20,6 +20,9 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Packing fails on any change that would break a consumer of the published release -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.3.0</PackageValidationBaselineVersion>
     <Copyright>Copyright © TechFusionMasters 2025-2026</Copyright>
   </PropertyGroup>
 
