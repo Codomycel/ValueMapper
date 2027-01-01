@@ -154,3 +154,21 @@ The static API stays the facade and selection is one check (KISS). Eligibility r
 tier's rules and checks instead of a second definition (DRY). Interceptors, a mapping context and
 configuration are left out until evidence asks for them (YAGNI). Generator and runtime meet at one
 registration type (SOLID, applied only there).
+
+## Reflection on the generated path (SG-612)
+
+From reading the code; nothing measures it. A warm `Map`, `TryMap`, `MapList`, `MapToArray` or
+`MapToExistingList` call on a generated pair, with no ignored set, uses no reflection of the
+library's own: it reads static fields and calls the generated delegate or loop.
+
+Exceptions:
+
+| When | Reflection |
+|---|---|
+| Once per process | `ValueMapper`'s static fields look up a few members |
+| `Create`, once per pair | constructors and properties are read to plan and to build the report, even when construction is generated |
+| Nested objects over the depth limit or under a collection element; a list subclass as source | the call goes to the runtime engine, which reflects while building that mapping |
+| `ignoredProperties`, `MapToExisting`, `GetMappingReport`, pairs not generated | runtime engine |
+| Enum values to text | `Enum.GetName` reads enum metadata inside the framework |
+
+Intercepted calls on flat pairs go straight to the generated code and touch none of the above.
