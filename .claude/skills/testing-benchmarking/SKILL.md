@@ -44,11 +44,11 @@ machine and report both. Never estimate numbers. Do not commit `BenchmarkDotNet.
 
 ## Benchmark tiers
 
-Use the cheapest tier: smoke, targeted (`run.py --profile quick --base <checkout> --reject-below 0.05`),
+Use the cheapest tier: smoke, targeted (`run.py --base <checkout> --reject-below 0.05`, full job, few classes),
 regression before merge, checkpoint, full. The table is in `ValueMapper/Benchmark/README.md`.
 Name only affected classes. Routine cycles: 30 minutes, at most 60. Until all implementation is
-merged, competitor gaps do not block a task; only regressions do. Early stop only rejects; claims need five `full` rounds. `quick` is
-unvalidated until #299 closes. `python ValueMapper/Benchmark/compare.py <dir>` prints paired ratios.
+merged, competitor gaps do not block a task; only regressions do. Early stop only rejects; claims need five `full` rounds. `quick` screens only
+(differences under about 25% are noise; see the benchmark README). `python ValueMapper/Benchmark/compare.py <dir>` prints paired ratios.
 
 ## Generator benchmarks
 

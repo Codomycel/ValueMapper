@@ -81,8 +81,8 @@ A routine cycle should take 30 minutes and no more than 60; only final validatio
 | Tier | When | Command (after `run.py <dir>`) |
 |---|---|---|
 | Smoke | Does it build and run | `--profile smoke --variants runtime --classes Flat` |
-| Targeted | Is an experiment worth keeping | `--profile quick --variants runtime --classes Order --base <checkout> --reject-below 0.05` |
-| Regression | Before merging a change to a mapping path | `--profile quick --rounds 3 --variants runtime intercepted --classes ... --base <checkout>` |
+| Targeted | Is an experiment worth keeping | `--variants runtime --classes Order --base <checkout> --reject-below 0.05` (full job, three classes at most) |
+| Regression | Before merging a change to a mapping path | `--variants runtime intercepted --classes ... --base <checkout>` (full job) |
 | Checkpoint (25, 50, 75%) | Light regression check; no claims | `--profile quick --rounds 3` on the classes the merged work touched, with `--base` |
 | Full (100%, release) | Any published figure or claim | `--rounds 5` with the default `full` profile, all variants and classes |
 
@@ -95,8 +95,18 @@ prints the per-round ratios.
 faster. Looking after each round raises the chance of discarding a real gain, which is why it only
 ever rejects. There is no early stop for success.
 
-The `quick` profile runs shorter iterations and relies on rounds for precision. It is **not yet
-validated** against the full job (#299): confirm anything it accepts with `full` until it is.
+The `quick` profile is for **screening only**. Measured on the reference laptop (hybrid-core CPU,
+on mains power, high-performance plan), with the same code on both sides, five rounds:
+
+| Job | 90% interval of the ratio | Time |
+|---|---|---|
+| `quick` | about ±10 to ±40% | 19 min for 20 runs of 3 classes |
+| `quick --affinity <performance cores>` | about ±6 to ±19% | 9 min for 10 runs of 2 classes |
+| `full` (paired releases, not the same code) | about ±4% | about 14 min per variant over all classes |
+
+It reproduces a large known difference (1.2.7 against 1.3.0: 8.2 and 6.1 times, against 7.9 and 6.1
+with `full`), but it called identical code "slower" in one of four cases in each trial. Treat only
+differences above about 25% as real, and use `full` on the affected classes for anything smaller.
 Cold benchmarks keep their own job in every profile.
 
 ## Limitations
