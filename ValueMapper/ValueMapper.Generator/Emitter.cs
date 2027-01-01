@@ -13,7 +13,7 @@ namespace ValueMapperUtility.Generator
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        internal static void Register_").Append(pair.Id).Append("()\n        {\n")
                 .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
-                .Append(pair.HasNested ? "RegisterNested<" : "Register<")
+                .Append(pair.HasNested ? "RegisterNested<" : pair.HasCollections ? "RegisterWithCollections<" : "Register<")
                 .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n");
             Body(code, pair, "                ");
             code.Append("            }, ");
@@ -26,6 +26,12 @@ namespace ValueMapperUtility.Generator
         // Only the constructor can throw here; report it as generic new() does
         internal static void Body(StringBuilder code, PairModel pair, string indent)
         {
+            if (pair.HasCollections)
+            {
+                Statements(code, pair, indent);
+                return;
+            }
+
             var inner = indent;
             if (pair.ConstructorCanThrow)
             {
@@ -45,25 +51,99 @@ namespace ValueMapperUtility.Generator
                     .Append(indent).Append("}\n");
         }
 
+        // The form for guarded copies: construct, then assign one property at a time
+        private static void Statements(StringBuilder code, PairModel pair, string indent)
+        {
+            var locals = 0;
+            var type = pair.DestinationName;
+            if (pair.ConstructorCanThrow)
+                code.Append(indent).Append(type).Append(" d;\n")
+                    .Append(indent).Append("try { d = new ").Append(type).Append("(); }\n")
+                    .Append(indent).Append("catch (global::System.Exception exception) { throw new global::System.Reflection.TargetInvocationException(exception); }\n");
+            else
+                code.Append(indent).Append("var d = new ").Append(type).Append("();\n");
+
+            foreach (var assignment in pair.Assignments)
+            {
+                if (assignment.Copy == null)
+                {
+                    code.Append(indent).Append("d.").Append(assignment.Destination).Append(" = ");
+                    Value(code, assignment, "source", indent, ref locals);
+                    code.Append(";\n");
+                    continue;
+                }
+
+                var body = indent + "    ";
+                code.Append(indent).Append("try\n").Append(indent).Append("{\n");
+                Guarded(code, assignment, body, ref locals);
+                code.Append(indent).Append("}\n")
+                    .Append(indent).Append("catch (global::System.ArgumentException) { throw; }\n")
+                    .Append(indent).Append("catch (global::System.Exception) { }\n");
+            }
+            code.Append(indent).Append("return d;\n");
+        }
+
+        private static void Guarded(StringBuilder code, Assignment assignment, string indent, ref int locals)
+        {
+            var copy = assignment.Copy!;
+            var source = "c" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            code.Append(indent).Append("var ").Append(source).Append(" = source.").Append(assignment.Source).Append(";\n");
+            const string generic = "global::System.Collections.Generic.";
+
+            if (copy.Kind != CopyKind.WidenedList)
+            {
+                code.Append(indent).Append("d.").Append(assignment.Destination).Append(" = ").Append(source).Append(" == null ? null : ");
+                if (copy.Kind == CopyKind.Array)
+                    code.Append("global::System.Linq.Enumerable.ToArray<").Append(copy.TypeArguments).Append(">(");
+                else
+                    code.Append("new ").Append(generic).Append(copy.Kind == CopyKind.List ? "List<" : "Dictionary<")
+                        .Append(copy.TypeArguments).Append(">(");
+                code.Append(source).Append(");\n");
+                return;
+            }
+
+            // A missing source gives an empty list. A subclass keeps its own enumeration
+            var result = "r" + locals.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var add = result + ".Add(global::System.Convert." + copy.Convert + "(item));\n";
+            code.Append(indent).Append("var ").Append(result).Append(" = new ").Append(generic).Append("List<")
+                .Append(copy.TypeArguments).Append(">(").Append(source).Append(" == null ? 0 : ").Append(source).Append(".Count);\n")
+                .Append(indent).Append("if (").Append(source).Append(" != null)\n").Append(indent).Append("{\n")
+                .Append(indent).Append("    if (").Append(source).Append(".GetType() == typeof(").Append(generic).Append("List<")
+                .Append(copy.SourceElement).Append(">))\n")
+                .Append(indent).Append("        foreach (var item in ").Append(source).Append(")\n")
+                .Append(indent).Append("            ").Append(add)
+                .Append(indent).Append("    else\n")
+                .Append(indent).Append("        foreach (var item in (").Append(generic).Append("IEnumerable<")
+                .Append(copy.SourceElement).Append(">)").Append(source).Append(")\n")
+                .Append(indent).Append("            ").Append(add)
+                .Append(indent).Append("}\n")
+                .Append(indent).Append("d.").Append(assignment.Destination).Append(" = ").Append(result).Append(";\n");
+        }
+
+        private static void Value(StringBuilder code, Assignment assignment, string source, string indent, ref int locals)
+        {
+            if (assignment.Nested != null)
+            {
+                var local = "n" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                code.Append(source).Append('.').Append(assignment.Source).Append(" is { } ").Append(local)
+                    .Append(" ? new ").Append(assignment.Nested.TypeName).Append('\n').Append(indent).Append("{\n");
+                Members(code, assignment.Nested.Assignments, local, indent + "    ", ref locals);
+                code.Append(indent).Append("} : null");
+            }
+            else if (assignment.Convert == null)
+                code.Append(source).Append('.').Append(assignment.Source);
+            else
+                code.Append("global::System.Convert.").Append(assignment.Convert).Append('(')
+                    .Append(source).Append('.').Append(assignment.Source).Append(')');
+        }
+
         private static void Members(StringBuilder code, EquatableList<Assignment> assignments, string source, string indent,
             ref int locals)
         {
             foreach (var assignment in assignments)
             {
                 code.Append(indent).Append(assignment.Destination).Append(" = ");
-                if (assignment.Nested != null)
-                {
-                    var local = "n" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    code.Append(source).Append('.').Append(assignment.Source).Append(" is { } ").Append(local)
-                        .Append(" ? new ").Append(assignment.Nested.TypeName).Append('\n').Append(indent).Append("{\n");
-                    Members(code, assignment.Nested.Assignments, local, indent + "    ", ref locals);
-                    code.Append(indent).Append("} : null");
-                }
-                else if (assignment.Convert == null)
-                    code.Append(source).Append('.').Append(assignment.Source);
-                else
-                    code.Append("global::System.Convert.").Append(assignment.Convert).Append('(')
-                        .Append(source).Append('.').Append(assignment.Source).Append(')');
+                Value(code, assignment, source, indent, ref locals);
                 code.Append(",\n");
             }
         }

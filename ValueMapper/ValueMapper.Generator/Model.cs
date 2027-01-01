@@ -30,9 +30,10 @@ namespace ValueMapperUtility.Generator
 
     internal sealed class Assignment : IEquatable<Assignment>
     {
-        public Assignment(string destination, string source, string? convert, NestedObject? nested = null)
+        public Assignment(string destination, string source, string? convert, NestedObject? nested = null, CollectionCopy? copy = null)
         {
             Nested = nested;
+            Copy = copy;
             Destination = destination;
             Source = source;
             Convert = convert;
@@ -42,14 +43,47 @@ namespace ValueMapperUtility.Generator
         public string Source { get; }
         public string? Convert { get; } // a System.Convert method, or null for a plain copy
         public NestedObject? Nested { get; } // an object constructed from the source property
+        public CollectionCopy? Copy { get; } // a new collection filled from the source property
 
         public bool Equals(Assignment? other)
             => other != null && other.Destination == Destination && other.Source == Source && other.Convert == Convert &&
-               Equals(other.Nested, Nested);
+               Equals(other.Nested, Nested) && Equals(other.Copy, Copy);
 
         public override bool Equals(object? obj) => Equals(obj as Assignment);
 
         public override int GetHashCode() => Destination.GetHashCode() ^ Source.GetHashCode();
+    }
+
+    internal enum CopyKind
+    {
+        List,
+        Array,
+        Dictionary,
+        WidenedList
+    }
+
+    internal sealed class CollectionCopy : IEquatable<CollectionCopy>
+    {
+        public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null)
+        {
+            Kind = kind;
+            TypeArguments = typeArguments;
+            SourceElement = sourceElement;
+            Convert = convert;
+        }
+
+        public CopyKind Kind { get; }
+        public string TypeArguments { get; } // of the new collection
+        public string? SourceElement { get; } // WidenedList only
+        public string? Convert { get; } // WidenedList only
+
+        public bool Equals(CollectionCopy? other)
+            => other != null && other.Kind == Kind && other.TypeArguments == TypeArguments &&
+               other.SourceElement == SourceElement && other.Convert == Convert;
+
+        public override bool Equals(object? obj) => Equals(obj as CollectionCopy);
+
+        public override int GetHashCode() => (int)Kind ^ TypeArguments.GetHashCode();
     }
 
     internal sealed class NestedObject : IEquatable<NestedObject>
@@ -116,6 +150,7 @@ namespace ValueMapperUtility.Generator
         public bool ConstructorCanThrow { get; }
         public int Depth { get; } // levels of nesting between differing types
         public bool HasNested => Assignments.Any(a => a.Nested != null);
+        public bool HasCollections => Assignments.Any(a => a.Copy != null);
 
         public string Key => SourceName + "|" + DestinationName;
         public string Id => Hash.Of(Key);

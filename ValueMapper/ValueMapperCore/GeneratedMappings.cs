@@ -28,7 +28,7 @@ namespace ValueMapperUtility.CompilerServices
         /// </remarks>
         public static void Register<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
             where TDestination : new()
-            => Keep(map, false, 0, contractVersion);
+            => Keep(map, false, 0, false, contractVersion);
 
         /// <summary>
         /// Like <see cref="Register{TSource,TDestination}"/>, for a mapping that constructs nested objects.
@@ -41,7 +41,19 @@ namespace ValueMapperUtility.CompilerServices
         /// <remarks>The mapping is used only where <see cref="CanInline"/> allows it.</remarks>
         public static void RegisterNested<TSource, TDestination>(Func<TSource, TDestination> map, int depth, int contractVersion)
             where TDestination : new()
-            => Keep(map, true, depth, contractVersion);
+            => Keep(map, true, depth, true, contractVersion);
+
+        /// <summary>
+        /// Like <see cref="Register{TSource,TDestination}"/>, for a mapping that copies collections, whose
+        /// enumeration may run code of the caller's.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <param name="map">The generated mapping.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        public static void RegisterWithCollections<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
+            where TDestination : new()
+            => Keep(map, false, 0, true, contractVersion);
 
         /// <summary>
         /// Whether nested objects may be constructed directly by the calling thread: not under a
@@ -51,7 +63,7 @@ namespace ValueMapperUtility.CompilerServices
         /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
         public static bool CanInline(int depth) => Nesting.Allows(depth);
 
-        private static void Keep<TSource, TDestination>(Func<TSource, TDestination> map, bool nested, int depth, int contractVersion)
+        private static void Keep<TSource, TDestination>(Func<TSource, TDestination> map, bool nested, int depth, bool userCode, int contractVersion)
             where TDestination : new()
         {
             if (map == null || contractVersion != ContractVersion)
@@ -64,6 +76,7 @@ namespace ValueMapperUtility.CompilerServices
                     return;
                 GeneratedMapping<TSource, TDestination>.Nested = nested;
                 GeneratedMapping<TSource, TDestination>.Depth = depth;
+                GeneratedMapping<TSource, TDestination>.RunsUserCode = userCode;
                 Volatile.Write(ref GeneratedMapping<TSource, TDestination>.Map, map);
             }
         }

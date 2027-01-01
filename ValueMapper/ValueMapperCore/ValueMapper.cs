@@ -53,7 +53,8 @@ namespace ValueMapperUtility
 
             Map = null;
             _direct = new DirectMapper<TSource, TDestination>(generated,
-                GeneratedMapping<TSource, TDestination>.Nested, GeneratedMapping<TSource, TDestination>.Depth, version);
+                GeneratedMapping<TSource, TDestination>.Nested, GeneratedMapping<TSource, TDestination>.Depth,
+                GeneratedMapping<TSource, TDestination>.RunsUserCode, version);
             Volatile.Write(ref _uses, int.MinValue);
             _isGenerated = true;
             return true;
