@@ -114,6 +114,10 @@ namespace ValueMapperUtility
             return plan.Report ?? throw new InvalidOperationException(plan.Failure);
         }
 
+        // Named in an expression rather than looked up, so that trimming keeps it
+        private static readonly ConstructorInfo WrapFailure = ((NewExpression)((Expression<Func<Exception, TargetInvocationException>>)
+            (e => new TargetInvocationException(e))).Body).Constructor!;
+
         private static MappingReport CreationReport(PropertyInfo[] properties, HashSet<string> ignored, HashSet<string> fed)
         {
             var left = properties.Where(p => !ignored.Contains(p.Name)
@@ -168,6 +172,18 @@ namespace ValueMapperUtility
 
             if (system && !type.IsValueType)
                 return Fail("framework types are not constructed.");
+
+            CompilerServices.GeneratedMappings.RunDeferred();
+            var generated = parameterless == null ? Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Creation) : null;
+
+            // Trimming removes parameter names. Generated construction does not need them
+            if (parameterless == null && type.GetConstructors().Any(c => c.GetParameters().Any(p => p.Name == null)))
+            {
+                var unnamed = Fail("its constructor parameter names are not available, as after trimming.");
+                return generated == null
+                    ? unnamed
+                    : new ConstructorPlan<TSource, TDestination>(version, generated, null, failure: unnamed.Failure);
+            }
 
             var srcProps = GetTypeProperties(typeof(TSource))
                               .Where(p => p.CanRead)
@@ -226,7 +242,7 @@ namespace ValueMapperUtility
                 : Expression.TryCatch(
                     Expression.New(chosen.Constructor, chosen.Arguments),
                     Expression.Catch(failure, Expression.Throw(
-                        Expression.New(typeof(TargetInvocationException).GetConstructor(new[] { typeof(Exception) })!, failure),
+                        Expression.New(WrapFailure, failure),
                         type)));
             statements.Add(Expression.Assign(result, construct));
 
@@ -260,8 +276,7 @@ namespace ValueMapperUtility
 
             statements.Add(result);
             var report = CreationReport(dstProps, ignored, fed);
-            CompilerServices.GeneratedMappings.RunDeferred();
-            var create = (parameterless == null ? Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Creation) : null)
+            var create = generated
                 ?? Expression.Lambda<Func<TSource, TDestination>>(Expression.Block(type, variables, statements), source).Compile();
 
             // As in BuildMap: flat mappings cannot take part in a cycle and are left untracked

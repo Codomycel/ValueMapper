@@ -89,3 +89,9 @@ Performance: keeping shared objects shared in generated object lists costs about
 | Automation spent quota on already-resolved tasks | #113: staleness check before quota; empty diffs parked |
 | Automation GitHub identity not isolated | #113: isolated gh profile, login and remote verified before writes |
 | Stop Today ignored by the controller | #113: controller honours the flag |
+
+## Trimming and Native AOT (not supported, SG-707)
+
+The runtime engine uses reflection and publishing reports IL2104. `tools/verify_package.py` runs a
+trimmed sample (and a native AOT one off Windows). Trimming removes constructor parameter names, so
+`Create` then works only where construction was generated.

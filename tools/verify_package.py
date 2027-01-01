@@ -5,11 +5,14 @@ configuration on .NET 6, 8 and 10, beside the SDK's own generators; that runtime
 it off; that no dependency or Roslyn assembly reaches the consumer; and that upgrading from the
 published release and removing the package both leave a clean build. It also runs the documentation
 examples against the package with and without generation, an application of several projects, and
-incremental builds after member changes. Nothing is published.
+incremental builds after member changes. It publishes a trimmed application, and a native AOT one
+where the platform linker is available (not on Windows), and runs them. Nothing is published to a
+feed.
 
     python tools/verify_package.py
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -103,6 +106,8 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         work = Path(temporary)
         feed = work / "feed"
+        # pack does not build a project that has GeneratePackageOnBuild, so it would pack whatever is in bin/
+        run(["dotnet", "build", PROJECT, "-c", "Release", f"-p:PackageVersion={VERSION}"], ROOT)
         run(["dotnet", "pack", PROJECT, "-c", "Release", f"-p:PackageVersion={VERSION}", "-o", feed], ROOT)
 
         with zipfile.ZipFile(feed / f"ValueMapper.{VERSION}.nupkg") as package:
@@ -167,6 +172,7 @@ def main():
         print("several projects: ok")
         incremental_builds(work, environment)
         print("incremental builds: ok")
+        trimmed_and_aot(work, environment)
 
 
 def upgrade_and_remove(work, environment):
@@ -318,6 +324,50 @@ System.Console.WriteLine(string.Join(" ", typeof(Target).GetProperties().OrderBy
     step("deleting one", a, plain_a, "A=1")
     # Only the referenced library changes
     step("a library change", "public int A { get; set; } = 5;", plain_a, "A=5")
+
+
+TRIMMED = """using ValueMapperUtility;
+var source = new Source { Value = 5, Number = "7" };
+Try("map", () => ValueMapper.Map<Source, Target>(source).Value);
+Try("converted", () => ValueMapper.Map<Source, Converted>(source).Value + ValueMapper.Map<Source, Converted>(source).Number);
+Try("list", () => ValueMapper.MapList<Source, Target>(new[] { source })[0].Value);
+Try("create", () => ValueMapper.Create<Source, Built>(source).Value);
+Try("create at run time", () => ValueMapper.Create<Source, Widened>(source).Value);
+
+static void Try(string name, System.Func<object> run)
+{
+    try { System.Console.WriteLine($"{name}={run()}"); }
+    catch (System.Exception e) { System.Console.WriteLine($"{name}={e.GetType().Name}"); }
+}
+
+public class Source { public int Value { get; set; } public string Number { get; set; } = ""; }
+public class Target { public int Value { get; set; } }
+public class Converted { public long Value { get; set; } public int Number { get; set; } }
+public record Built(int Value);
+public record Widened(long Value);
+"""
+
+
+def trimmed_and_aot(work, environment):
+    """Records what works after trimming. Not a support claim: the publish reports trim warnings."""
+    system = {"win32": "win", "darwin": "osx"}.get(sys.platform, "linux")
+    modes = {"trimmed": ["-p:PublishTrimmed=true", "--self-contained"]}
+    if system != "win":  # native AOT needs the C++ build tools there
+        modes["aot"] = ["-p:PublishAot=true"]
+    for mode, arguments in modes.items():
+        directory = project(work / mode / "Application", {"Program.cs": TRIMMED}, executable=True)
+        file = directory / "Application.csproj"
+        file.write_text(file.read_text(encoding="utf-8").replace("<TreatWarningsAsErrors>true", "<TreatWarningsAsErrors>false"),
+                        encoding="utf-8")
+        log = run(["dotnet", "publish", "-c", "Release", "-r", f"{system}-x64", "-o", "out",
+                   "-p:UseSharedCompilation=false", *arguments], directory, environment)
+        executable = directory / "out" / ("Application.exe" if system == "win" else "Application")
+        output = run([executable], directory, environment).splitlines()
+        codes = sorted(set(re.findall(r"warning (IL\d+)", log)))
+        print(f"{mode}: {' '.join(output)}; warnings {', '.join(codes) or 'none'}")
+        # The last one is planned at run time, which needs the parameter names that trimming removes
+        expected = ["map=5", "converted=12", "list=5", "create=5", "create at run time=InvalidOperationException"]
+        check(output == expected, f"{mode}: {output}, expected {expected}")
 
 
 if __name__ == "__main__":
