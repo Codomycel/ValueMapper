@@ -175,16 +175,45 @@ namespace Demo
         [InlineData("(System.Func<S, System.Collections.Generic.ISet<string>?, D>)ValueMapper.Map<S, D>", true)]
         [InlineData("M.Map<S, D>(new S())", true)]
         [InlineData("Map<S, D>(new S())", true)]
+        [InlineData("ValueMapper.Map<S, D>(new S(), null)", true)]
+        [InlineData("ValueMapper.Map<S, D>(new S(), (s, d) => { })", true)]
+        [InlineData("ValueMapper.MapList<S, D>(new[] { new S() }, (s, d) => { })", true)]
+        [InlineData("ValueMapper.MapToExistingList<S, D>(new[] { new S() }, new System.Collections.Generic.List<D>())", true)]
+        [InlineData("Warm(() => ValueMapper.PreWarmMapping<S, D>())", true)]
+        [InlineData("M.TryMap<S, D>(new S(), out var d)", true)]
+        [InlineData("((System.Func<object>)(() => ValueMapper.Map<S, D>(new S())))()", true)]
         [InlineData("ValueMapper.MapToExisting(new S(), new D())", false)]
+        [InlineData("ValueMapper.MapToExisting<S, D>(new S(), new D())", false)]
+        [InlineData("ValueMapper.Map<dynamic, D>(new S())", false)]
+        [InlineData("ValueMapper.Map<D, D>(new D())", false)]
+        [InlineData("ValueMapper.GetMappingReport<S, D>()", false)]
+        [InlineData("typeof(ValueMapper).GetMethod(\"PreWarmMapping\")!.MakeGenericMethod(typeof(S), typeof(D))", false)]
         [InlineData("ValueMapper.Map(new S())", false)]
         [InlineData("Open<S, D>(new S())", false)]
         public void CallShapes(string call, bool generated)
         {
             var source = "using ValueMapperUtility; using M = ValueMapperUtility.ValueMapper; using static ValueMapperUtility.ValueMapper; " + Pair +
                          "public static class Run { public static object Go() => " + call + "; " +
-                         "static T2 Open<T1, T2>(T1 s) where T2 : new() => ValueMapper.Map<T1, T2>(s); }";
+                         "static T2 Open<T1, T2>(T1 s) where T2 : new() => ValueMapper.Map<T1, T2>(s); " +
+                         "static object Warm(System.Action warm) { warm(); return null!; } }";
             var (_, result) = Generate(Compile(source));
             Assert.Equal(generated ? 2 : 0, result.GeneratedTrees.Length);
+        }
+
+        [Theory]
+        [InlineData("public class S { public S? Next { get; set; } } public class D { public D? Next { get; set; } }")]
+        [InlineData("public class S { public System.Collections.Generic.List<S>? Children { get; set; } } public class D { public System.Collections.Generic.List<D>? Children { get; set; } }")]
+        [InlineData("public class S { public S[]? Children { get; set; } } public class D { public D[]? Children { get; set; } }")]
+        [InlineData("public class S { public System.Collections.Generic.Dictionary<string, S>? Map { get; set; } } public class D { public System.Collections.Generic.Dictionary<string, D>? Map { get; set; } }")]
+        [InlineData("public class N<T> { public N<N<T>>? Deeper { get; set; } } public class M<T> { public M<M<T>>? Deeper { get; set; } } public class S { public N<int>? A { get; set; } } public class D { public M<int>? A { get; set; } }")]
+        public void RecursiveTypeGraphs_TerminateAndAreLeftToTheRuntime(string types)
+        {
+            var (_, result) = Generate(Compile("using ValueMapperUtility; " + types +
+                                               " public static class Run { public static void Go() => ValueMapper.Map<S, D>(new S()); }"));
+
+            Assert.Null(result.Results[0].Exception);
+            Assert.Empty(result.GeneratedTrees);
+            Assert.Equal("VMG001", Assert.Single(result.Diagnostics).Id);
         }
 
         [Fact]
@@ -230,7 +259,14 @@ namespace Demo
             var reasons = driver.GetRunResult().Results[0].TrackedSteps["Pairs"]
                 .SelectMany(step => step.Outputs).Select(o => o.Reason);
             Assert.All(reasons, r => Assert.True(r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, r.ToString()));
+            var outputs = OutputReasons(driver);
+            Assert.NotEmpty(outputs);
+            Assert.All(outputs, r => Assert.True(r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, r.ToString()));
         }
+
+        private static List<IncrementalStepRunReason> OutputReasons(GeneratorDriver driver)
+            => driver.GetRunResult().Results[0].TrackedOutputSteps.SelectMany(s => s.Value)
+                .SelectMany(step => step.Outputs).Select(o => o.Reason).ToList();
 
         [Fact]
         public void HostileNames_Compile()
@@ -275,6 +311,8 @@ namespace @event.@namespace
                 .SelectMany(step => step.Outputs).Select(o => o.Reason).ToList();
             Assert.Single(reasons, r => r is IncrementalStepRunReason.Modified or IncrementalStepRunReason.New);
             Assert.Single(reasons, r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged);
+            // Of the emitted files, only the changed pair's is rewritten
+            Assert.Single(OutputReasons(driver), r => r == IncrementalStepRunReason.Modified);
         }
 
         [Fact]

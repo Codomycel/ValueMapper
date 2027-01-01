@@ -78,8 +78,9 @@ no nested constructor that might run code, so no guard or depth counting is need
 **Options**: analyse call sites; require an attribute or declaration.
 
 **Decision**: analyse references to the `ValueMapper` methods that have two closed type arguments,
-including method groups and `using static`. Nested and element mappings are inlined into the root
-mapping. Open generic callers, `object`-typed sources, reflection and assemblies built without the
+including method groups and `using static`. `MapToExisting` is not analysed: it always runs on the
+runtime, so nothing would use a mapping generated for that call alone. Nested and element mappings
+are inlined into the root mapping. Open generic callers, `object`-typed sources, reflection and assemblies built without the
 generator use the runtime engine.
 
 **Consequences**: zero configuration; some pairs are never generated, silently and correctly.
