@@ -3,7 +3,7 @@
     {
       "src": [{ "src": "../ValueMapper/ValueMapperCore", "files": ["ValueMapper.csproj"] }],
       "dest": "api",
-      "properties": { "NoWarn": "CS8625;CS8714" }
+      "properties": { "NoWarn": "CS8625;CS8714", "DocumentationBuild": "true" }
     }
   ],
   "build": {
