@@ -17,4 +17,7 @@ per pair and gives the reason, for example:
 | two source properties have the same name ignoring case | the runtime rejects the pair |
 | a type cannot be named from generated code | private, file-local or anonymous type |
 
+A reason about a property names it; inside a nested object or list it also names the outer
+property, for example `in 'Child', ...`.
+
 No action is needed: the mapping works either way.

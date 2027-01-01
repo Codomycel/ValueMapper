@@ -147,14 +147,15 @@ namespace ValueMapperUtility.Generator
                 if (property.GetMethod == null)
                     continue;
                 if (sources.ContainsKey(property.Name))
-                    return "two source properties have the same name ignoring case";
+                    return $"two source properties have the same name ignoring case as '{property.Name}'";
                 sources.Add(property.Name, property);
             }
 
             var isRoot = graph.Objects == 1;
             var destinations = PublicProperties(destination, cancellation).ToList();
-            if (destinations.GroupBy(p => p.Name, StringComparer.Ordinal).Any(g => g.Count() > 1))
-                return "a destination property is hidden";
+            var hidden = destinations.GroupBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+            if (hidden != null)
+                return $"a destination property is hidden: '{hidden.Key}'";
             var ignored = new HashSet<string>(
                 destinations.Where(p => Attribute(p, "ValueMapperIgnoreAttribute") != null).Select(p => p.Name),
                 StringComparer.Ordinal);
@@ -203,7 +204,7 @@ namespace ValueMapperUtility.Generator
                     var members = new List<Assignment>();
                     var reason = Analyze(item, mappedItem, compilation, members, new Graph(), out _, cancellation);
                     if (reason != null)
-                        return reason;
+                        return $"in '{target.Name}', {reason}";
                     if (members.Any(m => m.Nested != null || m.Copy != null))
                         return $"the elements of '{target.Name}' hold objects or collections";
                     if (++graph.Properties > MaxProperties)
@@ -230,7 +231,7 @@ namespace ValueMapperUtility.Generator
                     var members = new List<Assignment>();
                     var reason = Analyze(from, to, compilation, members, graph, out var inner, cancellation);
                     if (reason != null)
-                        return reason;
+                        return $"in '{target.Name}', {reason}";
 
                     depth = Math.Max(depth, inner + (SymbolEqualityComparer.Default.Equals(from, to) ? 0 : 1));
                     assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), null, new NestedObject(

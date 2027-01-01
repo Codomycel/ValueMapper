@@ -3,6 +3,8 @@
   <!-- The same generator, built against a newer compiler so that it can also intercept calls -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- What ships names no folder of the machine that built it -->
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))=/_/</PathMap>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <AssemblyName>ValueMapper.Generator</AssemblyName>

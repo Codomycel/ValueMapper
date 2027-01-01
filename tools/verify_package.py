@@ -112,6 +112,12 @@ def main():
         check(content == LAYOUT, f"unexpected layout: missing {LAYOUT - content}, extra {content - LAYOUT}")
         run([sys.executable, ROOT / "tools" / "security_scan.py", "--packages", feed], ROOT)
         check("<dependency " not in manifest, "the package declares a dependency")
+        # Nothing that ships, symbols included, may name the folder it was built in
+        roots = [form.encode(encoding) for form in {str(ROOT), ROOT.as_posix()} for encoding in ("utf-8", "utf-16-le")]
+        for archive in feed.glob("*nupkg"):
+            with zipfile.ZipFile(archive) as package:
+                leaking = [n for n in package.namelist() if any(root in package.read(n) for root in roots)]
+            check(not leaking, f"{archive.name}: the build folder appears in {leaking}")
 
         # nuget.org only for .NET reference packs; this version of ValueMapper exists in the local feed alone
         (work / "nuget.config").write_text(
@@ -145,6 +151,10 @@ def main():
                   f"{name}: registration expected {registered}, generated {generated}")
             check(any(n.endswith("Interceptor.g.cs") for n in generated) == intercepted,
                   f"{name}: interception expected {intercepted}, generated {generated}")
+            # Interceptors name call sites; neither they nor the assembly may name this machine's folders
+            texts = [f.read_text(encoding="utf-8-sig") for f in (consumer / "generated").rglob("*.cs")]
+            check(not any(str(work) in t or str(work).replace("\\", "/") in t for t in texts),
+                  f"{name}: a generated file holds an absolute path")
             print(f"{name}: ok")
 
         upgrade_and_remove(work, environment)
