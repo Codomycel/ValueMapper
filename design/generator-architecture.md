@@ -172,3 +172,21 @@ Exceptions:
 | Enum values to text | `Enum.GetName` reads enum metadata inside the framework |
 
 Intercepted calls on flat pairs go straight to the generated code and touch none of the above.
+
+## Build cost (SG-614, SG-615)
+
+Measured by `BuildCostTests` with the generator driver on one development machine (.NET 8, three
+runs each; pairs have three members). Timings are indicative; the tests assert only the budget.
+
+| Pairs | First run | After a one-member edit |
+|---|---|---|
+| 10 | 13 ms | 11-13 ms |
+| 50 | 50-73 ms | 44-49 ms |
+| 200 | 125-220 ms | 94-126 ms |
+
+- Budget: a first run over 200 pairs stays under 10 seconds.
+- An edit to one pair regenerates one output; the other pairs stay cached.
+- The compiled assembly grows linearly, by 9,216 bytes at 10 pairs, 77,312 at 100 and 155,648 at
+  200 (about 780 bytes per pair). Trimmed size was not measured.
+- Nested pairs are inlined into the root mapping, so a child type used by several roots is emitted
+  once per root. Whether shared methods would be a better balance is still open (#249).

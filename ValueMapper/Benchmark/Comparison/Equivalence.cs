@@ -53,6 +53,11 @@ public static partial class Equivalence
             ("AutoMapper", AutoMap.Instance.Map<RenamedDto>(s)),
             ("Mapster", s.Adapt<RenamedSource, RenamedDto>()),
             ("Mapperly", MapperlyMapper.Map(s)));
+
+        var without = VM.Map<RenamedSource, RenamedDto>(s, new HashSet<string> { "Email" });
+        var expected = ManualMapper.Map(s);
+        expected.Email = "";
+        Check("Renamed with an ignored set", s, expected, ("ValueMapper", without));
     }
 
     public static void Flat()
