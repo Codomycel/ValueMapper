@@ -70,6 +70,12 @@ def key_of(bench):
     return name + params.split("=")[1] if params.startswith("Count=") else name
 
 
+def memory(m):
+    per_thousand = 1000 / m["TotalOperations"]
+    return {"bytes": m["BytesAllocatedPerOperation"], "gen0": m["Gen0Collections"] * per_thousand,
+            "gen1": m["Gen1Collections"] * per_thousand, "gen2": m["Gen2Collections"] * per_thousand}
+
+
 def read_run(directory):
     rows, host = {}, None
     files = glob.glob(str(Path(directory) / "results" / "*-report-full-compressed.json"))
@@ -77,16 +83,13 @@ def read_run(directory):
         data = json.loads(Path(file).read_text(encoding="utf-8-sig"))
         host = data["HostEnvironmentInfo"]
         for bench in data["Benchmarks"]:
-            s, m = bench["Statistics"], bench["Memory"]
+            s, m = bench["Statistics"], bench.get("Memory")
             if s is None:
                 raise SystemExit(f"Failed benchmark in {file}: {bench['FullName']}")
             rows[(key_of(bench), bench["Method"])] = {
                 "mean": s["Mean"], "median": s["Median"], "stddev": s["StandardDeviation"],
                 "stderr": s["StandardError"], "error": s["ConfidenceInterval"]["Margin"], "n": s["N"],
-                "bytes": m["BytesAllocatedPerOperation"],
-                "gen0": m["Gen0Collections"] * 1000 / m["TotalOperations"],
-                "gen1": m["Gen1Collections"] * 1000 / m["TotalOperations"],
-                "gen2": m["Gen2Collections"] * 1000 / m["TotalOperations"],
+                **(memory(m) if m else {}),
             }
     return rows, host
 
