@@ -62,6 +62,21 @@ public static class Program { public static void Run() { " + statement + " } }";
             Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
         }
 
+        [Theory]
+        [InlineData("public class S { public int A { get; set; } public int a { get; set; } } public class D { public int A { get; set; } }", "'a'")]
+        [InlineData("public class B { public int A { get; set; } } public class S { public int A { get; set; } } public class D : B { public new long A { get; set; } }", "'A'")]
+        [InlineData("public class N { public int V { get; set; } } public class M { public System.Guid V { get; set; } } public class S { public N? Child { get; set; } } public class D { public M? Child { get; set; } }", "in 'Child', 'V'")]
+        public void FallbackDiagnostics_NameThePairTheMemberAndWhatHappens(string types, string member)
+        {
+            var (_, result) = Generate(Compile("using ValueMapperUtility; " + types +
+                " public static class Run { public static void Go() => ValueMapper.Map<S, D>(new S()); }"));
+
+            var message = Assert.Single(result.Diagnostics).GetMessage();
+            Assert.Contains("from 'global::S' to 'global::D'", message);
+            Assert.Contains(member, message);
+            Assert.Contains("The runtime engine maps it.", message);
+        }
+
         [Fact]
         public void GeneratedCodeAndDiagnostics_HoldNoPaths()
         {
