@@ -23,6 +23,12 @@ the "Resolved" table in `.claude/knowledge/known-issues.md`.
 | Property matching or attributes | `FindSourceProperty` (mapping) and `GetMappingReport` (duplicates it) |
 | What one property does | `BuildAssignment`; check `BuildDirectObject` and `InlineConversion` still agree |
 
+## Source generator
+
+A runtime behaviour change needs the matching check in `ValueMapper.Generator/Analysis.cs` and
+`Emitter.cs`: generate only what behaves the same, otherwise fall back. Add a case to the
+generated conformance projects. `GeneratedMappings` is public: add members, never change them.
+
 ## Constraints
 
 See "Coding conventions" in `CLAUDE.md`. Also update `ValueMapperCore/README.md` and the API

@@ -38,6 +38,19 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 ---
 
+## Source generator (epic #166, unreleased)
+
+Not defects: these are left to the runtime engine, which maps them as before.
+
+- Conversions from nullable sources, and text to enum, `Guid` or `TimeSpan`.
+- Lists inside nested objects, list elements holding objects or collections, other collection types.
+- Cyclic type graphs.
+
+Performance: keeping shared objects shared in generated object lists costs about 17-45 ns per
+10-element order, so libraries without that behaviour are faster there (#224).
+
+---
+
 ## Design limitations (intentional, do not queue)
 
 - `TDestination : new()` is required; no constructor injection.

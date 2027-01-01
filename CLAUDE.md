@@ -37,6 +37,12 @@ dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Rele
 - `MapList` / `MapToArray` use `Parallel.For` from 200 items (max 8 threads); `MapList` stays
   sequential below 1500 for hot flat pairs that run no user code.
 
+## Source generator (epic #166, unreleased)
+
+`ValueMapper.Generator` and `ValueMapper.Generator.Interceptors` (netstandard2.0) ship inside the
+package. Generate only pairs that behave exactly like the runtime engine; otherwise fall back. No
+new run-time code generation. Progress: `python tools/p15_progress.py`.
+
 ## Public API
 
 ```csharp

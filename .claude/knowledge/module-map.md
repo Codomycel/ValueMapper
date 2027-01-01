@@ -1,6 +1,6 @@
 # ValueMapper — Module Map
 
-**Assessed commit**: `c0ea867`
+**Assessed commit**: `88af183`
 
 ## Library
 
@@ -10,6 +10,20 @@
 | `ValueMapperCore/DirectMapping.cs` | Second-tier compiled mapper for hot pairs (`BuildDirect`) |
 | `ValueMapperCore/Attribute/*.cs` | `[ValueMapperMapping]`, `[ValueMapperIgnore]` |
 | `ValueMapperCore/InertConstructor.cs` | IL check that lets nested mapping skip guards |
+| `ValueMapperCore/GeneratedMappings.cs` | Public, editor-hidden `CompilerServices.GeneratedMappings`: what generated code calls |
+| `ValueMapperCore/GeneratedMapping.cs` | Where a generated mapping for a pair is kept |
+| `ValueMapperCore/Nesting.cs` | Per-thread depth and tracked-path state |
+| `ValueMapperCore/Elements.cs` | The element loop for generated object lists |
+| `ValueMapperCore/buildTransitive/` | Props for consuming projects (`ValueMapperGeneration`, interceptor namespaces) |
+
+## Source generator (epic #166, unreleased)
+
+| File | Responsibility |
+|------|----------------|
+| `ValueMapper.Generator/ValueMapperGenerator.cs`, `Discovery.cs` | Incremental pipeline; finds pairs from call sites |
+| `ValueMapper.Generator/Analysis.cs`, `Model.cs` | Decides eligibility; the equatable model |
+| `ValueMapper.Generator/Emitter.cs` | Registration source |
+| `ValueMapper.Generator.Interceptors/` | The same sources built on Roslyn 4.12, plus interception of `Map` calls |
 | `ValueMapperCore/README.md` | NuGet package readme (update for public API changes) |
 
 ## Tests
@@ -18,6 +32,12 @@
 |------|----------------|
 | `UnitTests.cs` | Test cases (`[Fact]` and `[Theory]`) (`ValueMapperTests`) plus test-local model classes at the end |
 | `TestModels.cs`, `Source*.cs`, `Destination*.cs` | Shared models |
+
+| Project | Responsibility |
+|---------|----------------|
+| `UnitTestGenerator/` | Generator output, diagnostics and caching |
+| `UnitTestGeneratedConformance/` | Runtime tests plus generated-pair tests with the generator on |
+| `UnitTestInterceptedConformance/` | The same with interception |
 
 Test names are prefixed by the API or feature under test (`Map_`, `MapList_`, `MapToArray_`,
 `TryMap_`, `MapToExisting_`, `GetMappingReport_`, `Clear`/`PreWarmMapping`); search by prefix.
@@ -46,7 +66,9 @@ Commands in its `README.md`. `../Benchmark.Historical/` measures the published 1
 | `.github/workflows/docs.yml` | Check examples, build the site, deploy to GitHub Pages from `main` |
 | `ValueMapper/.github/workflows/ci.yml` | Inert (GitHub ignores nested workflow folders) |
 | `.automation/` | Automation pipeline, see its `README.md` |
+| `tools/verify_package.py`, `tools/security_scan.py` | Package layout and consumer check; publication safety |
+| `tools/p15_progress.py` | Progress of epic #166 by acceptance criteria |
 
 ## High-risk areas
 
-`StaticMapper.GetMap`/`MarkCleared` (concurrency); `BuildAssignment` (decides what each property does); the per-property catch blocks built by `Guard` (hide errors).
+`StaticMapper.GetMap`/`MarkCleared` (concurrency); generator eligibility in `Analysis.cs` (must fall back whenever behaviour could differ); `BuildAssignment` (decides what each property does); the per-property catch blocks built by `Guard` (hide errors).

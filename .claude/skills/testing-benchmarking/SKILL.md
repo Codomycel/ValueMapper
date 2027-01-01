@@ -21,6 +21,10 @@ dotnet test ValueMapper/ValueMapper.sln -c Release --filter "FullyQualifiedName~
 - A failed second-tier compilation falls back silently. `MapRepeatedly` asserts that the pair was
   compiled; pass `compiles: false` only for pairs that are ineligible by design.
 
+The solution includes the generator projects. Tests that read `GeneratedMapping<,>` fields must
+first invoke the internal `RunDeferred`, because registration is deferred. Packaging changes:
+`python tools/verify_package.py`.
+
 ## Automation tests
 
 `python -m pytest .automation/tests -q` (run from the repository root).
@@ -37,6 +41,16 @@ full comparison (about 45 minutes). Run nothing else CPU-heavy at the same time.
 are in `documentation/benchmarks/technical.md`.
 For a performance claim, run the affected comparison classes before and after the change on the same
 machine and report both. Never estimate numbers. Do not commit `BenchmarkDotNet.Artifacts`.
+
+## Generator benchmarks
+
+`UseValueMapperGenerator=intercept` (environment variable) runs the comparison with the generated
+engine; without it ValueMapper is the runtime engine.
+
+Differences under about 10% need the old and new builds run alternately in several processes
+(`--launchCount`); tables from different sessions mislead. Cold figures exclude library load and
+module initializers; measure first use in a fresh process. A microbenchmark with concrete types
+does not predict the library's shared generic code: confirm in the real benchmark.
 
 ## Publishing benchmark figures
 
