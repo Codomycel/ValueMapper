@@ -87,6 +87,10 @@ cannot run user code. `RegisterNested` records the depth; the runtime, and inter
 from `ValueMapper`, so that asking does not initialise the mapper. `ValueMapper.Generator.Interceptors`
 is the Roslyn 4.12 build that also intercepts `Map` calls.
 
+Arrays, lists and dictionaries of built-in values are copied by generated code on the root object,
+each under its own guard as on the runtime; `RegisterWithCollections` tells the runtime that
+enumeration may run user code. Lists of objects are not generated.
+
 ## Caches
 
 | Cache | Invalidation |

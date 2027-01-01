@@ -24,6 +24,8 @@ namespace ValueMapperUtility.Generator
             public readonly HashSet<string> Ancestors = new HashSet<string>();
             public int Objects;
             public int Properties;
+            public bool CopiesCollections;
+            public bool SetsInitOnly;
         }
 
         // Members of a type, listed once however many pairs use it
@@ -144,6 +146,7 @@ namespace ValueMapperUtility.Generator
                 sources.Add(property.Name, property);
             }
 
+            var isRoot = graph.Objects == 1;
             var destinations = PublicProperties(destination, cancellation).ToList();
             if (destinations.GroupBy(p => p.Name, StringComparer.Ordinal).Any(g => g.Count() > 1))
                 return "a destination property is hidden";
@@ -171,6 +174,18 @@ namespace ValueMapperUtility.Generator
                     return $"'{target.Name}' is obsolete or experimental";
                 if (!IsAuto(origin, getter, cancellation) || !IsAuto(target, setter, cancellation))
                     return $"'{target.Name}' is not an auto-property on both sides";
+
+                graph.SetsInitOnly |= setter.IsInitOnly;
+
+                // Each copy has its own guard, which only the root object is written to hold
+                if (isRoot && Copy(origin.Type, target.Type) is { } copy)
+                {
+                    if (++graph.Properties > MaxProperties)
+                        return "there are too many properties";
+                    graph.CopiesCollections = true;
+                    assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), null, copy: copy));
+                    continue;
+                }
 
                 if (IsComplex(origin.Type, cancellation) && IsComplex(target.Type, cancellation))
                 {
@@ -200,7 +215,61 @@ namespace ValueMapperUtility.Generator
             }
 
             graph.Ancestors.Remove(pairName);
+            // A guarded copy is assigned after construction, which init-only properties do not allow
+            if (isRoot && graph.CopiesCollections && graph.SetsInitOnly)
+                return "a collection is copied into an object with init-only properties";
             return null;
+        }
+
+        // Arrays, lists and dictionaries of built-in values become new ones, as on the runtime.
+        // Null for every other pair of types
+        private static CollectionCopy? Copy(ITypeSymbol from, ITypeSymbol to)
+        {
+            var source = Element(from);
+            var destination = Element(to);
+            if (source != null && destination != null)
+            {
+                if (SymbolEqualityComparer.Default.Equals(source, destination))
+                    return new CollectionCopy(to.TypeKind == TypeKind.Array ? CopyKind.Array : CopyKind.List,
+                        destination.ToDisplayString(TypeNames.Format));
+
+                return from.TypeKind != TypeKind.Array && to.TypeKind != TypeKind.Array &&
+                       Widens(source.SpecialType, destination.SpecialType)
+                    ? new CollectionCopy(CopyKind.WidenedList, destination.ToDisplayString(TypeNames.Format),
+                        source.ToDisplayString(TypeNames.Format), "To" + destination.MetadataName)
+                    : null;
+            }
+
+            return IsFramework(from, "Dictionary", 2) && SymbolEqualityComparer.Default.Equals(from, to) &&
+                   ((INamedTypeSymbol)to).TypeArguments.All(IsBuiltIn)
+                ? new CollectionCopy(CopyKind.Dictionary, string.Join(", ",
+                    ((INamedTypeSymbol)to).TypeArguments.Select(a => a.ToDisplayString(TypeNames.Format))))
+                : null;
+        }
+
+        // The element of an array or List<T> of built-in values
+        private static ITypeSymbol? Element(ITypeSymbol type)
+        {
+            var element = type is IArrayTypeSymbol { Rank: 1 } array ? array.ElementType
+                : IsFramework(type, "List", 1) ? ((INamedTypeSymbol)type).TypeArguments[0]
+                : null;
+            return element != null && IsBuiltIn(element) ? element : null;
+        }
+
+        private static bool IsFramework(ITypeSymbol type, string name, int arity)
+            => type is INamedTypeSymbol named && named.Name == name && named.Arity == arity &&
+               named.ContainingType == null && named.ContainingNamespace.ToDisplayString() == "System.Collections.Generic";
+
+        private static bool IsBuiltIn(ITypeSymbol type)
+        {
+            if (type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } nullable)
+                type = nullable.TypeArguments[0];
+            if (type.TypeKind == TypeKind.Enum)
+                return true;
+            return type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String
+                       or SpecialType.System_DateTime ||
+                   type.ToDisplayString() is "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" &&
+                   type.ContainingAssembly?.Identity.Name is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
         }
 
         // The runtime's test for a property that is deep-mapped

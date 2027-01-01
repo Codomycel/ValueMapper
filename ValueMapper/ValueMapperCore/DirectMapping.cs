@@ -44,15 +44,15 @@ namespace ValueMapperUtility
         private Func<TSource[], TDestination[], int>? _fillArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
 
-        // A generated mapping's copies cannot fail, and nested ones are only generated over
-        // constructors that cannot, so only the root constructor of a flat pair can run user code
-        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, int version)
+        // Unless the registration says otherwise, a generated mapping's copies cannot fail, so only
+        // the root constructor can run user code
+        public DirectMapper(Func<TSource, TDestination> map, bool hasNested, int depth, bool runsUserCode, int version)
         {
             Map = map;
             HasNested = hasNested;
             Depth = depth;
             Version = version;
-            if (hasNested)
+            if (runsUserCode)
                 _userCode = 1;
         }
 

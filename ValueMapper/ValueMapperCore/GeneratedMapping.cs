@@ -10,6 +10,7 @@ namespace ValueMapperUtility
 
         // Written before Map, and read after it
         public static bool Nested;
-        public static int Depth; // written once, by Interlocked
+        public static int Depth;
+        public static bool RunsUserCode; // written once, by Interlocked
     }
 }

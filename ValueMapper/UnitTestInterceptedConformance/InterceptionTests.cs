@@ -66,6 +66,61 @@ namespace UnitTestInterceptedConformance
             }
         }
 
+        public class Bag
+        {
+            public List<string>? Names { get; set; } = new() { "a" };
+            public int[]? Numbers { get; set; } = { 1, 2 };
+            public List<int>? Widened { get; set; } = new() { 3 };
+            public Dictionary<string, int>? Counts { get; set; } = new() { ["a"] = 1 };
+            public string[]? Listed { get; set; } = { "x" };
+        }
+
+        public class BagDto
+        {
+            public List<string>? Names { get; set; } = new();
+            public int[]? Numbers { get; set; }
+            public List<long>? Widened { get; set; }
+            public Dictionary<string, int>? Counts { get; set; }
+            public List<string>? Listed { get; set; }
+        }
+
+        private class Failing : List<int>, IEnumerable<int>
+        {
+            IEnumerator<int> IEnumerable<int>.GetEnumerator() => throw new InvalidOperationException();
+        }
+
+        private static BagDto Copy(Bag source) => ValueMapper.Map<Bag, BagDto>(source);
+
+        // An ignored set that ignores nothing forces the runtime, which is the reference
+        private static BagDto ByRuntime(Bag source) => ValueMapper.Map<Bag, BagDto>(source, new HashSet<string> { "none" });
+
+        [Fact]
+        public void Collections_AreCopiedAsByTheRuntime()
+        {
+            Assert.Contains(Calls(nameof(Copy)), m => m.DeclaringType!.Namespace == "ValueMapperUtility.Generated");
+
+            var empty = new Bag { Names = null, Numbers = null, Widened = null, Counts = null, Listed = null };
+            var failing = new Bag { Widened = new Failing() };
+            foreach (var source in new[] { new Bag(), empty, failing })
+            {
+                var expected = ByRuntime(source);
+                foreach (var actual in new[] { Copy(source), ValueMapper.MapList<Bag, BagDto>(new[] { source })[0] })
+                {
+                    Assert.Equal(expected.Names, actual.Names);
+                    Assert.Equal(expected.Numbers, actual.Numbers);
+                    Assert.Equal(expected.Widened, actual.Widened);
+                    Assert.Equal(expected.Counts, actual.Counts);
+                    Assert.Equal(expected.Listed, actual.Listed);
+                }
+            }
+
+            var bag = new Bag();
+            var copy = Copy(bag);
+            Assert.NotSame(bag.Names, copy.Names);
+            Assert.NotSame(bag.Numbers, copy.Numbers);
+            Assert.NotSame(bag.Counts, copy.Counts);
+        }
+
         private static Target Direct(Source source) => ValueMapper.Map<Source, Target>(source);
 
         private static Target Ignoring(Source source, ISet<string>? ignored)
