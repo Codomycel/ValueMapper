@@ -73,6 +73,31 @@ python ValueMapper/Benchmark/report.py baseline <dir>   # documentation/benchmar
 lie within 3% (equivalent) or wholly below 1 (faster). Overlapping ranges are not a tie. A claim at a
 checkpoint needs five rounds. Check the rule with `python -m unittest discover -s ValueMapper/Benchmark`.
 
+## Tiers
+
+Use the cheapest tier that answers the question. Always name the classes a change can affect.
+
+| Tier | When | Command (after `run.py <dir>`) |
+|---|---|---|
+| Smoke | Does it build and run | `--profile smoke --variants runtime --classes Flat` |
+| Targeted | Is an experiment worth keeping | `--profile quick --variants runtime --classes Order --base <checkout> --reject-below 0.05` |
+| Regression | Before merging a change to a mapping path | `--profile quick --rounds 3 --variants runtime intercepted --classes ... --base <checkout>` |
+| Checkpoint (25, 50, 75%) | Trend report; no claims | `--profile quick --rounds 3`, then `--rounds 5 --classes ...` for the inconclusive ones |
+| Full (100%, release) | Any published figure or claim | `--rounds 5` with the default `full` profile, all variants and classes |
+
+`<checkout>` is a clean worktree of the commit to compare against, normally the merge base:
+`git worktree add --detach <checkout> origin/main`. Only it and the candidate are measured, so the
+published releases are not re-measured for every experiment. `python ValueMapper/Benchmark/compare.py <dir>`
+prints the per-round ratios.
+
+`--reject-below 0.05` stops after three or more rounds when no selected benchmark can still be 5%
+faster. Looking after each round raises the chance of discarding a real gain, which is why it only
+ever rejects. There is no early stop for success.
+
+The `quick` profile runs shorter iterations and relies on rounds for precision. It is **not yet
+validated** against the full job (#299): confirm anything it accepts with `full` until it is.
+Cold benchmarks keep their own job in every profile.
+
 ## Limitations
 
 - **AutoMapper** is referenced by this project only. Version 15 and later is dual-licensed

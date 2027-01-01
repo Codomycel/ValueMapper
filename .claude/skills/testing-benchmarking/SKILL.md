@@ -42,6 +42,13 @@ are in `documentation/benchmarks/technical.md`.
 For a performance claim, run the affected comparison classes before and after the change on the same
 machine and report both. Never estimate numbers. Do not commit `BenchmarkDotNet.Artifacts`.
 
+## Benchmark tiers
+
+Use the cheapest tier: smoke, targeted (`run.py --profile quick --base <checkout> --reject-below 0.05`),
+regression before merge, checkpoint, full. The table is in `ValueMapper/Benchmark/README.md`.
+Name only affected classes. Early stop only rejects; claims need five `full` rounds. `quick` is
+unvalidated until #299 closes. `python ValueMapper/Benchmark/compare.py <dir>` prints paired ratios.
+
 ## Generator benchmarks
 
 `UseValueMapperGenerator=intercept` (environment variable) runs the comparison with the generated
