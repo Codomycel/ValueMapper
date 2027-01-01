@@ -103,6 +103,39 @@ SDKS = {
 }
 
 
+# Languages that stay on the runtime path: extension: (extra project property, source)
+LANGUAGES = {
+    "cs": ("<LangVersion>8.0</LangVersion>", """using ValueMapperUtility;
+public class Source { public int Value { get; set; } }
+public class Target { public int Value { get; set; } }
+public static class Program
+{
+    public static void Main() => System.Console.WriteLine(ValueMapper.Map<Source, Target>(new Source { Value = 5 }).Value);
+}
+"""),
+    "vb": ("", """Imports ValueMapperUtility
+Public Class Source
+    Public Property Value As Integer
+End Class
+Public Class Target
+    Public Property Value As Integer
+End Class
+Module Program
+    Sub Main()
+        System.Console.WriteLine(ValueMapper.Map(Of Source, Target)(New Source With {.Value = 5}).Value)
+    End Sub
+End Module
+"""),
+    "fs": ("", """open ValueMapperUtility
+type Source() =
+    member val Value = 0 with get, set
+type Target() =
+    member val Value = 0 with get, set
+printfn "%d" (ValueMapper.Map<Source, Target>(Source(Value = 5)).Value)
+"""),
+}
+
+
 def run(arguments, directory, environment=None):
     result = subprocess.run(arguments, cwd=directory, env=environment, capture_output=True, text=True)
     if result.returncode != 0:
@@ -415,6 +448,21 @@ def support_matrix(work, environment, require_all):
               f"SDK {version}: output {output!r}, registration and interception {paths}, expected "
               f"{(registered, intercepted)}")
         print(f"SDK {version}: ok")
+
+    for language, (extra, source) in LANGUAGES.items():
+        directory = work / f"language-{language}"
+        directory.mkdir()
+        (directory / f"Program.{language}").write_text(source, encoding="utf-8")
+        compile_items = '<ItemGroup><Compile Include="Program.fs" /></ItemGroup>' if language == "fs" else ""
+        (directory / f"Consumer.{language}proj").write_text(
+            CONSUMER.format(framework="net8.0", version=VERSION)
+            .replace("</PropertyGroup>", f"{extra}</PropertyGroup>{compile_items}"), encoding="utf-8")
+        run(["dotnet", "build", "-c", "Release", "-p:UseSharedCompilation=false"], directory, environment)
+        output = run(["dotnet", directory / "bin" / "Release" / "net8.0" / "Consumer.dll"], directory,
+                     dict(environment, DOTNET_ROLL_FORWARD="Major")).strip()
+        generated = any((directory / "generated").rglob("*.Initializer.g.cs"))
+        check(output == "5" and not generated, f"{language}: output {output!r}, generated {generated}")
+        print(f"{'C# 8' if language == 'cs' else language.upper()}: ok")
 
 
 if __name__ == "__main__":
