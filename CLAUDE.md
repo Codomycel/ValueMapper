@@ -47,6 +47,8 @@ new run-time code generation. Progress: `python tools/p15_progress.py`.
 
 ```csharp
 T      Map<T>(T source)                                   // identity
+TDst   Create<TSrc,TDst>(src)                             // constructor destinations, no new() (unreleased)
+List<TDst> CreateList<TSrc,TDst>(items)                   // sequential unless TDst maps as with Map
 TDst   Map<TSrc,TDst>(src, ignored?)                      // + overload (src, afterMap, ignored?)
 bool   TryMap<TSrc,TDst>(src, out dst, ignored?)
 TDst   MapToExisting<TSrc,TDst>(src, dst, ignored?)
@@ -85,7 +87,7 @@ through a pull request that passes Build, Documentation and the sensitive data s
   safe under concurrent access.
 - **Performance** — keep the compiled-expression path for primitive/flat mapping;
   do not replace it with reflection.
-- **TDestination constraint** — always requires `new()` (parameterless constructor).
+- **TDestination constraint** — requires `new()`, except `Create`/`CreateList` (design/constructor-mapping.md).
 - **Regression tests** — every bug fix must include or update a test in
   `ValueMapper/UnitTestXUnitNet6/UnitTests.cs`.
 

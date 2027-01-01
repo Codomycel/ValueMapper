@@ -1,0 +1,257 @@
+using System.Reflection;
+using ValueMapperUtility;
+
+namespace UnitTestXUnitNet6
+{
+    public class ConstructorTests
+    {
+        public class Person
+        {
+            public int Id { get; set; }
+            public string Name { get; set; } = "";
+            public string Age { get; set; } = "";
+            public string Note { get; set; } = "";
+            public Address? Home { get; set; }
+        }
+
+        public class Address
+        {
+            public string City { get; set; } = "";
+        }
+
+        public class GetOnly
+        {
+            public GetOnly(int id, string name)
+            {
+                Id = id;
+                Name = name;
+            }
+
+            public int Id { get; }
+            public string Name { get; }
+            public string? Note { get; init; }
+        }
+
+        public class Overloads
+        {
+            public Overloads(int id) { Used = 1; }
+            public Overloads(int id, string name) { Used = 2; }
+            public Overloads(int id, string name, bool missing) { Used = 3; }
+            public int Used { get; }
+        }
+
+        public class Tie
+        {
+            public Tie(int id) { }
+            public Tie(string name) { }
+        }
+
+        public class Defaults
+        {
+            public Defaults(int id, string title = "none", DayOfWeek day = DayOfWeek.Friday, int? score = 7)
+            {
+                Id = id;
+                Title = title;
+                Day = day;
+                Score = score;
+            }
+
+            public int Id { get; }
+            public string Title { get; }
+            public DayOfWeek Day { get; }
+            public int? Score { get; }
+        }
+
+        public class Unmatched
+        {
+            public Unmatched(int id, string surname) { }
+        }
+
+        public class Converted
+        {
+            public Converted(int age) => Age = age;
+            public int Age { get; }
+        }
+
+        public class Throwing
+        {
+            public Throwing(int id) => throw new InvalidDataException("boom");
+        }
+
+        public class Renamed
+        {
+            public Renamed(string title, string note = "kept")
+            {
+                Title = title;
+                Note = note;
+            }
+
+            [ValueMapperMapping("Name")]
+            public string Title { get; }
+
+            [ValueMapperIgnore]
+            public string Note { get; }
+        }
+
+        public record AddressRecord(string City);
+
+        public record PersonRecord(int Id, string Name, AddressRecord? Home);
+
+        public record struct Point(int Id, string Name);
+
+        public class Plain
+        {
+            public int Id { get; set; }
+            public string Name { get; set; } = "";
+        }
+
+        public class Node
+        {
+            public int Id { get; set; }
+            public Node? Next { get; set; }
+        }
+
+        public record NodeRecord(int Id, NodeRecord? Next);
+
+        private static Person Sample() => new()
+        {
+            Id = 5,
+            Name = "Ada",
+            Age = "36",
+            Note = "n",
+            Home = new Address { City = "London" },
+        };
+
+        [Fact]
+        public void GetOnlyProperties_AreSetByConstructor_AndInitPropertiesAfterIt()
+        {
+            var result = ValueMapper.Create<Person, GetOnly>(Sample());
+
+            Assert.Equal((5, "Ada", "n"), (result.Id, result.Name, result.Note));
+        }
+
+        [Fact]
+        public void MostMatchedEligibleConstructor_IsUsed()
+            => Assert.Equal(2, ValueMapper.Create<Person, Overloads>(Sample()).Used);
+
+        [Fact]
+        public void Tie_IsReported_NamingBothConstructors()
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => ValueMapper.Create<Person, Tie>(Sample()));
+
+            Assert.Contains("(Int32 id)", error.Message);
+            Assert.Contains("(String name)", error.Message);
+        }
+
+        [Fact]
+        public void UnmatchedParameters_TakeDeclaredDefaults()
+        {
+            var result = ValueMapper.Create<Person, Defaults>(Sample());
+
+            Assert.Equal((5, "none", DayOfWeek.Friday, 7), (result.Id, result.Title, result.Day, result.Score));
+        }
+
+        [Fact]
+        public void UnmatchedParameterWithoutDefault_IsNamed()
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => ValueMapper.Create<Person, Unmatched>(Sample()));
+
+            Assert.Contains("surname", error.Message);
+        }
+
+        [Fact]
+        public void Arguments_FollowPropertyConversionRules()
+        {
+            Assert.Equal(36, ValueMapper.Create<Person, Converted>(Sample()).Age);
+
+            var invalid = Sample();
+            invalid.Age = "not a number";
+            Assert.Equal(0, ValueMapper.Create<Person, Converted>(invalid).Age);
+        }
+
+        [Fact]
+        public void ConstructorFailure_IsWrappedAsForNewDestinations()
+        {
+            var error = Assert.Throws<TargetInvocationException>(() => ValueMapper.Create<Person, Throwing>(Sample()));
+
+            Assert.IsType<InvalidDataException>(error.InnerException);
+        }
+
+        [Fact]
+        public void PropertyAttributes_ApplyToTheParameterOfTheSameName()
+        {
+            var result = ValueMapper.Create<Person, Renamed>(Sample());
+
+            Assert.Equal(("Ada", "kept"), (result.Title, result.Note));
+        }
+
+        [Fact]
+        public void Records_AreBuilt_IncludingNestedOnes()
+        {
+            var result = ValueMapper.Create<Person, PersonRecord>(Sample());
+
+            Assert.Equal(new PersonRecord(5, "Ada", new AddressRecord("London")), result);
+        }
+
+        [Fact]
+        public void RecordStruct_IsBuiltThroughItsConstructor()
+            => Assert.Equal(new Point(5, "Ada"), ValueMapper.Create<Person, Point>(Sample()));
+
+        [Fact]
+        public void ParameterlessDestination_MapsAsMapDoes()
+        {
+            var result = ValueMapper.Create<Person, Plain>(Sample());
+
+            Assert.Equal((5, "Ada"), (result.Id, result.Name));
+        }
+
+        [Fact]
+        public void CycleThroughConstructorArguments_EndsInNull()
+        {
+            var node = new Node { Id = 1 };
+            node.Next = new Node { Id = 2, Next = node };
+
+            var result = ValueMapper.Create<Node, NodeRecord>(node);
+
+            Assert.Equal(new NodeRecord(1, new NodeRecord(2, null)), result);
+        }
+
+        [Fact]
+        public void CreateList_KeepsOrder_AndRejectsNullItems()
+        {
+            var second = Sample();
+            second.Id = 6;
+
+            var result = ValueMapper.CreateList<Person, GetOnly>(new[] { Sample(), second });
+            var plain = ValueMapper.CreateList<Person, Plain>(new[] { Sample(), second });
+
+            Assert.Equal(new[] { 5, 6 }, result.Select(r => r.Id));
+            Assert.Equal(new[] { 5, 6 }, plain.Select(r => r.Id));
+            Assert.Throws<ArgumentNullException>(() => ValueMapper.CreateList<Person, GetOnly>(new Person[] { null! }));
+        }
+
+#if NET7_0_OR_GREATER
+        public class WithRequired
+        {
+            public required int Id { get; init; }
+            public required string Surname { get; init; }
+        }
+
+        public class RequiredPresent
+        {
+            public required int Id { get; init; }
+            public required string Name { get; set; }
+        }
+
+        [Fact]
+        public void RequiredMembers_AreSatisfiedOrReported()
+        {
+            var result = ValueMapper.Create<Person, RequiredPresent>(Sample());
+            var error = Assert.Throws<InvalidOperationException>(() => ValueMapper.Create<Person, WithRequired>(Sample()));
+
+            Assert.Equal((5, "Ada"), (result.Id, result.Name));
+            Assert.Contains("Surname", error.Message);
+        }
+#endif
+    }
+}

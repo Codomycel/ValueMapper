@@ -732,7 +732,7 @@ namespace ValueMapperUtility
                 if (src == null)
                     continue;
 
-                var assignment = BuildAssignment(source, destination, src, dst);
+                var assignment = BuildAssignment(source, src, dst.PropertyType, Setter(destination, dst));
                 if (assignment == null)
                     continue;
 
@@ -848,17 +848,18 @@ namespace ValueMapperUtility
         private static readonly MethodInfo SetContains =
             typeof(ICollection<string>).GetMethod(nameof(ICollection<string>.Contains))!;
 
-        // Builds the statement that maps one source property onto one destination property,
-        // or returns null when the pair cannot be mapped.
+        private static Func<Expression, Expression> Setter(Expression destination, PropertyInfo dst)
+            => value => Expression.Call(destination, dst.GetSetMethod(true)!, value);
+
+        // Builds the statement that reads one source property, converts it to dstType and hands it to
+        // 'store', or returns null when the pair cannot be mapped.
         private static Expression? BuildAssignment(
-            Expression source, Expression destination, PropertyInfo src, PropertyInfo dst)
+            Expression source, PropertyInfo src, Type dstType, Func<Expression, Expression> store)
         {
             var srcType = src.PropertyType;
-            var dstType = dst.PropertyType;
             var read = Expression.Property(source, src);
 
-            Expression Assign(Expression value)
-                => Expression.Block(typeof(void), Expression.Call(destination, dst.GetSetMethod(true)!, value));
+            Expression Assign(Expression value) => Expression.Block(typeof(void), store(value));
 
             // List<T>, Dictionary<TKey,TValue> and arrays are copied into new instances;
             // other collection types copy the reference

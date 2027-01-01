@@ -20,6 +20,12 @@ Map<TSrc,TDst>(source, ignored)
       converted from a non-string source
 ```
 
+## Constructor destinations (`Constructed.cs`, unreleased)
+
+`Create`/`CreateList` plan once per pair: a parameterless destination delegates to `Map`/`MapList`;
+otherwise one compiled `Func` converts arguments with `BuildAssignment`, calls the chosen
+constructor and assigns the remaining properties. Runtime only; the generator does not see these calls.
+
 ## Building a map (`BuildMap`)
 
 Writable destination properties minus `[ValueMapperIgnore]`, readable source properties,
