@@ -10,7 +10,7 @@ Times are tiny: a nanosecond (ns) is a billionth of a second and a microsecond (
 
 ## The short answer
 
-ValueMapper is the fastest of the four libraries in 1 of 16 scenarios and joint fastest in 6. It is second in 4, third in 4 and fourth in 1.
+ValueMapper is the fastest of the four libraries in 1 of 16 scenarios and joint fastest in 1. It is second in 7, third in 6 and fourth in 1.
 
 Against 1.2.7, 1.3.0 is faster in 10 of 12 comparable scenarios, slower in 1 and unchanged in 1.
 
@@ -20,24 +20,24 @@ Hand-written code is the reference and is usually the quickest. Mapperly writes 
 
 | Scenario | Fastest library | ValueMapper speed | Gap to fastest | ValueMapper memory |
 |---|---|---|---|---|
-| Simple object | Mapperly / Mapster / ValueMapper | joint 1st | within run variation | joint 1st |
-| Renamed and ignored properties | Mapperly / Mapster | 3rd | 19% longer | joint 1st |
+| Simple object | Mapperly | 3rd | 9% longer | joint 1st |
+| Renamed and ignored properties | Mapperly | 3rd | 19% longer, not conclusive | joint 1st |
 | Nullable values | Mapperly | 2nd | 21% longer | joint 1st |
-| Nested objects | Mapster / Mapperly | 3rd | 16% longer | joint 1st |
+| Nested objects | Mapster | 3rd | 16% longer | joint 1st |
 | Deeply nested objects | Mapperly | 3rd | 16% longer | joint 1st |
-| Order with lines | Mapster / Mapperly | 3rd | 33% longer | joint 1st |
+| Order with lines | Mapster | 3rd | 33% longer | joint 1st |
 | Collections | Mapster | 2nd | 25% longer | joint 1st |
-| Array of objects | Mapperly / Mapster | 4th | 48% longer | 4th |
-| Dictionaries | Mapperly / ValueMapper | joint 1st | within run variation | joint 1st |
-| Type conversions | Mapperly / ValueMapper / Mapster | joint 1st | within run variation | joint 1st |
-| Bulk: 100 objects | Mapperly / Mapster / ValueMapper | joint 1st | within run variation | 3rd |
-| Bulk: 1,000 objects | ValueMapper / Mapster / Mapperly | joint 1st | fastest | 3rd |
+| Array of objects | Mapperly | 4th | 48% longer | 4th |
+| Dictionaries | Mapperly | 2nd | 2% longer, not conclusive | joint 1st |
+| Type conversions | Mapperly | 2nd | 11% longer | joint 1st |
+| Bulk: 100 objects | Mapperly | 3rd | 6% longer | 3rd |
+| Bulk: 1,000 objects | ValueMapper / Mapster | joint 1st | equivalent | 3rd |
 | Bulk: 10,000 objects | ValueMapper | 1st | fastest | 3rd |
-| Concurrent use | Mapperly / ValueMapper | joint 1st | within run variation | joint 1st |
+| Concurrent use | Mapperly | 2nd | 2% longer, not conclusive | joint 1st |
 | First use: simple object | Mapperly | 2nd | 56× as long | not measured |
 | First use: nested object | Mapperly | 2nd | 49× as long | not measured |
 
-A position is shared (joint) when a library's three runs overlap those of the leader of that position. Bulk figures for ValueMapper use several processor cores for large lists; the others use one.
+A position is shared (joint) only when the runs show the library is within 3% of the leader of that position. Bulk figures for ValueMapper use several processor cores for large lists; the others use one.
 
 ## Improvement over version 1.2.7
 

@@ -73,11 +73,11 @@ runs each. [Summary](https://codomycel.github.io/ValueMapper/benchmarks/summary.
 [Technical report](https://codomycel.github.io/ValueMapper/benchmarks/technical.html)
 
 <!-- perf:start -->
-ValueMapper is the fastest of the four libraries in 1 of 16 scenarios and joint fastest in 6. It is second in 4, third in 4 and fourth in 1.
+ValueMapper is the fastest of the four libraries in 1 of 16 scenarios and joint fastest in 1. It is second in 7, third in 6 and fourth in 1.
 
 | Scenario | ValueMapper | AutoMapper | Mapster | Mapperly | Hand-written | ValueMapper rank |
 |---|---|---|---|---|---|---|
-| Simple object | 11.0 ns | 58.2 ns | 10.5 ns | 10.0 ns | 10.1 ns | joint 1st |
+| Simple object | 11.0 ns | 58.2 ns | 10.5 ns | 10.0 ns | 10.1 ns | 3rd |
 | Nested objects | 37.8 ns | 86.4 ns | 32.6 ns | 34.9 ns | 34.4 ns | 3rd |
 | Order with lines | 178.1 ns | 252.4 ns | 134.0 ns | 146.9 ns | 126.4 ns | 3rd |
 | Bulk: 10,000 objects | 121.8 µs | 517.5 µs | 141.1 µs | 149.2 µs | 142.0 µs | 1st |
