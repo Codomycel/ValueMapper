@@ -47,6 +47,7 @@ PersonDto dto = ValueMapper.Create<Person, PersonDto>(person);
 
 The constructor with the most parameters matched by source properties is used, unmatched
 parameters need a default value, and remaining writable properties are assigned afterwards.
+`GetCreationReport<TSource, TDestination>()` lists the properties left as constructed.
 
 ## Not supported
 

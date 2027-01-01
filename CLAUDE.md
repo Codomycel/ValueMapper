@@ -49,6 +49,7 @@ new run-time code generation. Progress: `python tools/p15_progress.py`.
 T      Map<T>(T source)                                   // identity
 TDst   Create<TSrc,TDst>(src)                             // constructor destinations, no new() (unreleased)
 List<TDst> CreateList<TSrc,TDst>(items)                   // sequential unless TDst maps as with Map
+MappingReport GetCreationReport<TSrc,TDst>()              // includes get-only properties (unreleased)
 TDst   Map<TSrc,TDst>(src, ignored?)                      // + overload (src, afterMap, ignored?)
 bool   TryMap<TSrc,TDst>(src, out dst, ignored?)
 TDst   MapToExisting<TSrc,TDst>(src, dst, ignored?)
