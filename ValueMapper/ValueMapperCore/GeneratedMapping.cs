@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace ValueMapperUtility
 {
@@ -7,6 +8,9 @@ namespace ValueMapperUtility
     internal static class GeneratedMapping<TSource, TDestination>
     {
         public static Func<TSource, TDestination>? Map;
+
+        // Appends a list's items, a null one as mapNull's result
+        public static Action<List<TSource>, List<TDestination>, Func<TDestination>>? Append;
 
         // Written before Map, and read after it
         public static bool Nested;

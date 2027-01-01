@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 
@@ -54,6 +55,23 @@ namespace ValueMapperUtility.CompilerServices
         public static void RegisterWithCollections<TSource, TDestination>(Func<TSource, TDestination> map, int contractVersion)
             where TDestination : new()
             => Keep(map, false, 0, true, contractVersion);
+
+        /// <summary>
+        /// Registers the loop that appends a list's items for a flat pair, used with the mapping
+        /// registered by <see cref="Register{TSource,TDestination}"/>.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <param name="append">Appends every item to the second list, and the result of the delegate for a null one.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        public static void RegisterList<TSource, TDestination>(
+            Action<List<TSource>, List<TDestination>, Func<TDestination>> append, int contractVersion)
+            where TSource : class
+            where TDestination : new()
+        {
+            if (append != null && contractVersion == ContractVersion)
+                Interlocked.CompareExchange(ref GeneratedMapping<TSource, TDestination>.Append, append, null);
+        }
 
         /// <summary>
         /// Whether nested objects may be constructed directly by the calling thread: not under a

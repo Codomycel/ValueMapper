@@ -19,12 +19,28 @@ namespace ValueMapperUtility.Generator
             code.Append("            }, ");
             if (pair.HasNested)
                 code.Append(pair.Depth).Append(", ");
-            code.Append("1);\n        }\n    }\n}\n");
+            code.Append("1);\n");
+            if (pair.ReferenceSource && !pair.HasNested && !pair.HasCollections)
+                ListLoop(code, pair);
+            code.Append("        }\n    }\n}\n");
             return code.ToString();
         }
 
+        // The same mapping written out in a loop, so that lists need no delegate call per item
+        private static void ListLoop(StringBuilder code, PairModel pair)
+        {
+            code.Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.RegisterList<")
+                .Append(pair.SourceName).Append(", ").Append(pair.DestinationName)
+                .Append(">(static (items, result, mapNull) =>\n            {\n")
+                .Append("                foreach (var source in items)\n                {\n")
+                .Append("                    if (source == null)\n                    {\n")
+                .Append("                        result.Add(mapNull());\n                        continue;\n                    }\n");
+            Body(code, pair, "                    ", "result.Add(", "});");
+            code.Append("                }\n            }, 1);\n");
+        }
+
         // Only the constructor can throw here; report it as generic new() does
-        internal static void Body(StringBuilder code, PairModel pair, string indent)
+        internal static void Body(StringBuilder code, PairModel pair, string indent, string open = "return ", string close = "};")
         {
             if (pair.HasCollections)
             {
@@ -40,9 +56,9 @@ namespace ValueMapperUtility.Generator
             }
 
             var locals = 0;
-            code.Append(inner).Append("return new ").Append(pair.DestinationName).Append('\n').Append(inner).Append("{\n");
+            code.Append(inner).Append(open).Append("new ").Append(pair.DestinationName).Append('\n').Append(inner).Append("{\n");
             Members(code, pair.Assignments, "source", inner + "    ", ref locals);
-            code.Append(inner).Append("};\n");
+            code.Append(inner).Append(close).Append('\n');
 
             if (pair.ConstructorCanThrow)
                 code.Append(indent).Append("}\n")

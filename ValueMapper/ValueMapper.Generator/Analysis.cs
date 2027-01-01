@@ -41,7 +41,7 @@ namespace ValueMapperUtility.Generator
                 source.ToDisplayString(TypeNames.Format),
                 destination.ToDisplayString(TypeNames.Format),
                 new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
-                reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? depth : 0);
+                reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? depth : 0, source.IsReferenceType);
         }
 
         // Whether constructing the type might run code that fails. Only implicit constructors over
