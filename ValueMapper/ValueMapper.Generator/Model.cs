@@ -64,8 +64,9 @@ namespace ValueMapperUtility.Generator
 
     internal sealed class CollectionCopy : IEquatable<CollectionCopy>
     {
-        public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null)
+        public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null, bool spans = false)
         {
+            Spans = spans;
             Kind = kind;
             TypeArguments = typeArguments;
             SourceElement = sourceElement;
@@ -76,10 +77,11 @@ namespace ValueMapperUtility.Generator
         public string TypeArguments { get; } // of the new collection
         public string? SourceElement { get; } // WidenedList only
         public string? Convert { get; } // WidenedList only
+        public bool Spans { get; } // WidenedList only: the target framework can size a list in place
 
         public bool Equals(CollectionCopy? other)
             => other != null && other.Kind == Kind && other.TypeArguments == TypeArguments &&
-               other.SourceElement == SourceElement && other.Convert == Convert;
+               other.SourceElement == SourceElement && other.Convert == Convert && other.Spans == Spans;
 
         public override bool Equals(object? obj) => Equals(obj as CollectionCopy);
 
