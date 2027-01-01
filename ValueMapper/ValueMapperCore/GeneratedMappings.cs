@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace ValueMapperUtility.CompilerServices
@@ -14,6 +15,43 @@ namespace ValueMapperUtility.CompilerServices
     {
         /// <summary>The contract that this version of the library accepts.</summary>
         public const int ContractVersion = 1;
+
+        private static readonly object DeferredLock = new object();
+        // Kept until it has run. A multicast delegate, not a locked list: recording is startup work,
+        // and this needs almost nothing compiled
+        private static Action? _deferred;
+
+        /// <summary>
+        /// Records registrations to run when the library first needs a generated mapping, so that an
+        /// application does not pay for them at startup.
+        /// </summary>
+        /// <param name="register">Calls the <c>Register</c> methods.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        [MethodImpl(MethodImplOptions.Synchronized)]
+        public static void RegisterLater(Action register, int contractVersion)
+        {
+            // Adding twice after a concurrent run is harmless: the first registration of a pair is kept
+            if (register != null && contractVersion == ContractVersion)
+                _deferred += register;
+        }
+
+        // Callers wait while another thread is registering
+        internal static void RunDeferred()
+        {
+            if (Volatile.Read(ref _deferred) == null)
+                return;
+
+            lock (DeferredLock)
+            {
+                // Anything added meanwhile makes this run again; the first registration is kept
+                Action? actions;
+                while ((actions = _deferred) != null)
+                {
+                    actions();
+                    Interlocked.CompareExchange(ref _deferred, null, actions);
+                }
+            }
+        }
 
         /// <summary>
         /// Offers a generated mapping for a pair of types. It must behave exactly like the runtime

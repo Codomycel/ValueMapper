@@ -218,10 +218,11 @@ namespace ValueMapperUtility.Generator
             var code = new StringBuilder(Header);
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        [global::System.Runtime.CompilerServices.ModuleInitializer]\n")
-                .Append("        internal static void Initialize()\n        {\n");
+                .Append("        internal static void Initialize()\n        {\n")
+                .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.RegisterLater(static () =>\n            {\n");
             foreach (var id in ids)
-                code.Append("            Register_").Append(id).Append("();\n");
-            code.Append("        }\n    }\n}\n");
+                code.Append("                Register_").Append(id).Append("();\n");
+            code.Append("            }, 1);\n        }\n    }\n}\n");
             return code.ToString();
         }
     }
