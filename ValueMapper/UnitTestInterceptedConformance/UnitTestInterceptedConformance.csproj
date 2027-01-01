@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\UnitTestXUnitNet6\ConformanceTests.cs;..\UnitTestXUnitNet6\TestSettings.cs;..\UnitTestGeneratedConformance\ElementListTests.cs" />
+    <Compile Include="..\UnitTestXUnitNet6\ConformanceTests.cs;..\UnitTestXUnitNet6\TestSettings.cs;..\UnitTestGeneratedConformance\ElementListTests.cs;..\UnitTestGeneratedConformance\ConversionTests.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 

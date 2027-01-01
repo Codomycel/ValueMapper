@@ -63,6 +63,16 @@ namespace ValueMapperUtility.Generator
         Elements // a list of objects
     }
 
+    // How Assignment.Convert says what to do with the value
+    internal static class Conversion
+    {
+        public const string Widen = "To"; // followed by the target's name, as on System.Convert
+        public const string Parse = "parse:"; // followed by the number type
+        public const string Name = "name:"; // followed by the enum type, which has no Flags
+        public const string Number = "number";
+        public const string Text = "text"; // ToString() cannot fail
+    }
+
     internal sealed class CollectionCopy : IEquatable<CollectionCopy>
     {
         public CollectionCopy(CopyKind kind, string typeArguments, string? sourceElement = null, string? convert = null, bool spans = false,

@@ -413,11 +413,31 @@ namespace ValueMapperUtility.Generator
                 return to.IsValueType || to.SpecialType == SpecialType.System_String ||
                        to.SpecialType == SpecialType.System_Object;
 
+            // Text into a number, and numbers, enums, Guid and TimeSpan into text
+            if (from.SpecialType == SpecialType.System_String && IsNumber(to.SpecialType))
+            {
+                convert = Conversion.Parse + to.ToDisplayString(TypeNames.Format);
+                return true;
+            }
+            if (to.SpecialType == SpecialType.System_String)
+            {
+                if (IsNumber(from.SpecialType))
+                    convert = Conversion.Number;
+                else if (from is INamedTypeSymbol { TypeKind: TypeKind.Enum } named && !named.GetAttributes().Any(x => x.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"))
+                    convert = Conversion.Name + from.ToDisplayString(TypeNames.Format);
+                else if (from.TypeKind == TypeKind.Enum || from.ToDisplayString() is "System.Guid" or "System.TimeSpan")
+                    convert = Conversion.Text;
+                return convert != null;
+            }
+
             if (!Widens(from.SpecialType, to.SpecialType))
                 return false;
-            convert = "To" + to.MetadataName;
+            convert = Conversion.Widen + to.MetadataName;
             return true;
         }
+
+        private static bool IsNumber(SpecialType type)
+            => type is >= SpecialType.System_SByte and <= SpecialType.System_Double;
 
         // The runtime's lossless widening table
         private static bool Widens(SpecialType from, SpecialType to)

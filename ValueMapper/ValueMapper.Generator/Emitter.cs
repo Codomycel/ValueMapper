@@ -198,8 +198,39 @@ namespace ValueMapperUtility.Generator
             else if (assignment.Convert == null)
                 code.Append(source).Append('.').Append(assignment.Source);
             else
-                code.Append("global::System.Convert.").Append(assignment.Convert).Append('(')
-                    .Append(source).Append('.').Append(assignment.Source).Append(')');
+                Convert(code, assignment.Convert, source + "." + assignment.Source, ref locals);
+        }
+
+        // The same value as the runtime's inlined conversion
+        private static void Convert(StringBuilder code, string conversion, string value, ref int locals)
+        {
+            if (conversion.StartsWith(Conversion.Parse, System.StringComparison.Ordinal))
+            {
+                // What Convert.ToXxx gives, without throwing for text that is not a number
+                var parsed = "p" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                code.Append('(').Append(conversion, Conversion.Parse.Length, conversion.Length - Conversion.Parse.Length)
+                    .Append(".TryParse(").Append(value).Append(", out var ").Append(parsed).Append(") ? ")
+                    .Append(parsed).Append(" : default)");
+            }
+            else if (conversion.StartsWith(Conversion.Name, System.StringComparison.Ordinal))
+                code.Append("(global::System.Enum.GetName<")
+                    .Append(conversion, Conversion.Name.Length, conversion.Length - Conversion.Name.Length)
+                    .Append(">(").Append(value).Append(") ?? ").Append(value).Append(".ToString())");
+            else if (conversion == Conversion.Number)
+                code.Append("FormatNumber(").Append(value).Append(')');
+            else if (conversion == Conversion.Text)
+                code.Append(value).Append(".ToString()");
+            else
+                code.Append("global::System.Convert.").Append(conversion).Append('(').Append(value).Append(')');
+        }
+
+        // Formatting consults the current culture, which can be user code; a failure gives null
+        private static void NumberFormatters(StringBuilder code)
+        {
+            foreach (var type in new[] { "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal" })
+                code.Append("\n        private static string FormatNumber(").Append(type).Append(" value)\n        {\n")
+                    .Append("            try { return global::System.Convert.ToString(value); }\n")
+                    .Append("            catch (global::System.Exception) { return null; }\n        }\n");
         }
 
         private static void Members(StringBuilder code, EquatableList<Assignment> assignments, string source, string indent,
@@ -222,7 +253,9 @@ namespace ValueMapperUtility.Generator
                 .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.RegisterLater(static () =>\n            {\n");
             foreach (var id in ids)
                 code.Append("                Register_").Append(id).Append("();\n");
-            code.Append("            }, 1);\n        }\n    }\n}\n");
+            code.Append("            }, 1);\n        }\n");
+            NumberFormatters(code);
+            code.Append("    }\n}\n");
             return code.ToString();
         }
     }

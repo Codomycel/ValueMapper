@@ -137,7 +137,7 @@ namespace Demo
         [InlineData("public class S { public int A => 1; } public class D { public int A { get; set; } }", "auto-property")]
         [InlineData("public class S { public int A { get; set; } } public class D { public virtual int A { get; set; } }", "auto-property")]
         [InlineData("public class S { public int A { get; set; } public int a { get; set; } } public class D { public int A { get; set; } }", "same name")]
-        [InlineData("public class S { public string A { get; set; } = \"\"; } public class D { public int A { get; set; } }", "conversion")]
+        [InlineData("public class S { public string A { get; set; } = \"\"; } public class D { public bool A { get; set; } }", "conversion")]
         [InlineData("public enum E { X } public enum F { X } public class S { public E A { get; set; } } public class D { public F A { get; set; } }", "conversion")]
         [InlineData("public class N { } public class S { public N A { get; set; } = new(); } public class D { public N A { get; set; } = new(); }", "conversion")]
         [InlineData("public class S { public int[] A { get; set; } = new int[0]; } public class D { public long[] A { get; set; } = new long[0]; }", "conversion")]
