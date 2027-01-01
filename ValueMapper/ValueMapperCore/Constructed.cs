@@ -25,15 +25,19 @@ namespace ValueMapperUtility
 
     internal sealed class ConstructorPlan<TSource, TDestination>
     {
-        public ConstructorPlan(int version, Func<TSource, TDestination> create,
-            Func<IEnumerable<TSource>, List<TDestination>>? createList = null)
+        public ConstructorPlan(int version, Func<TSource, TDestination> create, MappingReport? report,
+            Func<IEnumerable<TSource>, List<TDestination>>? createList = null, string? failure = null)
         {
+            Report = report;
+            Failure = failure;
             Version = version;
             Create = create;
             CreateList = createList;
         }
 
         public readonly int Version;
+        public readonly MappingReport? Report; // null when the destination cannot be created
+        public readonly string? Failure;
         public readonly Func<TSource, TDestination> Create;
         public readonly Func<IEnumerable<TSource>, List<TDestination>>? CreateList; // null: item by item
     }
@@ -96,6 +100,29 @@ namespace ValueMapperUtility
             return result;
         }
 
+        /// <summary>
+        /// Lists which public properties <see cref="Create{TSource, TDestination}(TSource)"/> fills, ignores or leaves as constructed.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <returns>The report. Unlike <c>GetMappingReport</c>, it includes get-only properties.</returns>
+        /// <exception cref="InvalidOperationException">The destination cannot be created.</exception>
+        public static MappingReport GetCreationReport<TSource, TDestination>()
+        {
+            var plan = ConstructorMapper<TSource, TDestination>.Get();
+            return plan.Report ?? throw new InvalidOperationException(plan.Failure);
+        }
+
+        private static MappingReport CreationReport(PropertyInfo[] properties, HashSet<string> ignored, HashSet<string> fed)
+        {
+            var left = properties.Where(p => !ignored.Contains(p.Name)
+                && p.GetCustomAttribute<ValueMapperIgnoreAttribute>(true) == null).ToList();
+            return new MappingReport(
+                left.Where(p => fed.Contains(p.Name)).Select(p => p.Name).ToList(),
+                properties.Except(left).Select(p => p.Name).ToList(),
+                left.Where(p => !fed.Contains(p.Name)).Select(p => p.Name).ToList());
+        }
+
         // A constructor with what feeds each of its parameters
         private sealed class Candidate
         {
@@ -120,7 +147,8 @@ namespace ValueMapperUtility
             ConstructorPlan<TSource, TDestination> Fail(string reason)
             {
                 var message = $"Cannot create {type.Name} from {typeof(TSource).Name}: {reason}";
-                return new ConstructorPlan<TSource, TDestination>(version, _ => throw new InvalidOperationException(message));
+                return new ConstructorPlan<TSource, TDestination>(version, _ => throw new InvalidOperationException(message),
+                    null, failure: message);
             }
 
             if (type.IsAbstract || type.IsInterface)
@@ -230,12 +258,13 @@ namespace ValueMapperUtility
             }
 
             statements.Add(result);
+            var report = CreationReport(dstProps, ignored, fed);
             var create = Expression.Lambda<Func<TSource, TDestination>>(
                 Expression.Block(type, variables, statements), source).Compile();
 
             // As in BuildMap: flat mappings cannot take part in a cycle and are left untracked
             if (typeof(TSource).IsValueType || !srcProps.Values.Any(p => IsObject(p.PropertyType) || IsCollection(p.PropertyType)))
-                return new ConstructorPlan<TSource, TDestination>(version, create);
+                return new ConstructorPlan<TSource, TDestination>(version, create, report);
 
             return new ConstructorPlan<TSource, TDestination>(version, src =>
             {
@@ -251,7 +280,7 @@ namespace ValueMapperUtility
                     if (path.Count == 0 && _mappedObjects != null)
                         ReleaseMappedObjects();
                 }
-            });
+            }, report);
         }
 
         private static Candidate Match(ConstructorInfo constructor, Expression source,
@@ -430,8 +459,17 @@ namespace ValueMapperUtility
                     .MakeGenericMethod(typeof(TSource), typeof(TDestination))
                     .CreateDelegate(typeof(TDelegate));
 
+            // What Map writes: every writable property with a source
+            var srcProps = GetTypeProperties(typeof(TSource))
+                              .Where(p => p.CanRead)
+                              .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
+            var dstProps = GetTypeProperties(typeof(TDestination));
+            var fed = new HashSet<string>(
+                dstProps.Where(p => p.CanWrite && FindSourceProperty(srcProps, p) != null).Select(p => p.Name));
+
             return new ConstructorPlan<TSource, TDestination>(version,
                 Close<Func<TSource, TDestination>>(nameof(MapParameterless)),
+                CreationReport(dstProps, GetTypeIgnored(typeof(TDestination)), fed),
                 Close<Func<IEnumerable<TSource>, List<TDestination>>>(nameof(MapListParameterless)));
         }
 

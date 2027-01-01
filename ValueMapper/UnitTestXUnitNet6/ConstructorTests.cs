@@ -166,6 +166,87 @@ namespace UnitTestXUnitNet6
             Assert.Null(empty.Extra);
         }
 
+        public class Immutable
+        {
+            public Immutable(int id) => Id = id;
+            public int Id { get; }
+            public string Name { get; } = "computed";
+            public string Note { get; init; } = "";
+        }
+
+        public record Chain(int Id, Chain? Next);
+
+        public class ChainSource
+        {
+            public int Id { get; set; }
+            public ChainSource? Next { get; set; }
+        }
+
+        public class Guarded
+        {
+            public static int Built;
+
+            public Guarded(int id)
+            {
+                if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
+                Built++;
+            }
+        }
+
+        public class InitOnly
+        {
+            public int Id { get; init; }
+        }
+
+        [Fact]
+        public void CreationReport_NamesGetOnlyPropertiesNoParameterCovers()
+        {
+            var report = ValueMapper.GetCreationReport<Person, Immutable>();
+
+            Assert.Equal(new[] { "Id", "Note" }, report.MappedProperties.OrderBy(n => n));
+            Assert.Equal(new[] { "Name" }, report.UnmappedProperties);
+            Assert.Equal("computed", ValueMapper.Create<Person, Immutable>(Sample()).Name);
+            Assert.Throws<InvalidOperationException>(() => ValueMapper.GetCreationReport<Person, Unmatched>());
+        }
+
+        [Fact]
+        public void NestedImmutableGraph_StopsAtTheDepthLimit()
+        {
+            var source = new ChainSource { Id = 0 };
+            for (var i = 1; i <= ValueMapper.MaxMappingDepth + 5; i++)
+                source = new ChainSource { Id = i, Next = source };
+
+            var depth = 0;
+            for (var node = ValueMapper.Create<ChainSource, Chain>(source).Next; node != null; node = node.Next)
+                depth++;
+
+            Assert.Equal(ValueMapper.MaxMappingDepth, depth);
+        }
+
+        [Fact]
+        public void ThrowingConstructor_LeavesNoObject()
+        {
+            var source = Sample();
+            source.Id = -1;
+            Guarded? result = null;
+            var built = Guarded.Built;
+
+            Assert.Throws<TargetInvocationException>(() => result = ValueMapper.Create<Person, Guarded>(source));
+
+            Assert.Null(result);
+            Assert.Equal(built, Guarded.Built);
+        }
+
+        [Fact]
+        public void InitProperty_IsWrittenOnAnExistingInstance()
+        {
+            var existing = new InitOnly { Id = 1 };
+
+            ValueMapper.MapToExisting(Sample(), existing);
+
+            Assert.Equal(5, existing.Id);
+        }
+
         private static Person Sample() => new()
         {
             Id = 5,
