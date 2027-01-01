@@ -36,13 +36,111 @@ namespace ValueMapperUtility.Generator
         public static PairModel Of(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
             CancellationToken cancellation)
         {
+            if (NeedsConstructor(destination))
+                return Construction(source, destination, compilation, cancellation);
+
             var assignments = new List<Assignment>();
-            var reason = Analyze(source, destination, compilation, assignments, new Graph(), out var depth, cancellation);
+            var depth = 0;
+            var reason = HasRequiredMembers(destination)
+                ? "the destination has required members"
+                : Analyze(source, destination, compilation, assignments, new Graph(), out depth, cancellation);
             return new PairModel(
                 source.ToDisplayString(TypeNames.Format),
                 destination.ToDisplayString(TypeNames.Format),
                 new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
                 reason, null, reason != null || CanThrow(destination, 0, cancellation), reason == null ? AtLeastElementDepth(depth, assignments) : 0, source.IsReferenceType);
+        }
+
+        // Only Create accepts such a destination: Map's new() constraint rules it out
+        private static bool NeedsConstructor(INamedTypeSymbol type)
+            => type.TypeKind == TypeKind.Class && !type.IsAbstract &&
+               !type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public);
+
+        private static bool HasRequiredMembers(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null && current.SpecialType == SpecialType.None; current = current.BaseType)
+            {
+                if (current.GetMembers().Any(m => m is IPropertySymbol { IsRequired: true } || m is IFieldSymbol { IsRequired: true }))
+                    return true;
+            }
+            return false;
+        }
+
+        private static PairModel Construction(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
+            CancellationToken cancellation)
+        {
+            var arguments = new List<Assignment>();
+            var assignments = new List<Assignment>();
+            var reason = Construct(source, destination, compilation, arguments, assignments, cancellation);
+            return new PairModel(
+                source.ToDisplayString(TypeNames.Format),
+                destination.ToDisplayString(TypeNames.Format),
+                new EquatableList<Assignment>(reason == null ? assignments.ToArray() : Array.Empty<Assignment>()),
+                reason, null, true, 0, source.IsReferenceType,
+                reason == null ? new EquatableList<Assignment>(arguments.ToArray()) : null);
+        }
+
+        // The narrow part of the runtime's constructor rules: one public constructor, every parameter
+        // fed by a property of its own type, no attributes. Anything else is planned at run time
+        private static string? Construct(INamedTypeSymbol source, INamedTypeSymbol destination, Compilation compilation,
+            List<Assignment> arguments, List<Assignment> assignments, CancellationToken cancellation)
+        {
+            if (source.TypeKind != TypeKind.Class && source.TypeKind != TypeKind.Struct)
+                return "the source is not a class or struct";
+            if (IsEnumerable(source) || IsEnumerable(destination))
+                return "a collection is mapped";
+            if (!IsUsable(source, compilation) || !IsUsable(destination, compilation))
+                return "a type cannot be named from generated code";
+            var space = destination.ContainingNamespace.ToDisplayString();
+            if (space == "System" || space.StartsWith("System.", StringComparison.Ordinal))
+                return "framework types are not constructed";
+            if (HasRequiredMembers(destination))
+                return "the destination has required members";
+
+            var constructors = destination.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).ToList();
+            if (constructors.Count != 1 || IsRestricted(constructors[0]))
+                return "the destination does not have exactly one usable public constructor";
+
+            var sourceProperties = PublicProperties(source, cancellation).Where(p => p.GetMethod != null).ToList();
+            var destinations = PublicProperties(destination, cancellation);
+            if (sourceProperties.Concat(destinations).Any(p => Attribute(p, "ValueMapperMappingAttribute") != null ||
+                                                              Attribute(p, "ValueMapperIgnoreAttribute") != null))
+                return "mapping attributes are used with a constructor";
+            if (sourceProperties.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1) ||
+                destinations.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+                return "two properties of a type have the same name ignoring case";
+            var sources = sourceProperties.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+            // The same type, and a plain copy: no conversion can then fail and leave a default behind
+            bool Copies(IPropertySymbol from, ITypeSymbol to)
+                => SymbolEqualityComparer.Default.Equals(from.Type, to) && TryConvert(from.Type, to, out var convert) &&
+                   convert == null && compilation.IsSymbolAccessibleWithin(from.GetMethod!, compilation.Assembly, source) &&
+                   !IsRestricted(from) && !IsRestricted(from.GetMethod!) && IsAuto(from, from.GetMethod!, cancellation);
+
+            var covered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var parameter in constructors[0].Parameters)
+            {
+                if (parameter.RefKind != RefKind.None || !sources.TryGetValue(parameter.Name, out var origin) ||
+                    !Copies(origin, parameter.Type))
+                    return $"the constructor parameter '{parameter.Name}' has no source of its own type";
+                covered.Add(parameter.Name);
+                arguments.Add(new Assignment(Escape(parameter.Name), Escape(origin.Name), null));
+            }
+
+            foreach (var target in destinations)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (target.SetMethod == null || covered.Contains(target.Name) || !sources.TryGetValue(target.Name, out var origin))
+                    continue;
+
+                var setter = target.SetMethod;
+                if (!Copies(origin, target.Type) || !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly, destination) ||
+                    IsRestricted(target) || IsRestricted(setter) || !IsAuto(target, setter, cancellation))
+                    return $"'{target.Name}' cannot be copied as it is";
+                assignments.Add(new Assignment(Escape(target.Name), Escape(origin.Name), null));
+            }
+
+            return arguments.Count + assignments.Count > MaxProperties ? "there are too many properties" : null;
         }
 
         // Elements count one level towards MaxMappingDepth

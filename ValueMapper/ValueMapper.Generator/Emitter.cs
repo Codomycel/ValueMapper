@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 
 namespace ValueMapperUtility.Generator
@@ -13,7 +14,7 @@ namespace ValueMapperUtility.Generator
             code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
                 .Append("        internal static void Register_").Append(pair.Id).Append("()\n        {\n")
                 .Append("            global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
-                .Append(pair.HasElements ? "RegisterWithElements<" : pair.HasNested ? "RegisterNested<"
+                .Append(pair.Arguments != null ? "RegisterCreation<" : pair.HasElements ? "RegisterWithElements<" : pair.HasNested ? "RegisterNested<"
                     : pair.HasCollections ? "RegisterWithCollections<" : "Register<")
                 .Append(pair.SourceName).Append(", ").Append(pair.DestinationName).Append(">(static source =>\n            {\n");
             Body(code, pair, "                ");
@@ -21,7 +22,7 @@ namespace ValueMapperUtility.Generator
             if (pair.HasNested || pair.HasElements)
                 code.Append(pair.Depth).Append(", ");
             code.Append("1);\n");
-            if (pair.ReferenceSource && !pair.HasNested && !pair.HasCollections)
+            if (pair.ReferenceSource && pair.Arguments == null && !pair.HasNested && !pair.HasCollections)
                 ListLoop(code, pair);
             code.Append("        }\n    }\n}\n");
             return code.ToString();
@@ -57,7 +58,10 @@ namespace ValueMapperUtility.Generator
             }
 
             var locals = 0;
-            code.Append(inner).Append(open).Append("new ").Append(pair.DestinationName).Append('\n').Append(inner).Append("{\n");
+            code.Append(inner).Append(open).Append("new ").Append(pair.DestinationName);
+            if (pair.Arguments != null)
+                code.Append('(').Append(string.Join(", ", pair.Arguments.Select(a => "source." + a.Source))).Append(')');
+            code.Append('\n').Append(inner).Append("{\n");
             Members(code, pair.Assignments, "source", inner + "    ", ref locals);
             code.Append(inner).Append(close).Append('\n');
 

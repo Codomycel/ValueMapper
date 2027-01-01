@@ -95,6 +95,20 @@ namespace ValueMapperUtility.CompilerServices
             => Keep(map, false, 0, true, false, contractVersion);
 
         /// <summary>
+        /// Offers generated construction for a pair whose destination has no public parameterless constructor. It must
+        /// behave exactly like the runtime's for a source that is not <see langword="null"/>.
+        /// </summary>
+        /// <typeparam name="TSource">Type to read from.</typeparam>
+        /// <typeparam name="TDestination">Type to create.</typeparam>
+        /// <param name="create">The generated construction.</param>
+        /// <param name="contractVersion">The contract the code was generated for.</param>
+        public static void RegisterCreation<TSource, TDestination>(Func<TSource, TDestination> create, int contractVersion)
+        {
+            if (create != null && contractVersion == ContractVersion)
+                Interlocked.CompareExchange(ref GeneratedMapping<TSource, TDestination>.Creation, create, null);
+        }
+
+        /// <summary>
         /// Registers the loop that appends a list's items for a flat pair, used with the mapping
         /// registered by <see cref="Register{TSource,TDestination}"/>.
         /// </summary>

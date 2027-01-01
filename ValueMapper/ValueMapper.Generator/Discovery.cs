@@ -14,7 +14,7 @@ namespace ValueMapperUtility.Generator
         // The methods that create destination objects. MapToExisting always runs on the runtime
         public static bool IsCandidate(string name)
             => name == "Map" || name == "TryMap" || name == "MapList" || name == "MapToArray" ||
-               name == "MapToExistingList" || name == "PreWarmMapping";
+               name == "MapToExistingList" || name == "PreWarmMapping" || name == "Create" || name == "CreateList";
 
         public static PairModel? Analyze(GeneratorSyntaxContext context, CancellationToken cancellation)
         {

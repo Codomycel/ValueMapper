@@ -151,8 +151,10 @@ namespace ValueMapperUtility.Generator
     internal sealed class PairModel : IEquatable<PairModel>
     {
         public PairModel(string sourceName, string destinationName, EquatableList<Assignment> assignments,
-            string? fallbackReason, CallLocation? location, bool constructorCanThrow, int depth, bool referenceSource)
+            string? fallbackReason, CallLocation? location, bool constructorCanThrow, int depth, bool referenceSource,
+            EquatableList<Assignment>? arguments = null)
         {
+            Arguments = arguments;
             ReferenceSource = referenceSource;
             Depth = depth;
             ConstructorCanThrow = constructorCanThrow;
@@ -170,6 +172,7 @@ namespace ValueMapperUtility.Generator
         public CallLocation? Location { get; }
         public bool ConstructorCanThrow { get; }
         public int Depth { get; } // levels of nesting between differing types
+        public EquatableList<Assignment>? Arguments { get; } // constructor arguments, in order; null for new()
         public bool HasNested => Assignments.Any(a => a.Nested != null);
         public bool HasCollections => Assignments.Any(a => a.Copy != null);
         public bool HasElements => Assignments.Any(a => a.Copy?.Kind == CopyKind.Elements);
@@ -179,17 +182,17 @@ namespace ValueMapperUtility.Generator
         public string Id => Hash.Of(Key);
 
         public PairModel WithoutLocation()
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null, ConstructorCanThrow, Depth, ReferenceSource);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, null, ConstructorCanThrow, Depth, ReferenceSource, Arguments);
 
         public PairModel At(CallLocation location)
-            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location, ConstructorCanThrow, Depth, ReferenceSource);
+            => new PairModel(SourceName, DestinationName, Assignments, FallbackReason, location, ConstructorCanThrow, Depth, ReferenceSource, Arguments);
 
         public bool Equals(PairModel? other)
             => other != null && other.SourceName == SourceName && other.DestinationName == DestinationName &&
                other.FallbackReason == FallbackReason &&
                other.ConstructorCanThrow == ConstructorCanThrow && other.Depth == Depth &&
                other.ReferenceSource == ReferenceSource && other.Assignments.Equals(Assignments) &&
-               Equals(other.Location, Location);
+               Equals(other.Arguments, Arguments) && Equals(other.Location, Location);
 
         public override bool Equals(object? obj) => Equals(obj as PairModel);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using ValueMapperUtility.Attribute;
 
 namespace ValueMapperUtility
@@ -259,8 +260,9 @@ namespace ValueMapperUtility
 
             statements.Add(result);
             var report = CreationReport(dstProps, ignored, fed);
-            var create = Expression.Lambda<Func<TSource, TDestination>>(
-                Expression.Block(type, variables, statements), source).Compile();
+            CompilerServices.GeneratedMappings.RunDeferred();
+            var create = (parameterless == null ? Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Creation) : null)
+                ?? Expression.Lambda<Func<TSource, TDestination>>(Expression.Block(type, variables, statements), source).Compile();
 
             // As in BuildMap: flat mappings cannot take part in a cycle and are left untracked
             if (typeof(TSource).IsValueType || !srcProps.Values.Any(p => IsObject(p.PropertyType) || IsCollection(p.PropertyType)))
