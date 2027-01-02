@@ -73,6 +73,23 @@ namespace ValueMapperUtility.Generator
                         SourceText.From(Emitter.Pair(className, pair), Encoding.UTF8));
             });
 
+            // One method per element pair, however many mappings copy a list of it
+            var elements = pairs.Where(static p => p.FallbackReason == null)
+                .SelectMany(static (p, _) => p.Assignments.Where(a => a.Copy?.Kind == CopyKind.Elements).Select(a => a.Copy!))
+                .Collect()
+                .SelectMany(static (copies, _) => copies
+                    .GroupBy(Emitter.ElementId, System.StringComparer.Ordinal)
+                    .OrderBy(g => g.Key, System.StringComparer.Ordinal)
+                    .Select(g => g.First()));
+
+            context.RegisterSourceOutput(elements.Combine(enabled), static (output, input) =>
+            {
+                var (copy, className) = input;
+                if (className != null)
+                    output.AddSource(className + ".Element_" + Emitter.ElementId(copy) + ".g.cs",
+                        SourceText.From(Emitter.Element(className, copy), Encoding.UTF8));
+            });
+
             var registrations = pairs.Where(static p => p.FallbackReason == null)
                 .Select(static (p, _) => p.Id)
                 .Collect()

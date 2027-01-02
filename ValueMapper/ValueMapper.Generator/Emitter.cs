@@ -159,17 +159,29 @@ namespace ValueMapperUtility.Generator
                 .Append(indent).Append("d.").Append(assignment.Destination).Append(" = ").Append(result).Append(";\n");
         }
 
-        // The library runs the loop; only the construction of one element is written here
+        // The library runs the loop; each element is built by the one method its pair has
         private static void Elements(StringBuilder code, string destination, CollectionCopy copy, string source,
             string indent, ref int locals)
         {
-            var element = copy.Element!;
             var item = "e" + (++locals).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var body = indent + "    ";
             code.Append(indent).Append("d.").Append(destination)
                 .Append(" = global::ValueMapperUtility.CompilerServices.GeneratedMappings.MapElements<")
-                .Append(copy.TypeArguments).Append(">(").Append(source).Append(", static ").Append(item).Append(" =>\n")
-                .Append(indent).Append("{\n");
+                .Append(copy.TypeArguments).Append(">(").Append(source).Append(", static ").Append(item)
+                .Append(" => Element_").Append(ElementId(copy)).Append('(').Append(item).Append("));\n");
+        }
+
+        public static string ElementId(CollectionCopy copy) => Hash.Of(copy.TypeArguments);
+
+        // Shared by every mapping in the assembly that copies a list of this pair
+        public static string Element(string className, CollectionCopy copy)
+        {
+            var element = copy.Element!;
+            var code = new StringBuilder(Header);
+            code.Append("    internal static partial class ").Append(className).Append("\n    {\n")
+                .Append("        internal static ").Append(element.TypeName).Append(" Element_").Append(ElementId(copy))
+                .Append('(').Append(copy.SourceElement).Append(" source)\n        {\n");
+
+            var body = "            ";
             var inner = body;
             if (copy.ElementCanThrow)
             {
@@ -177,8 +189,9 @@ namespace ValueMapperUtility.Generator
                 inner += "    ";
             }
 
+            var locals = 0;
             code.Append(inner).Append("return new ").Append(element.TypeName).Append('\n').Append(inner).Append("{\n");
-            Members(code, element.Assignments, item, inner + "    ", ref locals);
+            Members(code, element.Assignments, "source", inner + "    ", ref locals);
             code.Append(inner).Append("};\n");
 
             if (copy.ElementCanThrow)
@@ -186,7 +199,8 @@ namespace ValueMapperUtility.Generator
                     .Append(body).Append("catch (global::System.Exception exception)\n").Append(body).Append("{\n")
                     .Append(body).Append("    throw new global::System.Reflection.TargetInvocationException(exception);\n")
                     .Append(body).Append("}\n");
-            code.Append(indent).Append("});\n");
+            code.Append("        }\n    }\n}\n");
+            return code.ToString();
         }
 
         private static void Value(StringBuilder code, Assignment assignment, string source, string indent, ref int locals)

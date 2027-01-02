@@ -193,3 +193,6 @@ runs each; pairs have three members). Timings are indicative; the tests assert o
   the assembly was 11,264 against 12,288 bytes with 10 roots and 60,416 against 71,680 with 100,
   about 110 bytes per extra use, and speed did not differ (8.7 ns inlined, 8.9 ns shared). Inlining
   is kept: it is simpler and the size only matters when many roots nest the same type.
+- List elements are different: each element pair has one `Element_` method that every mapping
+  copying such a list calls (SG-508). Inlining it was not measurably faster (100 elements: 563
+  against 618 ns with four members, within noise; 1.204 against 1.210 us with 24).
