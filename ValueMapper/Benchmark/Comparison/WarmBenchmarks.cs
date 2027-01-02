@@ -229,6 +229,12 @@ public class CustomBenchmarks
     [Benchmark]
     public RenamedDto ValueMapper() => VM.Map<RenamedSource, RenamedDto>(_source);
 
+    private readonly HashSet<string> _ignored = new() { "Email" };
+
+    // Only ValueMapper takes an ignored set per call; such a call always runs on the runtime engine
+    [Benchmark]
+    public RenamedDto ValueMapper_IgnoredSet() => VM.Map<RenamedSource, RenamedDto>(_source, _ignored);
+
     [Benchmark]
     public RenamedDto AutoMapper() => AutoMap.Instance.Map<RenamedDto>(_source);
 

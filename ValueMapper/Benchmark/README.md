@@ -109,6 +109,22 @@ with `full`), but it called identical code "slower" in one of four cases in each
 differences above about 25% as real, and use `full` on the affected classes for anything smaller.
 Cold benchmarks keep their own job in every profile.
 
+## Regression gates (SG-616)
+
+| Gate | How | Blocks a merge |
+|---|---|---|
+| Allocations of warm `Map`, `MapList`, `MapToArray`, both engines | `AllocationTests` in the test run | yes |
+| Generator work after an edit | generator tests | yes |
+| Runtime-only throughput and cold start against 1.3.0 | `run.py <dir> --variants v130 runtime --classes Flat Nested ColdFlat`, then `compare.py` or `stats.py` | no |
+| API dispatch: an unregistered pair, interception on against off | `run.py <dir> --variants runtime disabled --classes Unseen ColdUnseen` | no |
+
+The `Flat` row of the 1.3.0 gate also covers the cost of a warm call through the public API.
+
+Timings are never a blocking check: shared runners vary by more than the differences that matter.
+Run the timing gates on a quiet machine before a release and for changes to a mapping path. A
+result passes only as `faster` or `equivalent` (90% interval within 3%); `slower` or
+`inconclusive`, including a 5-10% deficit to the fastest competitor, does not meet the target.
+
 ## Limitations
 
 - **AutoMapper** is referenced by this project only. Version 15 and later is dual-licensed
