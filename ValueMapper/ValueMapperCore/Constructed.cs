@@ -115,8 +115,11 @@ namespace ValueMapperUtility
         }
 
         // Named in an expression rather than looked up, so that trimming keeps it
-        private static readonly ConstructorInfo WrapFailure = ((NewExpression)((Expression<Func<Exception, TargetInvocationException>>)
+        // Built on first use: building it at type initialisation would load the expression library
+        // for programs that only run generated mappings
+        private static ConstructorInfo WrapFailure => _wrapFailure ??= ((NewExpression)((Expression<Func<Exception, TargetInvocationException>>)
             (e => new TargetInvocationException(e))).Body).Constructor!;
+        private static ConstructorInfo? _wrapFailure;
 
         private static MappingReport CreationReport(PropertyInfo[] properties, HashSet<string> ignored, HashSet<string> fed)
         {

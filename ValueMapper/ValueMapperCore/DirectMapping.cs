@@ -38,8 +38,9 @@ namespace ValueMapperUtility
         private int _userCode;
 
         // The mapping as an expression, to inline into list loops; those are compiled on first use
-        // Null for a generated mapping, whose loops call it instead
-        private readonly Expression<Func<TSource, TDestination>>? _body;
+        // Null for a generated mapping, whose loops call it instead. Held as object: naming the
+        // type where it is read would load the expression library
+        private readonly object? _body;
         private Func<TSource[], List<TDestination>, int>? _fillFromArray;
         private Func<TSource[], TDestination[], int>? _fillArray;
         private Action<List<TSource>, List<TDestination>, Func<TDestination>>? _appendFromList;
@@ -73,17 +74,28 @@ namespace ValueMapperUtility
         // For flat pairs of reference types. Maps the items into the list up to the first null one
         // and returns its index, or the length
         public Func<TSource[], List<TDestination>, int> FillFromArray
-            => _fillFromArray ??= _body != null ? ValueMapper.BuildArrayLoop(_body) : FillList;
+            => _fillFromArray ??= _body != null ? CompileFillFromArray() : FillList;
 
         // Like FillFromArray, into an array of the same length
         public Func<TSource[], TDestination[], int> FillArray
-            => _fillArray ??= _body != null ? ValueMapper.BuildArrayToArrayLoop(_body) : FillElements;
+            => _fillArray ??= _body != null ? CompileFillArray() : FillElements;
 
         // For flat pairs of reference types. Appends every item; a null one gets mapNull's result
         public Action<List<TSource>, List<TDestination>, Func<TDestination>> AppendFromList
             => _appendFromList ??= _body != null
-                ? ValueMapper.BuildListLoop(_body)
+                ? CompileAppend()
                 : Volatile.Read(ref GeneratedMapping<TSource, TDestination>.Append) ?? AppendElements;
+
+        // Apart from the properties: compiling a method that names an expression loads the
+        // expression library, which a generated mapping never needs
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Func<TSource[], List<TDestination>, int> CompileFillFromArray() => ValueMapper.BuildArrayLoop((Expression<Func<TSource, TDestination>>)_body!);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Func<TSource[], TDestination[], int> CompileFillArray() => ValueMapper.BuildArrayToArrayLoop((Expression<Func<TSource, TDestination>>)_body!);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Action<List<TSource>, List<TDestination>, Func<TDestination>> CompileAppend() => ValueMapper.BuildListLoop((Expression<Func<TSource, TDestination>>)_body!);
 
         private int FillList(TSource[] source, List<TDestination> result)
         {
