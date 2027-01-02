@@ -205,3 +205,25 @@ public class ColdConcurrentBenchmarks
     [Benchmark]
     public void ValueMapper() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(VM.Map<FlatSource, FlatDto>(_source)));
 }
+
+[MemoryDiagnoser]
+public class GraphBenchmarks
+{
+    private GraphSource _source = null!;
+
+    [Params(10, 100, 1000)]
+    public int Count { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _source = TestData.Graph(Count);
+        Program.Verify("Graph");
+    }
+
+    [Benchmark(Baseline = true)]
+    public GraphDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public GraphDto ValueMapper() => VM.Map<GraphSource, GraphDto>(_source);
+}

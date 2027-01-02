@@ -13,6 +13,7 @@ public class Program
         ["Collection"] = () => Run("Collection", TestData.Collection(), ManualMapper.Map, s => VM.Map<CollectionSource, CollectionDto>(s)),
         ["Dictionary"] = () => Run("Dictionary", TestData.Dictionary(), ManualMapper.Map, s => VM.Map<DictionarySource, DictionaryDto>(s)),
         ["Conversion"] = () => Run("Conversion", TestData.Conversion(), ManualMapper.Map, s => VM.Map<ConversionSource, ConversionDto>(s)),
+        ["Graph"] = () => Run("Graph", TestData.Graph(10), ManualMapper.Map, s => VM.Map<GraphSource, GraphDto>(s)),
         ["Deep"] = () => Run("Deep", TestData.Deep(), ManualMapper.Map, s => VM.Map<Level1Source, Level1Dto>(s)),
         ["Order"] = () => Run("Order", TestData.Order(), ManualMapper.Map, s => VM.Map<OrderSource, OrderDto>(s)),
         ["Renamed"] = () => Run("Renamed", TestData.Renamed(), ManualMapper.Map, s => VM.Map<RenamedSource, RenamedDto>(s)),
