@@ -73,39 +73,50 @@ runs each. [Summary](https://codomycel.github.io/ValueMapper/benchmarks/summary.
 [Technical report](https://codomycel.github.io/ValueMapper/benchmarks/technical.html)
 
 <!-- perf:start -->
-ValueMapper is the fastest of the four libraries in 1 of 16 scenarios and joint fastest in 1. It is second in 7, third in 6 and fourth in 1.
+"Generated" and "runtime" are the unreleased source tree. The published package, 1.3.0, has no source generator.
 
-| Scenario | ValueMapper | AutoMapper | Mapster | Mapperly | Hand-written | ValueMapper rank |
-|---|---|---|---|---|---|---|
-| Simple object | 11.0 ns | 58.2 ns | 10.5 ns | 10.0 ns | 10.1 ns | 3rd |
-| Nested objects | 37.8 ns | 86.4 ns | 32.6 ns | 34.9 ns | 34.4 ns | 3rd |
-| Order with lines | 178.1 ns | 252.4 ns | 134.0 ns | 146.9 ns | 126.4 ns | 3rd |
-| Bulk: 10,000 objects | 121.8 µs | 517.5 µs | 141.1 µs | 149.2 µs | 142.0 µs | 1st |
-| First use: simple object | 23.3 ms | 93.0 ms | 68.3 ms | 416.8 µs | 408.9 µs | 2nd |
+Against the fastest other library in each of 22 scenarios, ValueMapper's generated mapping is faster in 3, equivalent in 1, slower in 10 and not conclusively different in 8.
 
-### 1.3.0 compared with 1.2.7
+| Scenario | ValueMapper generated | ValueMapper runtime | Mapperly | Mapster build-time | Mapster | AutoMapper | Hand-written |
+|---|---|---|---|---|---|---|---|
+| Simple object | 9.21 ns | 10.6 ns | 10.5 ns | 10.7 ns | 10.8 ns | 59.4 ns | 10.0 ns |
+| Nested objects | 38.1 ns | 40.7 ns | 37.1 ns | 34.5 ns | 35.4 ns | 94.2 ns | 34.1 ns |
+| Order with lines | 200.4 ns | 184.4 ns | 160.0 ns | 120.1 ns | 149.4 ns | 285.7 ns | 156.4 ns |
+| Bulk: 10,000 objects | 114.7 µs | 118.7 µs | 140.6 µs | 129.8 µs | 152.9 µs | 798.3 µs | 129.8 µs |
+| First use: simple object | 479.5 µs | 24.6 ms | 425.2 µs | 587.2 µs | 66.7 ms | 103.4 ms | 428.6 µs |
 
-Against 1.2.7, 1.3.0 is faster in 10 of 12 comparable scenarios, slower in 1 and unchanged in 1.
+### Compared with 1.2.7
 
-| Scenario | 1.2.7 | 1.3.0 | Change |
-|---|---|---|---|
-| Simple object | 87.0 ns | 11.0 ns | 7.9× faster |
-| Renamed and ignored properties | 47.3 ns | 12.2 ns | 3.9× faster |
-| Nullable values | not comparable | 6.68 ns | newly correct |
-| Nested objects | 222.6 ns | 37.8 ns | 5.9× faster |
-| Deeply nested objects | 414.5 ns | 60.6 ns | 6.8× faster |
-| Order with lines | not comparable | 178.1 ns | newly correct |
-| Collections | not comparable | 341.0 ns | newly correct |
-| Array of objects * | 8.58 µs | 1.49 µs | 5.8× faster |
-| Dictionaries * | 54.6 ns | 754.2 ns | 13.8× slower |
-| Type conversions | not comparable | 34.7 ns | newly correct |
-| Bulk: 100 objects | 8.04 µs | 1.25 µs | 6.4× faster |
-| Bulk: 1,000 objects | 31.5 µs | 12.2 µs | 2.6× faster |
-| Bulk: 10,000 objects | 273.0 µs | 121.8 µs | 2.2× faster |
-| Concurrent use | 16.6 ns | 9.03 ns | 1.8× faster |
-| First use: simple object | 26.7 ms | 23.3 ms | 1.1× faster |
-| First use: nested object | 26.1 ms | 25.6 ms | no clear change |
+Against 1.2.7, the generated mapping is faster in 14 of 15 comparable scenarios, slower in 1 and not clearly different in 0.
 
+| Scenario | 1.2.7 | 1.3.0 | New, runtime | New, generated | Generated against 1.2.7 |
+|---|---|---|---|---|---|
+| Simple object | 90.4 ns | 11.5 ns | 10.6 ns | 9.21 ns | 9.8× faster |
+| Renamed and ignored properties | 51.2 ns | 11.8 ns | 12.4 ns | 10.4 ns | 4.9× faster |
+| Nullable values | not comparable | – | 6.77 ns | 5.55 ns | newly correct |
+| Nested objects | 233.9 ns | 39.9 ns | 40.7 ns | 38.1 ns | 6.1× faster |
+| Deeply nested objects | 465.7 ns | 61.2 ns | 69.6 ns | 58.0 ns | 8.0× faster |
+| Order with lines | not comparable | – | 184.4 ns | 200.4 ns | newly correct |
+| Object graph: 10 orders | not comparable | 11.1 µs | 9.95 µs | 10.8 µs | newly correct |
+| Object graph: 100 orders | not comparable | 137.4 µs | 106.5 µs | 105.1 µs | newly correct |
+| Object graph: 1,000 orders | not comparable | 1.87 ms | 2.18 ms | 2.17 ms | newly correct |
+| Collections | not comparable | – | 379.1 ns | 273.4 ns | newly correct |
+| Array of objects * | 8.67 µs | 1.27 µs | 1.25 µs | 1.18 µs | 7.4× faster |
+| Dictionaries * | 63.2 ns | 758.0 ns | 813.5 ns | 806.0 ns | 12.8× slower |
+| Type conversions | not comparable | – | 34.4 ns | 33.1 ns | newly correct |
+| Bulk: 100 objects | 8.86 µs | 1.20 µs | 1.38 µs | 1.33 µs | 6.6× faster |
+| Bulk: 1,000 objects | 31.1 µs | 12.0 µs | 12.9 µs | 11.9 µs | 2.6× faster |
+| Bulk: 10,000 objects | 263.2 µs | 111.1 µs | 118.7 µs | 114.7 µs | 2.3× faster |
+| Concurrent use | 19.0 ns | 5.47 ns | 5.89 ns | 5.38 ns | 3.5× faster |
+| First use: simple object | 29.5 ms | 24.4 ms | 24.6 ms | 479.5 µs | 61.6× faster |
+| First use: nested object | 28.0 ms | 28.5 ms | 27.1 ms | 586.0 µs | 47.7× faster |
+| Concurrent use: nested | 51.7 ns | 15.8 ns | 16.8 ns | 17.1 ns | 3.0× faster |
+| First use: renamed and ignored | 24.7 ms | 23.4 ms | 25.9 ms | 350.9 µs | 70.5× faster |
+| First use: all cores at once | 44.1 ms | 40.4 ms | 47.4 ms | 10.9 ms | 4.0× faster |
+
+- Object graph: 10 orders: 1.2.7 returns a wrong result (no orders copied).
+- Object graph: 100 orders: 1.2.7 returns a wrong result (no orders copied).
+- Object graph: 1,000 orders: 1.2.7 returns a wrong result (no orders copied).
 - Collections: 1.2.7 returns a wrong result (converted list left null).
 - Type conversions: 1.2.7 returns a wrong result (several values left empty).
 - Nullable values: 1.2.7 returns a wrong result (every value null).

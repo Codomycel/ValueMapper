@@ -12,7 +12,8 @@
 | `ValueMapperCore/InertConstructor.cs` | IL check that lets nested mapping skip guards |
 | `ValueMapperCore/GeneratedMappings.cs` | Public, editor-hidden `CompilerServices.GeneratedMappings`: what generated code calls |
 | `ValueMapperCore/GeneratedMapping.cs` | Where a generated mapping for a pair is kept |
-| `ValueMapperCore/Nesting.cs` | Per-thread depth and tracked-path state |
+| `ValueMapperCore/Nesting.cs` | Per-thread depth and tracked-path state; `NestingUse` says whether any was used |
+| `ValueMapperCore/MappedObjectComparer.cs` | Key of the table of already mapped objects |
 | `ValueMapperCore/Elements.cs` | The element loop for generated object lists |
 | `ValueMapperCore/buildTransitive/` | Props for consuming projects (`ValueMapperGeneration`, interceptor namespaces) |
 
@@ -48,6 +49,7 @@ Test names are prefixed by the API or feature under test (`Map_`, `MapList_`, `M
 `Comparison/` (ValueMapper against AutoMapper, Mapster, Mapperly and manual code, with
 equivalence checks), `ValueMapperBenchmarks.cs` (micro), `report.py` (dataset, tables, charts).
 `run.py` (paired rounds, `full`/`quick`/`smoke` profiles, `--base`), `stats.py` (success rule),
+`adaptive.py` (published figures: extra rounds only where unclear),
 `compare.py` (candidate against base). Commands and tiers in its `README.md`. `../Benchmark.Historical/` measures the published 1.2.7 package.
 
 ## Documentation
