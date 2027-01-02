@@ -32,7 +32,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<Level1Source, Level1Dto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<Level1Dto>(s)),
             ("Mapster", s.Adapt<Level1Source, Level1Dto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Order()
@@ -42,7 +42,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<OrderSource, OrderDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<OrderDto>(s)),
             ("Mapster", s.Adapt<OrderSource, OrderDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Graph(int orders)
@@ -52,7 +52,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<GraphSource, GraphDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<GraphDto>(s)),
             ("Mapster", s.Adapt<GraphSource, GraphDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Renamed()
@@ -63,7 +63,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<RenamedSource, RenamedDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<RenamedDto>(s)),
             ("Mapster", s.Adapt<RenamedSource, RenamedDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
 
         var without = VM.Map<RenamedSource, RenamedDto>(s, new HashSet<string> { "Email" });
         var expected = ManualMapper.Map(s);
@@ -78,7 +78,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<FlatSource, FlatDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<FlatDto>(s)),
             ("Mapster", s.Adapt<FlatSource, FlatDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Nested()
@@ -88,7 +88,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<NestedSource, NestedDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<NestedDto>(s)),
             ("Mapster", s.Adapt<NestedSource, NestedDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Collection()
@@ -98,7 +98,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<CollectionSource, CollectionDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<CollectionDto>(s)),
             ("Mapster", s.Adapt<CollectionSource, CollectionDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Dictionary()
@@ -108,7 +108,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<DictionarySource, DictionaryDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<DictionaryDto>(s)),
             ("Mapster", s.Adapt<DictionarySource, DictionaryDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Conversion()
@@ -118,7 +118,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<ConversionSource, ConversionDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<ConversionDto>(s)),
             ("Mapster", s.Adapt<ConversionSource, ConversionDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Bulk()
@@ -132,7 +132,7 @@ public static partial class Equivalence
             ("ValueMapper.MapToExistingList", sequential),
             ("AutoMapper", AutoMap.Instance.Map<List<FlatDto>>(s)),
             ("Mapster", s.Adapt<List<FlatSource>, List<FlatDto>>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Nullable()
@@ -142,7 +142,7 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<NullableSource, NullableDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<NullableDto>(s)),
             ("Mapster", s.Adapt<NullableSource, NullableDto>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 
     public static void Array()
@@ -152,6 +152,6 @@ public static partial class Equivalence
             ("ValueMapper", VM.MapToArray<FlatSource, FlatDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<FlatDto[]>(s)),
             ("Mapster", s.Adapt<FlatSource[], FlatDto[]>()),
-            ("Mapperly", MapperlyMapper.Map(s)));
+            ("Mapperly", MapperlyMapper.Map(s)), ("MapsterGenerated", MapsterGen.Map(s)));
     }
 }

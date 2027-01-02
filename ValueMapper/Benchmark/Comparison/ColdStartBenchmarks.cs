@@ -30,6 +30,9 @@ public class ColdFlatBenchmarks
 
     [Benchmark]
     public FlatDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public FlatDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -52,6 +55,9 @@ public class ColdNestedBenchmarks
 
     [Benchmark]
     public NestedDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public NestedDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -74,6 +80,9 @@ public class ColdCustomBenchmarks
 
     [Benchmark]
     public RenamedDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public RenamedDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 // First use by every core at once: the callers race to set the pair up. One operation is one
@@ -98,4 +107,7 @@ public class ColdConcurrentBenchmarks
 
     [Benchmark]
     public void Mapperly() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
+
+    [Benchmark]
+    public void MapsterGenerated() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(MapsterGen.Map(_source)));
 }
