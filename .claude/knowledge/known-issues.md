@@ -40,8 +40,13 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 ## Source generator (epic #166, unreleased)
 
-Open performance gap, in 1.3.0 too: lists whose elements have nested members are about 10x slower
-than hand-written code (#333).
+Open performance gaps (final run at 32a11e8, generated mapping against the fastest other library;
+`documentation/benchmarks/` has the figures, #172 tracks the target):
+
+- Lists whose elements have nested members, in 1.3.0 too: 7.6-13x Mapster build-time (#333).
+- Order with ten lines 1.65x, 100-object list 1.18x, array 1.12x, first use of a nested object 1.18x,
+  conversions 1.09x, 1,000-object list 1.08x, collections 1.06x. Others are faster, equivalent or
+  inconclusive.
 
 Not defects: these are left to the runtime engine, which maps them as before.
 

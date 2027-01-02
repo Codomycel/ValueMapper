@@ -44,8 +44,9 @@ package or tool) · **No** · **Unverified**
   (`Create`), and build-time generation for eligible pairs. The table describes 1.3.0. Flattening,
   projection, polymorphism, converters, Native AOT and trimming remain gaps.
   Checked on 2 January 2027 by this repository's tests and package checks. In measurements of that
-  version, first use and mapping an object with a list of child objects are still slower than
-  Mapperly.
+  version, the first use of a nested object and mapping an order with its child lines are still
+  slower than Mapperly, and object graphs are several times slower than the other libraries'
+  build-time mappers.
 
 - ValueMapper's scope is deliberately small. If you need flattening, projection, constructor
   mapping or custom converters, one of the other libraries fits better.
