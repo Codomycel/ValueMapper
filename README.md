@@ -68,8 +68,8 @@ are not copied: you get the same instance back.
 
 ## Performance
 
-Measured on one machine with AutoMapper 17.0.0, Mapster 10.0.16 and Mapperly 4.3.1, three full
-runs each. [Summary](https://codomycel.github.io/ValueMapper/benchmarks/summary.html) ·
+Measured on one machine with AutoMapper 17.0.0, Mapster 10.0.16 and Mapperly 4.3.1, three to five
+rounds each. [Summary](https://codomycel.github.io/ValueMapper/benchmarks/summary.html) ·
 [Technical report](https://codomycel.github.io/ValueMapper/benchmarks/technical.html)
 
 <!-- perf:start -->
