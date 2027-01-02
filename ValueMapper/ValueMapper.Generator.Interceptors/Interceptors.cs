@@ -161,12 +161,18 @@ namespace ValueMapperUtility.Generator
                 code.Append(" || !global::ValueMapperUtility.CompilerServices.GeneratedMappings.")
                     .Append(pair.HasElements ? "CanMapElements(" : "CanInline(").Append(pair.Depth).Append(')');
             code.Append(")\n")
-                .Append("                return global::ValueMapperUtility.ValueMapper.Map<").Append(pair.SourceName).Append(", ")
-                .Append(pair.DestinationName).Append(">(source, ignoredProperties);\n")
+                .Append("                return Fallback_").Append(pair.Id).Append("(source, ignoredProperties);\n")
                 .Append("            if ((object)source == null)\n")
                 .Append("                throw new global::System.ArgumentNullException(\"source\");\n");
             Emitter.Body(code, pair, "            ");
-            code.Append("        }\n    }\n}\n");
+            code.Append("        }\n\n");
+            // Apart, so that compiling the interceptor for a first call does not resolve the
+            // library's generic method, which costs more than the rest of that call
+            code.Append("        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n")
+                .Append("        private static ").Append(pair.DestinationName).Append(" Fallback_").Append(pair.Id).Append('(')
+                .Append(pair.SourceName).Append(" source, global::System.Collections.Generic.ISet<string> ignoredProperties)\n")
+                .Append("            => global::ValueMapperUtility.ValueMapper.Map<").Append(pair.SourceName).Append(", ")
+                .Append(pair.DestinationName).Append(">(source, ignoredProperties);\n    }\n}\n");
             return code.ToString();
         }
     }
