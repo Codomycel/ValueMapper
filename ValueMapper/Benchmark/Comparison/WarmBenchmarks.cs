@@ -29,6 +29,9 @@ public class FlatBenchmarks
 
     [Benchmark]
     public FlatDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public FlatDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -53,6 +56,9 @@ public class NestedBenchmarks
 
     [Benchmark]
     public NestedDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public NestedDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -77,6 +83,9 @@ public class CollectionBenchmarks
 
     [Benchmark]
     public CollectionDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public CollectionDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -101,6 +110,9 @@ public class DictionaryBenchmarks
 
     [Benchmark]
     public DictionaryDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public DictionaryDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -125,6 +137,9 @@ public class ConversionBenchmarks
 
     [Benchmark]
     public ConversionDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public ConversionDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -165,6 +180,9 @@ public class BulkBenchmarks
 
     [Benchmark]
     public List<FlatDto> Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public List<FlatDto> MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -189,6 +207,9 @@ public class DeepBenchmarks
 
     [Benchmark]
     public Level1Dto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public Level1Dto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -213,6 +234,9 @@ public class OrderBenchmarks
 
     [Benchmark]
     public OrderDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public OrderDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 // The same graph at three sizes: ten times the orders should cost about ten times as much
@@ -245,6 +269,9 @@ public class GraphBenchmarks
 
     [Benchmark]
     public GraphDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public GraphDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -275,6 +302,9 @@ public class CustomBenchmarks
 
     [Benchmark]
     public RenamedDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public RenamedDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 // Flat mappings issued from every core at once; the figures are per mapping.
@@ -301,6 +331,9 @@ public class ConcurrentBenchmarks
 
     [Benchmark(OperationsPerInvoke = Operations)]
     public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void MapsterGenerated() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapsterGen.Map(_source)));
 }
 
 // Nested mappings from every core at once, which exercises the per-thread depth tracking
@@ -327,6 +360,9 @@ public class ConcurrentNestedBenchmarks
 
     [Benchmark(OperationsPerInvoke = Operations)]
     public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void MapsterGenerated() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapsterGen.Map(_source)));
 }
 
 [MemoryDiagnoser]
@@ -351,6 +387,9 @@ public class NullableBenchmarks
 
     [Benchmark]
     public NullableDto Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public NullableDto MapsterGenerated() => MapsterGen.Map(_source);
 }
 
 [MemoryDiagnoser]
@@ -375,4 +414,7 @@ public class ArrayBenchmarks
 
     [Benchmark]
     public FlatDto[] Mapperly() => MapperlyMapper.Map(_source);
+
+    [Benchmark]
+    public FlatDto[] MapsterGenerated() => MapsterGen.Map(_source);
 }

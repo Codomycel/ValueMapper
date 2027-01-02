@@ -2,6 +2,19 @@
   "version": 1,
   "isRoot": true,
   "tools": {
-    "docfx": { "version": "2.82.0", "commands": ["docfx"] }
+    "docfx": {
+      "version": "2.82.0",
+      "commands": [
+        "docfx"
+      ],
+      "rollForward": false
+    },
+    "mapster.tool": {
+      "version": "10.0.16",
+      "commands": [
+        "dotnet-mapster"
+      ],
+      "rollForward": false
+    }
   }
 }

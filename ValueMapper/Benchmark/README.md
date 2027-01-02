@@ -109,6 +109,18 @@ with `full`), but it called identical code "slower" in one of four cases in each
 differences above about 25% as real, and use `full` on the affected classes for anything smaller.
 Cold benchmarks keep their own job in every profile.
 
+## Mapster build-time generation
+
+`MapsterGenerated` measures the mapper that Mapster.Tool writes from `Comparison/MapsterGenerated.cs`.
+The output is committed; regenerate it after changing the interface or the models:
+
+```sh
+dotnet tool restore
+dotnet build ValueMapper/Benchmark -c Release
+cd ValueMapper/Benchmark
+DOTNET_ROLL_FORWARD=Major dotnet mapster mapper -a bin/Release/net8.0/Benchmark.dll -n Benchmark.Comparison.Generated -o Comparison/Generated
+```
+
 ## Regression gates (SG-616)
 
 | Gate | How | Blocks a merge |
