@@ -236,7 +236,8 @@ namespace ValueMapperUtility
         // Emptied tracking dictionaries kept for the thread's next operation
         [ThreadStatic]
         private static Dictionary<Type, Dictionary<object, object>>? _spareMappedObjects;
-        private const int MaxReusedEntries = 256; // larger ones are dropped rather than retained
+        private const int MaxReusedEntries = 4096; // larger ones are dropped rather than retained
+        private const int AlwaysReusedCapacity = 512; // above this, only a well filled one is kept
 
         /// <summary>
         /// Deepest level of nested objects of different types that is mapped; anything deeper is <see langword="null"/>. Default 32.
@@ -801,7 +802,12 @@ namespace ValueMapperUtility
             var reusable = true;
             foreach (var mapped in _mappedObjects!.Values)
             {
-                reusable &= mapped.Count <= MaxReusedEntries;
+                // Clearing costs as much as the table is large, so one grown by a big operation is
+                // not kept for small ones
+                var count = mapped.Count;
+                var capacity = mapped.EnsureCapacity(0);
+                reusable &= count <= MaxReusedEntries &&
+                            (capacity <= AlwaysReusedCapacity || count >= capacity / 8);
                 mapped.Clear();
             }
 

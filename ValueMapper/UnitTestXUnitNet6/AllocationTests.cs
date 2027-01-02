@@ -9,11 +9,18 @@ namespace UnitTestXUnitNet6
         public class Source { public int Id { get; set; } public string Name { get; set; } = "n"; public long Amount { get; set; } }
         public class Target { public int Id { get; set; } public string Name { get; set; } = ""; public long Amount { get; set; } }
 
+        public class Child { public int Id { get; set; } }
+        public class ChildTarget { public int Id { get; set; } }
+        public class Parent { public List<Child> Children { get; set; } = Enumerable.Range(0, 10).Select(_ => new Child()).ToList(); }
+        public class ParentTarget { public List<ChildTarget>? Children { get; set; } }
+        public class Root { public List<Parent> Parents { get; set; } = Enumerable.Range(0, 100).Select(_ => new Parent()).ToList(); }
+        public class RootTarget { public List<ParentTarget>? Parents { get; set; } }
+
         private const int Calls = 1000;
         private static object? _kept; // stops the allocation being optimised away
 
         // The smallest of several batches: other tests may clear the caches meanwhile
-        private static long PerCall(Func<object> call)
+        private static long PerCall(Func<object> call, int calls = Calls)
         {
             for (var i = 0; i < 100; i++)
                 _kept = call();
@@ -21,11 +28,26 @@ namespace UnitTestXUnitNet6
             for (var batch = 0; batch < 20; batch++)
             {
                 var before = GC.GetAllocatedBytesForCurrentThread();
-                for (var i = 0; i < Calls; i++)
+                for (var i = 0; i < calls; i++)
                     _kept = call();
-                best = Math.Min(best, (GC.GetAllocatedBytesForCurrentThread() - before) / Calls);
+                best = Math.Min(best, (GC.GetAllocatedBytesForCurrentThread() - before) / calls);
             }
             return best;
+        }
+
+        // Remembering the objects of a large graph, so that shared instances stay shared, reuses its
+        // tables from one operation to the next (#333)
+        [Fact]
+        public void WarmGraph_AllocatesNoMoreThanTheResult()
+        {
+            var source = new Root();
+
+            var expected = PerCall(() => new RootTarget
+            {
+                Parents = source.Parents.ConvertAll(p => new ParentTarget { Children = p.Children.ConvertAll(c => new ChildTarget { Id = c.Id }) })
+            }, 50);
+
+            Assert.InRange(PerCall(() => ValueMapper.Map<Root, RootTarget>(source), 50), 0, expected + 1024);
         }
 
         [Fact]
