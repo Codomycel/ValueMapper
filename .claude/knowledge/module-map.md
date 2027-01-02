@@ -35,7 +35,8 @@
 
 | Project | Responsibility |
 |---------|----------------|
-| `UnitTestGenerator/` | Generator output, diagnostics and caching |
+| `UnitTestGenerator/` | Generator output, diagnostics, caching and build cost |
+| `UnitTestXUnitNet6/AllocationTests.cs` | Allocation gate, also run on the generated engine |
 | `UnitTestGeneratedConformance/` | Runtime tests plus generated-pair tests with the generator on |
 | `UnitTestInterceptedConformance/` | The same with interception |
 
