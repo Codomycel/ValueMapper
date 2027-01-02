@@ -245,8 +245,8 @@ namespace ValueMapperUtility
         /// <remarks>Stops cyclic object graphs from overflowing the stack. The setting is process-wide. Nesting between identical types is not limited by it.</remarks>
         public static int MaxMappingDepth
         {
-            get => Nesting.MaxDepth;
-            set => Nesting.MaxDepth = value;
+            get => 32 + NestingUse.MaxDepthOffset;
+            set => NestingUse.MaxDepthOffset = value - 32;
         }
 
         /// <summary>
