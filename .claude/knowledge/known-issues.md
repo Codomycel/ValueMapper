@@ -40,6 +40,9 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 ## Source generator (epic #166, unreleased)
 
+Open performance gap, in 1.3.0 too: lists whose elements have nested members are about 10x slower
+than hand-written code (#333).
+
 Not defects: these are left to the runtime engine, which maps them as before.
 
 - Conversions from nullable sources, and text to enum, `Guid` or `TimeSpan`.

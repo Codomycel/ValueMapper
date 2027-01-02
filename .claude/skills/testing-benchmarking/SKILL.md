@@ -25,6 +25,10 @@ The solution includes the generator projects. Tests that read `GeneratedMapping<
 first invoke the internal `RunDeferred`, because registration is deferred. Packaging changes:
 `python tools/verify_package.py`.
 
+Gates in the test run: `AllocationTests` (allocated bytes of warm calls, both engines) and
+`BuildCostTests` (generator time budget, regeneration after an edit, assembly growth). Timing gates
+are run by hand: see "Regression gates" in `ValueMapper/Benchmark/README.md`.
+
 ## Automation tests
 
 `python -m pytest .automation/tests -q` (run from the repository root).
