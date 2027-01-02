@@ -97,6 +97,14 @@ public static class ManualMapper
         };
     }
 
+    public static GraphDto Map(GraphSource s)
+    {
+        var orders = new List<OrderDto>(s.Orders.Count);
+        foreach (var order in s.Orders)
+            orders.Add(Map(order));
+        return new GraphDto { Orders = orders };
+    }
+
     public static RenamedDto Map(RenamedSource s) => new() { Id = s.UserId, DisplayName = s.FullName, Email = s.Email };
 
     public static List<FlatDto> Map(List<FlatSource> source)

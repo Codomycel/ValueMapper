@@ -30,8 +30,9 @@ VARIANTS = {
     "intercepted": (HERE, {"UseValueMapperGenerator": "intercept"}, "*.{}Benchmarks.ValueMapper*", False),
     "libraries": (HERE, {"UseValueMapperGenerator": "intercept"}, "*.{}Benchmarks.*", True),
 }
-CLASSES = ["Flat", "Custom", "Nullable", "Nested", "Deep", "Order", "Collection", "Array",
-           "Dictionary", "Conversion", "Bulk", "Concurrent", "ColdFlat", "ColdNested"]
+CLASSES = ["Flat", "Custom", "Nullable", "Nested", "Deep", "Order", "Graph", "Collection", "Array",
+           "Dictionary", "Conversion", "Bulk", "Concurrent",
+           "ConcurrentNested", "ColdFlat", "ColdNested", "ColdCustom", "ColdConcurrent"]
 # Only in Benchmark: a pair the generator has no registration for (#213)
 DISPATCH = ["Unseen", "ColdUnseen"]
 # Job arguments and default rounds. "full" is the only profile behind published figures and claims.

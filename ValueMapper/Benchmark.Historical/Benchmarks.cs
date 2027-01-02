@@ -160,3 +160,48 @@ public class ColdNestedBenchmarks
     [Benchmark]
     public NestedDto ValueMapper() => VM.Map<NestedSource, NestedDto>(_source);
 }
+
+// Nested mappings from every core at once, which exercises the per-thread depth tracking
+[MemoryDiagnoser]
+public class ConcurrentNestedBenchmarks
+{
+    private const int Operations = 100_000;
+    private readonly NestedSource _source = TestData.Nested();
+
+    [GlobalSetup]
+    public void Setup() => Program.Verify("Nested");
+
+    [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
+    public void Manual() => Parallel.For(0, Operations, _ => GC.KeepAlive(ManualMapper.Map(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void ValueMapper() => Parallel.For(0, Operations, _ => GC.KeepAlive(VM.Map<NestedSource, NestedDto>(_source)));
+}
+
+[MemoryDiagnoser]
+[SimpleJob(RunStrategy.ColdStart, launchCount: 15, warmupCount: 0, iterationCount: 1, invocationCount: 1)]
+public class ColdCustomBenchmarks
+{
+    private readonly RenamedSource _source = TestData.Renamed();
+
+    [Benchmark(Baseline = true)]
+    public RenamedDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public RenamedDto ValueMapper() => VM.Map<RenamedSource, RenamedDto>(_source);
+}
+
+// First use by every core at once: the callers race to set the pair up. One operation is one
+// mapping per logical processor
+[MemoryDiagnoser]
+[SimpleJob(RunStrategy.ColdStart, launchCount: 15, warmupCount: 0, iterationCount: 1, invocationCount: 1)]
+public class ColdConcurrentBenchmarks
+{
+    private readonly FlatSource _source = TestData.Flat();
+
+    [Benchmark(Baseline = true)]
+    public void Manual() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(ManualMapper.Map(_source)));
+
+    [Benchmark]
+    public void ValueMapper() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(VM.Map<FlatSource, FlatDto>(_source)));
+}

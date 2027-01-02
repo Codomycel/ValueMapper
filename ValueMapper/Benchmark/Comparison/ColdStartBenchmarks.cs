@@ -53,3 +53,49 @@ public class ColdNestedBenchmarks
     [Benchmark]
     public NestedDto Mapperly() => MapperlyMapper.Map(_source);
 }
+
+[MemoryDiagnoser]
+[SimpleJob(RunStrategy.ColdStart, launchCount: 15, warmupCount: 0, iterationCount: 1, invocationCount: 1)]
+public class ColdCustomBenchmarks
+{
+    private readonly RenamedSource _source = TestData.Renamed();
+
+    [Benchmark(Baseline = true)]
+    public RenamedDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public RenamedDto ValueMapper() => VM.Map<RenamedSource, RenamedDto>(_source);
+
+    [Benchmark]
+    public RenamedDto AutoMapper() => AutoMap.Instance.Map<RenamedDto>(_source);
+
+    [Benchmark]
+    public RenamedDto Mapster() => _source.Adapt<RenamedSource, RenamedDto>();
+
+    [Benchmark]
+    public RenamedDto Mapperly() => MapperlyMapper.Map(_source);
+}
+
+// First use by every core at once: the callers race to set the pair up. One operation is one
+// mapping per logical processor
+[MemoryDiagnoser]
+[SimpleJob(RunStrategy.ColdStart, launchCount: 15, warmupCount: 0, iterationCount: 1, invocationCount: 1)]
+public class ColdConcurrentBenchmarks
+{
+    private readonly FlatSource _source = TestData.Flat();
+
+    [Benchmark(Baseline = true)]
+    public void Manual() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(ManualMapper.Map(_source)));
+
+    [Benchmark]
+    public void ValueMapper() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(VM.Map<FlatSource, FlatDto>(_source)));
+
+    [Benchmark]
+    public void AutoMapper() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(AutoMap.Instance.Map<FlatDto>(_source)));
+
+    [Benchmark]
+    public void Mapster() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(_source.Adapt<FlatSource, FlatDto>()));
+
+    [Benchmark]
+    public void Mapperly() => Parallel.For(0, Environment.ProcessorCount, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
+}

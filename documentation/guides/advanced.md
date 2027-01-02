@@ -39,3 +39,13 @@ All mapping methods are safe to call from several threads.
 Output:
 
 [!code-text[](../../ValueMapper/Examples/Expected/Concurrency.txt)]
+
+## Every method and overload
+
+A second example of each public method, with the overloads that leave properties out.
+
+[!code-csharp[](../../ValueMapper/Examples/Overloads.cs#full)]
+
+Output:
+
+[!code-text[](../../ValueMapper/Examples/Expected/Overloads.txt)]

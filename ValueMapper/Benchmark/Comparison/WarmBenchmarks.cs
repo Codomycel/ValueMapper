@@ -215,6 +215,38 @@ public class OrderBenchmarks
     public OrderDto Mapperly() => MapperlyMapper.Map(_source);
 }
 
+// The same graph at three sizes: ten times the orders should cost about ten times as much
+[MemoryDiagnoser]
+public class GraphBenchmarks
+{
+    private GraphSource _source = null!;
+
+    [Params(10, 100, 1000)]
+    public int Count { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _source = TestData.Graph(Count);
+        Equivalence.Graph(Count);
+    }
+
+    [Benchmark(Baseline = true)]
+    public GraphDto Manual() => ManualMapper.Map(_source);
+
+    [Benchmark]
+    public GraphDto ValueMapper() => VM.Map<GraphSource, GraphDto>(_source);
+
+    [Benchmark]
+    public GraphDto AutoMapper() => AutoMap.Instance.Map<GraphDto>(_source);
+
+    [Benchmark]
+    public GraphDto Mapster() => _source.Adapt<GraphSource, GraphDto>();
+
+    [Benchmark]
+    public GraphDto Mapperly() => MapperlyMapper.Map(_source);
+}
+
 [MemoryDiagnoser]
 public class CustomBenchmarks
 {
@@ -266,6 +298,32 @@ public class ConcurrentBenchmarks
 
     [Benchmark(OperationsPerInvoke = Operations)]
     public void Mapster() => Parallel.For(0, Operations, _ => GC.KeepAlive(_source.Adapt<FlatSource, FlatDto>()));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
+}
+
+// Nested mappings from every core at once, which exercises the per-thread depth tracking
+[MemoryDiagnoser]
+public class ConcurrentNestedBenchmarks
+{
+    private const int Operations = 100_000;
+    private readonly NestedSource _source = TestData.Nested();
+
+    [GlobalSetup]
+    public void Setup() => Equivalence.Nested();
+
+    [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
+    public void Manual() => Parallel.For(0, Operations, _ => GC.KeepAlive(ManualMapper.Map(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void ValueMapper() => Parallel.For(0, Operations, _ => GC.KeepAlive(VM.Map<NestedSource, NestedDto>(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void AutoMapper() => Parallel.For(0, Operations, _ => GC.KeepAlive(AutoMap.Instance.Map<NestedDto>(_source)));
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void Mapster() => Parallel.For(0, Operations, _ => GC.KeepAlive(_source.Adapt<NestedSource, NestedDto>()));
 
     [Benchmark(OperationsPerInvoke = Operations)]
     public void Mapperly() => Parallel.For(0, Operations, _ => GC.KeepAlive(MapperlyMapper.Map(_source)));
