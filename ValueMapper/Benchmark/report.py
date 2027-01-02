@@ -4,7 +4,7 @@
     python report.py render               # dataset.json -> reports, charts and the README summary
     python report.py baseline <runs-dir>  # run.py v127 and v130 runs -> documentation/benchmarks/baseline.json
 
-<runs-dir> holds current-run1..N and v127-run1..N (--artifacts directories) and commit.txt.
+<runs-dir> is a run.py output with the libraries, runtime, v127 and v130 variants, and commit.txt.
 """
 import glob
 import json
@@ -20,10 +20,23 @@ from stats import verdict
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "documentation" / "benchmarks"
 DATASET = OUT / "dataset.json"
-LIBRARIES = ["ValueMapper", "AutoMapper", "Mapster", "Mapperly"]
-VERSIONS = {"ValueMapper": "1.3.0", "AutoMapper": "17.0.0", "Mapster": "10.0.16", "Mapperly": "4.3.1"}
-# Repository history was rewritten after these runs; the recorded hash is kept and the new one noted.
-REHASHED = {"aad50d4": "(That commit is now `8004aab`: history was rewritten after the measurements.) "}
+VERSIONS = {"AutoMapper": "17.0.0", "Mapster": "10.0.16", "Mapster build-time": "Mapster.Tool 10.0.16",
+            "Mapperly": "4.3.1"}
+SUITES = ("libraries", "runtime", "v127", "v130")
+# The two ways this source tree can run
+GENERATED, RUNTIME = "ValueMapper generated", "ValueMapper runtime"
+OLD, PUBLISHED = "ValueMapper 1.2.7", "ValueMapper 1.3.0"
+# What is ranked, and where each is measured
+SUBJECTS = {
+    GENERATED: ("libraries", "ValueMapper"),
+    RUNTIME: ("runtime", "ValueMapper"),
+    "Mapperly": ("libraries", "Mapperly"),
+    "Mapster build-time": ("libraries", "MapsterGenerated"),
+    "Mapster": ("libraries", "Mapster"),
+    "AutoMapper": ("libraries", "AutoMapper"),
+}
+RELEASES = {OLD: ("v127", "ValueMapper"), PUBLISHED: ("v130", "ValueMapper")}
+MANUAL = ("libraries", "Manual")
 PARALLEL, SEQUENTIAL = "ValueMapper_MapList_Parallel", "ValueMapper_Sequential"
 
 # key: (title, plain description)
@@ -104,13 +117,13 @@ def read_run(directory):
 def collect(runs_dir):
     runs_dir = Path(runs_dir)
     dataset = {"commit": (runs_dir / "commit.txt").read_text().strip(), "versions": VERSIONS, "results": []}
-    for suite in ("current", "v127"):
+    for suite in SUITES:
         runs = []
         for directory in sorted(runs_dir.glob(f"{suite}-run*")):
             if directory.is_dir():
                 rows, host = read_run(directory)
                 runs.append(rows)
-                dataset["host"] = host
+                dataset["host"] = {**host, **hardware()}
         if len(runs) < 3:
             raise SystemExit(f"{suite}: need 3 runs, found {len(runs)}")
         if any(run.keys() != runs[0].keys() for run in runs):
@@ -194,38 +207,58 @@ class Data:
     def __init__(self):
         self.raw = json.loads(DATASET.read_text(encoding="utf-8"))
         self.index = {(r["suite"], r["scenario"], r["method"]): r for r in self.raw["results"]}
-        self.scenarios = [s for s in SCENARIOS if ("current", s, "Manual") in self.index]
+        self.scenarios = [s for s in SCENARIOS if self.get(s, "hand-written")]
 
-    def get(self, scenario, library, suite="current"):
-        method = PARALLEL if library == "ValueMapper" and scenario.startswith("Bulk") else library
+    def get(self, scenario, subject):
+        suite, method = MANUAL if subject == "hand-written" else {**SUBJECTS, **RELEASES}[subject]
+        if method == "ValueMapper" and scenario.startswith("Bulk"):
+            method = PARALLEL
         return self.index.get((suite, scenario, method))
 
     def ranked(self, scenario, field="mean"):
-        """[(position, library, row)]; a position is shared only when equivalence with its first holder is shown (stats.py)."""
-        rows = sorted(((lib, self.get(scenario, lib)) for lib in LIBRARIES), key=lambda x: x[1][field])
+        """[(position, subject, row)]; a position is shared only when equivalence with its first holder is shown (stats.py)."""
+        rows = sorted(((s, self.get(scenario, s)) for s in SUBJECTS if self.get(scenario, s)),
+                      key=lambda x: x[1][field])
         result, leader = [], None
-        for i, (lib, row) in enumerate(rows):
+        for i, (subject, row) in enumerate(rows):
             if leader is not None:
                 if field == "mean":
-                    tied = verdict([r["mean"] for r in row["runs"]], [r["mean"] for r in leader["runs"]]) == "equivalent"
+                    tied = verdict(means(row), means(leader)) == "equivalent"
                 else:
                     tied = round(row[field]) == round(leader[field])
             if leader is not None and tied:
                 position = result[-1][0]
             else:
                 position, leader = i + 1, row
-            result.append((position, lib, row))
+            result.append((position, subject, row))
         return result
 
-    def position(self, scenario, field="mean"):
+    def position(self, scenario, subject=GENERATED, field="mean"):
         ranked = self.ranked(scenario, field)
-        mine = next(p for p, lib, _ in ranked if lib == "ValueMapper")
+        mine = next(p for p, name, _ in ranked if name == subject)
         return mine, sum(p == mine for p, _, _ in ranked) > 1
+
+    def fastest_other(self, scenario):
+        """The fastest of the other libraries."""
+        return next((name, row) for _, name, row in self.ranked(scenario) if not name.startswith("ValueMapper"))
+
+    def against_fastest(self, scenario, subject=GENERATED):
+        """(other library, ratio of times, verdict)."""
+        name, other = self.fastest_other(scenario)
+        mine = self.get(scenario, subject)
+        return name, mine["mean"] / other["mean"], verdict(means(mine), means(other))
+
+
+def means(row):
+    return [r["mean"] for r in row["runs"]]
+
+
+def ordinal(position):
+    return {1: "1st", 2: "2nd", 3: "3rd"}.get(position, f"{position}th")
 
 
 def place(position, tied):
-    name = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}[position]
-    return f"joint {name}" if tied else name
+    return f"joint {ordinal(position)}" if tied else ordinal(position)
 
 
 def svg(panels, width=760, legend=None):
@@ -260,32 +293,32 @@ def svg(panels, width=760, legend=None):
 
 
 def charts(d):
-    for name, field, fmt, keys in (
-            ("competitive-time", "mean", time, d.scenarios),
-            ("competitive-memory", "bytes", size, d.scenarios)):
+    for name, field, fmt in (("competitive-time", "mean", time), ("competitive-memory", "bytes", size)):
         panels = []
-        for s in keys:
-            bars = [(lib, row[field], fmt(row[field]), lib == "ValueMapper") for _, lib, row in d.ranked(s, field)]
+        for s in d.scenarios:
             if field == "bytes" and not has_memory(s):
                 continue
-            manual = d.index[("current", s, "Manual")]
+            bars = [(subject, row[field], fmt(row[field]), subject.startswith("ValueMapper"))
+                    for _, subject, row in d.ranked(s, field)]
+            manual = d.get(s, "hand-written")
             bars.append(("hand-written (reference)", manual[field], fmt(manual[field]), False))
             panels.append((SCENARIOS[s][0], bars))
         (OUT / f"{name}.svg").write_text(svg(panels), encoding="utf-8")
     panels = []
     for s in d.scenarios:
-        old, new = d.get(s, "ValueMapper", "v127"), d.get(s, "ValueMapper")
-        if old:
+        old, new = d.get(s, OLD), d.get(s, GENERATED)
+        if old and new:
             star = " *" if s in V127_NOTES else ""
             panels.append((SCENARIOS[s][0] + star, [("1.2.7", old["mean"], time(old["mean"]), False),
-                                                    ("1.3.0", new["mean"], time(new["mean"]), True)]))
+                                                    ("generated", new["mean"], time(new["mean"]), True)]))
     (OUT / "history-time.svg").write_text(
-        svg(panels, legend=[("1.2.7", False), ("1.3.0", True)]), encoding="utf-8")
+        svg(panels, legend=[("1.2.7", False), ("generated", True)]), encoding="utf-8")
 
 
 def history_rows(d):
     for s in d.scenarios:
-        yield s, d.get(s, "ValueMapper", "v127"), d.get(s, "ValueMapper")
+        if d.get(s, GENERATED):
+            yield s, d.get(s, OLD), d.get(s, GENERATED)
 
 
 def change(old, new):
@@ -298,27 +331,22 @@ def change(old, new):
 
 
 def history_table(d, detailed):
-    header = ["Scenario", "1.2.7", "1.3.0", "Change"]
+    header = ["Scenario", "1.2.7", "1.3.0", "New, runtime", "New, generated", "Generated against 1.2.7"]
     if detailed:
-        header = ["Scenario", "1.2.7", "1.3.0", "Difference", "Time reduction", "Speed-up",
-                  "Memory 1.2.7", "Memory 1.3.0", "Memory reduction", "Throughput 1.2.7", "Throughput 1.3.0"]
+        header += ["Time reduction", "Memory 1.2.7", "Memory generated", "Throughput 1.2.7", "Throughput generated"]
     rows = []
     for s, old, new in history_rows(d):
-        title = SCENARIOS[s][0] + (" *" if s in V127_NOTES else "")
-        if not old:
-            missing = ["not comparable", time(new["mean"]), "newly correct"]
-            if detailed:
-                missing = ["not comparable", time(new["mean"]), "–", "–", "–", "–", size(new["bytes"]), "–", "–", rate(new["mean"])]
-            rows.append([title] + missing)
-        elif detailed:
-            rows.append([title, time(old["mean"]), time(new["mean"]),
-                         ("−" if new["mean"] < old["mean"] else "+") + time(abs(old["mean"] - new["mean"])),
-                         f"{(1 - new['mean'] / old['mean']) * 100:.0f}%", f"{old['mean'] / new['mean']:.2f}×",
-                         size(old["bytes"]) if has_memory(s) else "–", size(new["bytes"]) if has_memory(s) else "–",
-                         f"{(1 - new['bytes'] / old['bytes']) * 100:.0f}%" if old["bytes"] and has_memory(s) else "–",
-                         rate(old["mean"]), rate(new["mean"])])
-        else:
-            rows.append([title, time(old["mean"]), time(new["mean"]), change(old, new)])
+        published, runtime = d.get(s, PUBLISHED), d.get(s, RUNTIME)
+        row = [SCENARIOS[s][0] + (" *" if s in V127_NOTES else ""),
+               time(old["mean"]) if old else "not comparable",
+               time(published["mean"]) if published else "–", time(runtime["mean"]) if runtime else "–",
+               time(new["mean"]), change(old, new) if old else "newly correct"]
+        if detailed:
+            memory = has_memory(s)
+            row += [f"{(1 - new['mean'] / old['mean']) * 100:.0f}%" if old else "–",
+                    size(old["bytes"]) if old and memory else "–", size(new["bytes"]) if memory else "–",
+                    rate(old["mean"]) if old else "–", rate(new["mean"])]
+        rows.append(row)
     return table(header, rows)
 
 
@@ -331,38 +359,34 @@ def history_notes():
 def ranking_table(d):
     rows = []
     for s in d.scenarios:
-        ranked = d.ranked(s)
-        mine = d.get(s, "ValueMapper")
-        winners = [lib for p, lib, _ in ranked if p == 1]
-        best = ranked[0][2]
-        ratio = mine["mean"] / best["mean"]
-        # "Fastest" only when the runs show it against the next one
-        other = ranked[1][2] if ranked[0][1] == "ValueMapper" else best
-        outcome = verdict([r["mean"] for r in mine["runs"]], [r["mean"] for r in other["runs"]])
-        longer = f"{ratio:.0f}× as long" if ratio >= 2 else f"{(ratio - 1) * 100:.0f}% longer"
-        gap = ("equivalent" if outcome == "equivalent" else
-               "fastest" if outcome == "faster" else
-               "lowest mean, not conclusive" if ranked[0][1] == "ValueMapper" else
-               f"{longer}, not conclusive" if outcome == "inconclusive" else longer)
-        rows.append([SCENARIOS[s][0], " / ".join(winners), place(*d.position(s)), gap,
-                     place(*d.position(s, "bytes")) if has_memory(s) else "not measured"])
-    return table(["Scenario", "Fastest library", "ValueMapper speed", "Gap to fastest", "ValueMapper memory"], rows)
+        if not d.get(s, GENERATED):
+            continue
+        other, ratio, outcome = d.against_fastest(s)
+        longer = f"{ratio:.1f}× as long" if ratio >= 2 else f"{(ratio - 1) * 100:.0f}% longer"
+        gap = {"equivalent": "equivalent", "faster": "ValueMapper is faster"}.get(outcome) or (
+            ("lower mean" if ratio < 1 else longer) + (", not conclusive" if outcome == "inconclusive" else ""))
+        memory = place(*d.position(s, GENERATED, "bytes")) if has_memory(s) else "not measured"
+        rows.append([SCENARIOS[s][0], time(d.get(s, GENERATED)["mean"]), other, gap, place(*d.position(s)), memory])
+    return table(["Scenario", "ValueMapper (generated)", "Fastest other library", "Difference",
+                  "Speed rank of " + str(len(SUBJECTS)), "Memory rank"], rows)
 
 
 def counts(d):
-    positions = [d.position(s) for s in d.scenarios]
-    first = sum(p == 1 and not tied for p, tied in positions)
-    joint = sum(p == 1 and tied for p, tied in positions)
-    return (f"ValueMapper is the fastest of the four libraries in {first} of {len(positions)} scenarios and "
-            f"joint fastest in {joint}. It is second in {sum(p == 2 for p, _ in positions)}, third in "
-            f"{sum(p == 3 for p, _ in positions)} and fourth in {sum(p == 4 for p, _ in positions)}.")
+    outcomes = [d.against_fastest(s)[2] for s in d.scenarios if d.get(s, GENERATED)]
+    return (f"Against the fastest other library in each of {len(outcomes)} scenarios, ValueMapper's generated "
+            f"mapping is faster in {outcomes.count('faster')}, equivalent in {outcomes.count('equivalent')}, "
+            f"slower in {outcomes.count('slower')} and not conclusively different in {outcomes.count('inconclusive')}.")
 
 
 def history_counts(d):
     words = [change(old, new) for _, old, new in history_rows(d) if old]
-    return (f"Against 1.2.7, 1.3.0 is faster in {sum('faster' in w for w in words)} of {len(words)} comparable "
-            f"scenarios, slower in {sum('slower' in w for w in words)} and unchanged in "
-            f"{sum(w == 'no clear change' for w in words)}.")
+    return (f"Against 1.2.7, the generated mapping is faster in {sum('faster' in w for w in words)} of "
+            f"{len(words)} comparable scenarios, slower in {sum('slower' in w for w in words)} and not clearly "
+            f"different in {sum(w == 'no clear change' for w in words)}.")
+
+
+UNRELEASED = ("\"Generated\" and \"runtime\" are the unreleased source tree. The published package, 1.3.0, has no "
+              "source generator.")
 
 
 def summary(d):
@@ -373,9 +397,13 @@ def summary(d):
             "",
             "## What was measured",
             "",
-            "How long one copy takes and how much memory it uses, for typical jobs, using four libraries "
-            "and code written by hand. Every library had to produce the same result. Each measurement was "
-            "repeated in three separate full runs on one computer. Shorter bars are better.",
+            "How long one copy takes and how much memory it uses, for typical jobs, using ValueMapper, "
+            "Mapperly, Mapster and AutoMapper, and code written by hand. Every library had to produce the same "
+            f"result. Each measurement was repeated in {runs(d)} separate full runs on one computer. "
+            "Shorter bars are better.",
+            "",
+            "ValueMapper can work in two ways: *generated*, where the mapping code is written while the "
+            "application is built, and *runtime*, where it is prepared on first use. " + UNRELEASED,
             "",
             "Times are tiny: a nanosecond (ns) is a billionth of a second and a microsecond (µs) a millionth. "
             "The difference matters when an application copies very many objects.",
@@ -386,21 +414,24 @@ def summary(d):
             "",
             history_counts(d),
             "",
-            "Hand-written code is the reference and is usually the quickest. Mapperly writes its code while "
-            "the application is built, so it starts instantly; the other libraries, ValueMapper included, "
-            "prepare on first use.",
+            "Hand-written code is the reference. For lists of objects that contain further objects, ValueMapper "
+            "takes much longer than the others because it keeps an object that appears twice in the source as "
+            "one object in the copy; the other libraries and the hand-written code copy it twice.",
             "",
-            "## ValueMapper's place in each scenario",
+            "First-use figures time the first mapping call only. Generated code also registers itself when the "
+            "application starts, which is not in them.",
+            "",
+            "## ValueMapper in each scenario",
             "",
             ranking_table(d),
-            "A position is shared (joint) only when the runs show the library is within 3% of the leader of that position. Bulk figures for "
-            "ValueMapper use several processor cores for large lists; the others use one.",
+            "Equivalent means the runs show a difference within 3%. A position is shared (joint) only then. "
+            "Bulk figures for ValueMapper use several processor cores for large lists; the others use one.",
             "",
             "## Improvement over version 1.2.7",
             "",
             history_table(d, False),
             history_notes(),
-            "![Time per operation, 1.2.7 and 1.3.0](history-time.svg)",
+            "![Time per operation, 1.2.7 and generated](history-time.svg)",
             "",
             "## Speed by scenario",
             "",
@@ -421,52 +452,53 @@ def summary(d):
 def technical(d):
     host = d.raw["host"]
     text = ["# Technical benchmark report", "",
-            f"Source commit `{d.raw['commit']}`. {REHASHED.get(d.raw['commit'][:7], '')}"
+            f"Source commit `{d.raw['commit']}`. " + UNRELEASED + " "
             f"Raw data: [dataset.json](dataset.json). Every table and chart "
             "in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.", "",
             "## Environment", "",
             table(["Item", "Value"], [[k, str(host.get(k))] for k in (
                 "OsVersion", "ProcessorName", "PhysicalCoreCount", "LogicalCoreCount", "RuntimeVersion",
                 "Architecture", "DotNetCliVersion", "BenchmarkDotNetVersion", "HasRyuJit", "Configuration")]),
-            "Libraries: " + ", ".join(f"{k} {v}" for k, v in VERSIONS.items()) + "; ValueMapper 1.2.7 from NuGet.", "",
+            "Libraries: " + ", ".join(f"{k} {v}" for k, v in VERSIONS.items())
+            + "; ValueMapper 1.2.7 and 1.3.0 from NuGet.", "",
             "## Method", "",
-            "- Three full runs of each suite, alternating, with no other benchmark running; BenchmarkDotNet "
-            "default jobs, Release, memory diagnoser.",
-            "- First-use figures: one call in each of 15 fresh processes per run.",
+            f"- {runs(d)} full runs of each suite, alternating, with no other benchmark running; BenchmarkDotNet "
+            "default jobs, Release, memory diagnoser, pinned to the performance cores.",
+            "- First-use figures: one call in each of 15 fresh processes per run. Work done before the first "
+            "call, such as a module initializer or loading the library, is not in them.",
             "- Outputs are checked against hand-written code before timing; a mapper must not share mutable "
             "objects with the source.",
-            "- Figures below are the mean of the three run means. The range is the lowest and highest run "
-            "mean. A time position is shared only when the 90% confidence interval of the per-run ratio to its first library "
+            "- Figures below are the mean of the run means. The range is the lowest and highest run mean. A time "
+            "position is shared only when the 90% confidence interval of the per-run ratio to its first library "
             "lies within 3% (`ValueMapper/Benchmark/stats.py`); memory positions when byte counts are equal.",
-            "- 1.2.7 is measured by `ValueMapper/Benchmark.Historical` with the same data and job settings.", "",
+            "- Generated means the source generator with `Map` calls intercepted.", "",
             "## Reproduce", "",
             "```sh",
-            "cd ValueMapper/Benchmark",
-            'dotnet run -c Release -- --filter "Benchmark.Comparison*" --exporters json github --artifacts <dir>/current-run1',
-            "cd ../Benchmark.Historical",
-            'dotnet run -c Release -- --filter "*" --exporters json github --artifacts <dir>/v127-run1',
-            "# repeat for run2 and run3, write the commit SHA to <dir>/commit.txt, then",
-            "python ../Benchmark/report.py collect <dir> && python ../Benchmark/report.py render",
+            "python ValueMapper/Benchmark/run.py <dir> --variants libraries runtime v127 v130",
+            "python ValueMapper/Benchmark/report.py collect <dir>",
+            "python ValueMapper/Benchmark/report.py render",
             "```", "",
-            "## Historical comparison: 1.2.7 and 1.3.0", "",
+            "## Historical comparison", "",
             history_counts(d), "", history_table(d, True), history_notes(),
             "## Competitive results, ranked by time", ""]
     for s in d.scenarios:
         title, description = SCENARIOS[s]
         text += [f"### {title}", "", f"Input: {description}.", ""]
-        manual = d.index[("current", s, "Manual")]
-        rows = [[str(p), f"**{lib}**" if lib == "ValueMapper" else lib, time(r["mean"]),
+        manual = d.get(s, "hand-written")
+        rows = [[str(p), f"**{name}**" if name.startswith("ValueMapper") else name, time(r["mean"]),
                  f"{time(r['low'])} – {time(r['high'])}", f"{r['mean'] / manual['mean']:.2f}×",
-                 size(r["bytes"]) if has_memory(s) else "–", rate(r["mean"])] for p, lib, r in d.ranked(s)]
+                 size(r["bytes"]) if has_memory(s) else "–", rate(r["mean"])] for p, name, r in d.ranked(s)]
         rows.append(["ref", "hand-written", time(manual["mean"]), f"{time(manual['low'])} – {time(manual['high'])}",
                      "1.00×", size(manual["bytes"]) if has_memory(s) else "–", rate(manual["mean"])])
-        sequential = d.index.get(("current", s, SEQUENTIAL))
-        if sequential:
-            rows.append(["–", "ValueMapper `MapToExistingList` (one thread)", time(sequential["mean"]),
-                         f"{time(sequential['low'])} – {time(sequential['high'])}",
-                         f"{sequential['mean'] / manual['mean']:.2f}×", size(sequential["bytes"]), rate(sequential["mean"])])
+        for suite, label in (("libraries", "generated"), ("runtime", "runtime")):
+            sequential = d.index.get((suite, s, SEQUENTIAL))
+            if sequential:
+                rows.append(["–", f"ValueMapper {label} `MapToExistingList` (one thread)", time(sequential["mean"]),
+                             f"{time(sequential['low'])} – {time(sequential['high'])}",
+                             f"{sequential['mean'] / manual['mean']:.2f}×", size(sequential["bytes"]),
+                             rate(sequential["mean"])])
         text.append(table(["Rank", "Mapper", "Mean", "Range of runs", "vs hand-written", "Allocated", "Throughput"], rows))
-        memory = ", ".join(f"{p}. {lib} ({size(r['bytes'])})" for p, lib, r in d.ranked(s, "bytes"))
+        memory = ", ".join(f"{p}. {name} ({size(r['bytes'])})" for p, name, r in d.ranked(s, "bytes"))
         text += [f"Memory, lowest first: {memory}." if has_memory(s) else
                  "Memory is not reported: BenchmarkDotNet measures it on an already-warm call.", ""]
     text += ["## Every run", "",
@@ -474,24 +506,22 @@ def technical(d):
     rows = []
     for r in d.raw["results"]:
         for i, run in enumerate(r["runs"], 1):
-            rows.append(["1.3.0" if r["suite"] == "current" else "1.2.7", r["scenario"], r["method"], str(i),
+            rows.append([r["suite"], r["scenario"], r["method"], str(i),
                          time(run["mean"]), time(run["median"]), time(run["error"]), time(run["stddev"]),
                          str(run["n"]), size(run["bytes"]),
                          f"{run['gen0']:.3f} / {run['gen1']:.3f} / {run['gen2']:.3f}"])
     text.append(table(["Suite", "Scenario", "Method", "Run", "Mean", "Median", "Error", "StdDev", "N",
                        "Allocated", "Gen0/1/2"], rows))
     spread = sorted(((r["high"] / r["low"] - 1, r) for r in d.raw["results"]), key=lambda x: -x[0])[:8]
-    drift = [d.index[("v127", s, "Manual")]["mean"] / d.index[("current", s, "Manual")]["mean"]
+    drift = [d.index[("v127", s, "Manual")]["mean"] / d.get(s, "hand-written")["mean"]
              for s in d.scenarios if ("v127", s, "Manual") in d.index]
     text += ["## Variability", "",
              "Largest differences between runs: "
-             + "; ".join(f"{r['scenario']} {r['method']} {x * 100:.0f}%" for x, r in spread) + ".", "",
+             + "; ".join(f"{r['suite']} {r['scenario']} {r['method']} {x * 100:.0f}%" for x, r in spread) + ".", "",
              f"The identical hand-written code measured {min(drift):.2f}× to {max(drift):.2f}× as long in the "
-             "1.2.7 suite as in the 1.3.0 suite (median "
-             f"{statistics.median(drift):.2f}×). Differences of that size between suites are noise.", "",
+             f"1.2.7 suite as in the libraries suite (median {statistics.median(drift):.2f}×). Differences of that "
+             "size between suites are noise.", "",
              "## Limitations", "",
-             "- The nullable and array benchmarks of 1.3.0 were added after the main runs and measured separately, "
-             "three times, with the same library source.",
              "- One machine, one runtime (.NET 8). No ARM, Linux or Native AOT measurements.",
              "- Small example models; no I/O.",
              "- ValueMapper `MapList` uses several threads for large lists, so its elapsed time is not its "
@@ -506,14 +536,17 @@ def technical(d):
                                  encoding="utf-8")
 
 
+def runs(d):
+    return len(d.raw["results"][0]["runs"])
+
+
 def readme(d):
     rows = []
-    for s in ("Flat", "Nested", "Order", "Bulk10000", "ColdFlat"):
-        rows.append([SCENARIOS[s][0]] + [time(d.get(s, lib)["mean"]) for lib in LIBRARIES]
-                    + [time(d.index[("current", s, "Manual")]["mean"]), place(*d.position(s))])
-    block = "\n".join([counts(d), "",
-                       table(["Scenario"] + LIBRARIES + ["Hand-written", "ValueMapper rank"], rows),
-                       "### 1.3.0 compared with 1.2.7", "", history_counts(d), "", history_table(d, False),
+    for s in [s for s in ("Flat", "Nested", "Order", "Bulk10000", "ColdFlat") if s in d.scenarios]:
+        rows.append([SCENARIOS[s][0]] + [time(d.get(s, name)["mean"]) if d.get(s, name) else "–" for name in SUBJECTS]
+                    + [time(d.get(s, "hand-written")["mean"])])
+    block = "\n".join([UNRELEASED, "", counts(d), "", table(["Scenario"] + list(SUBJECTS) + ["Hand-written"], rows),
+                       "### Compared with 1.2.7", "", history_counts(d), "", history_table(d, False),
                        history_notes()])
     path = ROOT / "README.md"
     text = path.read_text(encoding="utf-8")

@@ -12,7 +12,8 @@
 | `ValueMapperCore/InertConstructor.cs` | IL check that lets nested mapping skip guards |
 | `ValueMapperCore/GeneratedMappings.cs` | Public, editor-hidden `CompilerServices.GeneratedMappings`: what generated code calls |
 | `ValueMapperCore/GeneratedMapping.cs` | Where a generated mapping for a pair is kept |
-| `ValueMapperCore/Nesting.cs` | Per-thread depth and tracked-path state |
+| `ValueMapperCore/Nesting.cs` | Per-thread depth and tracked-path state; `NestingUse` says whether any was used |
+| `ValueMapperCore/MappedObjectComparer.cs` | Key of the table of already mapped objects |
 | `ValueMapperCore/Elements.cs` | The element loop for generated object lists |
 | `ValueMapperCore/buildTransitive/` | Props for consuming projects (`ValueMapperGeneration`, interceptor namespaces) |
 
