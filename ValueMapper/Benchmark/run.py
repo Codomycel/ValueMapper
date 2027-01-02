@@ -29,6 +29,9 @@ VARIANTS = {
     "registered": (HERE, {"UseValueMapperGenerator": "true"}, "*.{}Benchmarks.ValueMapper*", False),
     "intercepted": (HERE, {"UseValueMapperGenerator": "intercept"}, "*.{}Benchmarks.ValueMapper*", False),
     "libraries": (HERE, {"UseValueMapperGenerator": "intercept"}, "*.{}Benchmarks.*", True),
+    # The generated engine against the other build-time mappers and hand-written code
+    "generators": (HERE, {"UseValueMapperGenerator": "intercept"},
+                   [f"*.{{}}Benchmarks.{name}" for name in ("Manual", "ValueMapper", "Mapperly", "MapsterGenerated")], False),
 }
 CLASSES = ["Flat", "Custom", "Nullable", "Nested", "Deep", "Order", "Graph", "Collection", "Array",
            "Dictionary", "Conversion", "Bulk", "Concurrent",
@@ -114,7 +117,7 @@ def main():
                 if (target / "done").exists():
                     continue
                 commands = [["dotnet", "run", "-c", "Release", "--", "--filter",
-                             *[pattern.format(c) for c in group], "--exporters", "json",
+                             *[p.format(c) for c in group for p in ([pattern] if isinstance(pattern, str) else pattern)], "--exporters", "json",
                              "--artifacts", str(target), *extra,
                              *(["--affinity", str(args.affinity)] if args.affinity else [])]
                             for group, extra in invocations(args.classes, args.profile)]
