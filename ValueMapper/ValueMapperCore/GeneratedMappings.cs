@@ -131,7 +131,8 @@ namespace ValueMapperUtility.CompilerServices
         /// </summary>
         /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
         /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
-        public static bool CanInline(int depth) => Nesting.Allows(depth);
+        public static bool CanInline(int depth)
+            => NestingUse.Entered ? Nesting.Allows(depth) : depth <= 32 + NestingUse.MaxDepthOffset;
 
         /// <summary>
         /// Like <see cref="RegisterNested{TSource,TDestination}"/>, for a mapping that maps lists of
@@ -153,7 +154,8 @@ namespace ValueMapperUtility.CompilerServices
         /// </summary>
         /// <param name="depth">Levels of nesting that count towards <see cref="ValueMapper.MaxMappingDepth"/>.</param>
         /// <returns><see langword="false"/> if the call must go through the runtime mapping.</returns>
-        public static bool CanMapElements(int depth) => Nesting.Allows(depth) && Nesting.IsRootOperation;
+        public static bool CanMapElements(int depth)
+            => NestingUse.Entered ? Nesting.Allows(depth) && Nesting.IsRootOperation : depth <= 32 + NestingUse.MaxDepthOffset;
 
         /// <summary>
         /// Maps the objects of a list into a new one, as the runtime does.
