@@ -24,7 +24,8 @@ VERSIONS = {"AutoMapper": "17.0.0", "Mapster": "10.0.16", "Mapster build-time": 
             "Mapperly": "4.3.1"}
 SUITES = ("libraries", "runtime", "v127", "v130")
 # The two ways this source tree can run
-GENERATED, RUNTIME = "ValueMapper generated", "ValueMapper runtime"
+PREVIEW = "1.4.0-preview.1"  # the version the measured source tree is released as
+GENERATED, RUNTIME = "ValueMapper 1.4 preview generated", "ValueMapper 1.4 preview runtime"
 OLD, PUBLISHED = "ValueMapper 1.2.7", "ValueMapper 1.3.0"
 # What is ranked, and where each is measured
 SUBJECTS = {
@@ -36,6 +37,7 @@ SUBJECTS = {
     "AutoMapper": ("libraries", "AutoMapper"),
 }
 RELEASES = {OLD: ("v127", "ValueMapper"), PUBLISHED: ("v130", "ValueMapper")}
+SUBJECTS.update(RELEASES)  # the published releases are ranked too
 MANUAL = ("libraries", "Manual")
 PARALLEL, SEQUENTIAL = "ValueMapper_MapList_Parallel", "ValueMapper_Sequential"
 
@@ -217,7 +219,7 @@ class Data:
         # A wrong result did less work, so its time is not a comparison
         if subject == OLD and scenario in V127_MISSING:
             return None
-        suite, method = MANUAL if subject == "hand-written" else {**SUBJECTS, **RELEASES}[subject]
+        suite, method = MANUAL if subject == "hand-written" else SUBJECTS[subject]
         if method == "ValueMapper" and scenario.startswith("Bulk"):
             method = PARALLEL
         return self.index.get((suite, scenario, method))
@@ -282,7 +284,7 @@ def svg(panels, width=760, legend=None):
                         f'<text x="{x + 18}" y="{y + 10}" fill="{muted}">{label}</text>')
             x += 40 + 7 * len(label)
         y += 28
-    left, right = 190, 110
+    left, right = 250, 110
     for title, bars in panels:
         body.append(f'<text x="16" y="{y + 12}" font-weight="600" fill="{ink}">{title}</text>')
         y += 22
@@ -308,7 +310,7 @@ def charts(d):
         for s in d.scenarios:
             if field == "bytes" and not has_memory(s):
                 continue
-            bars = [(subject, row[field], fmt(row[field]), subject.startswith("ValueMapper"))
+            bars = [(subject, row[field], fmt(row[field]), subject in (GENERATED, RUNTIME))
                     for _, subject, row in d.ranked(s, field)]
             manual = d.get(s, "hand-written")
             bars.append(("hand-written (reference)", manual[field], fmt(manual[field]), False))
@@ -375,9 +377,10 @@ def ranking_table(d):
         gap = {"equivalent": "equivalent", "faster": "ValueMapper is faster"}.get(outcome) or (
             ("lower mean" if ratio < 1 else longer) + (", not conclusive" if outcome == "inconclusive" else ""))
         memory = place(*d.position(s, GENERATED, "bytes")) if has_memory(s) else "not measured"
-        rows.append([SCENARIOS[s][0], time(d.get(s, GENERATED)["mean"]), other, gap, place(*d.position(s)), memory])
+        rows.append([SCENARIOS[s][0], time(d.get(s, GENERATED)["mean"]), other, gap,
+                     f"{place(*d.position(s))} of {len(d.ranked(s))}", memory])
     return table(["Scenario", "ValueMapper (generated)", "Fastest other library", "Difference",
-                  "Speed rank of " + str(len(SUBJECTS)), "Memory rank"], rows)
+                  "Speed rank", "Memory rank"], rows)
 
 
 def counts(d):
@@ -387,6 +390,20 @@ def counts(d):
             f"slower in {outcomes.count('slower')} and not conclusively different in {outcomes.count('inconclusive')}.")
 
 
+def memory_counts(d):
+    """Memory is a success criterion of its own, judged against the other libraries."""
+    gaps = []
+    measured = [s for s in d.scenarios if d.get(s, GENERATED) and has_memory(s)]
+    for s in measured:
+        lowest = min(round(d.get(s, name)["bytes"]) for name in SUBJECTS
+                     if not name.startswith("ValueMapper") and d.get(s, name))
+        mine = round(d.get(s, GENERATED)["bytes"])
+        if mine > lowest:
+            gaps.append(f"{SCENARIOS[s][0]} ({size(mine)} against {size(lowest)})")
+    return (f"Memory: generated mapping allocates no more than the leanest other library in {len(measured) - len(gaps)} "
+            f"of {len(measured)} scenarios" + ("; more in " + ", ".join(gaps) if gaps else "") + ".")
+
+
 def history_counts(d):
     words = [change(old, new) for _, old, new in history_rows(d) if old]
     return (f"Against 1.2.7, the generated mapping is faster in {sum('faster' in w for w in words)} of "
@@ -394,8 +411,8 @@ def history_counts(d):
             f"different in {sum(w == 'no clear change' for w in words)}.")
 
 
-UNRELEASED = ("\"Generated\" and \"runtime\" are the unreleased source tree. The published package, 1.3.0, has no "
-              "source generator.")
+UNRELEASED = (f"\"1.4 preview\" is version {PREVIEW}: \"generated\" uses its source generator, \"runtime\" does not. "
+              "1.3.0, the stable package, and 1.2.7 have no source generator.")
 
 
 def summary(d):
@@ -420,6 +437,8 @@ def summary(d):
             "## The short answer",
             "",
             counts(d),
+            "",
+            memory_counts(d),
             "",
             history_counts(d),
             "",
@@ -496,7 +515,10 @@ def technical(d):
             "```", "",
             "## Historical comparison", "",
             history_counts(d), "", history_table(d, True), history_notes(),
-            "## Competitive results, ranked by time", ""]
+            "## Competitive results, ranked by time", "",
+             counts(d), "", memory_counts(d), "",
+             "Throughput is the inverse of time, so its ranking, highest first, is the same. The first-use "
+             "scenarios are the cold-start ranking.", ""]
     for s in d.scenarios:
         title, description = SCENARIOS[s]
         text += [f"### {title}", "", f"Input: {description}.", ""]
@@ -562,7 +584,7 @@ def readme(d):
     for s in [s for s in ("Flat", "Nested", "Order", "Bulk10000", "ColdFlat") if s in d.scenarios]:
         rows.append([SCENARIOS[s][0]] + [time(d.get(s, name)["mean"]) if d.get(s, name) else "–" for name in SUBJECTS]
                     + [time(d.get(s, "hand-written")["mean"])])
-    block = "\n".join([UNRELEASED, "", counts(d), "", table(["Scenario"] + list(SUBJECTS) + ["Hand-written"], rows),
+    block = "\n".join([UNRELEASED, "", counts(d), "", memory_counts(d), "", table(["Scenario"] + list(SUBJECTS) + ["Hand-written"], rows),
                        "### Compared with 1.2.7", "", history_counts(d), "", history_table(d, False),
                        history_notes()])
     path = ROOT / "README.md"

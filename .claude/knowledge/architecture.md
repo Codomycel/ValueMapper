@@ -20,7 +20,7 @@ Map<TSrc,TDst>(source, ignored)
       converted from a non-string source
 ```
 
-## Constructor destinations (`Constructed.cs`, unreleased)
+## Constructor destinations (`Constructed.cs`, preview)
 
 `Create`/`CreateList` plan once per pair: a parameterless destination delegates to `Map`/`MapList`;
 otherwise one compiled `Func` converts arguments with `BuildAssignment`, calls the chosen

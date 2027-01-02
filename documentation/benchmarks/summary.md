@@ -6,13 +6,15 @@ For readers who want the result without the statistics. The figures behind it ar
 
 How long one copy takes and how much memory it uses, for typical jobs, using ValueMapper, Mapperly, Mapster and AutoMapper, and code written by hand. Every library had to produce the same result. Each measurement was repeated in 3 to 5 separate rounds on one computer. Shorter bars are better.
 
-ValueMapper can work in two ways: *generated*, where the mapping code is written while the application is built, and *runtime*, where it is prepared on first use. "Generated" and "runtime" are the unreleased source tree. The published package, 1.3.0, has no source generator.
+ValueMapper can work in two ways: *generated*, where the mapping code is written while the application is built, and *runtime*, where it is prepared on first use. "1.4 preview" is version 1.4.0-preview.1: "generated" uses its source generator, "runtime" does not. 1.3.0, the stable package, and 1.2.7 have no source generator.
 
 Times are tiny: a nanosecond (ns) is a billionth of a second and a microsecond (µs) a millionth. The difference matters when an application copies very many objects.
 
 ## The short answer
 
 Against the fastest other library in each of 22 scenarios, ValueMapper's generated mapping is faster in 3, equivalent in 1, slower in 10 and not conclusively different in 8.
+
+Memory: generated mapping allocates no more than the leanest other library in 14 of 18 scenarios; more in Object graph: 1,000 orders (1.99 MB against 859.5 KB), Bulk: 100 objects (8.7 KB against 7.9 KB), Bulk: 1,000 objects (86.1 KB against 78.2 KB), Bulk: 10,000 objects (940.6 KB against 781.3 KB).
 
 Against 1.2.7, the generated mapping is faster in 14 of 15 comparable scenarios, slower in 1 and not clearly different in 0.
 
@@ -22,30 +24,30 @@ First-use figures time the first mapping call only. Generated code also register
 
 ## ValueMapper in each scenario
 
-| Scenario | ValueMapper (generated) | Fastest other library | Difference | Speed rank of 6 | Memory rank |
+| Scenario | ValueMapper (generated) | Fastest other library | Difference | Speed rank | Memory rank |
 |---|---|---|---|---|---|
-| Simple object | 9.21 ns | Mapperly | ValueMapper is faster | 1st | joint 1st |
-| Renamed and ignored properties | 10.4 ns | Mapster build-time | 7% longer, not conclusive | 2nd | joint 1st |
-| Nullable values | 5.55 ns | Mapperly | ValueMapper is faster | 1st | joint 1st |
-| Nested objects | 38.1 ns | Mapster build-time | 10% longer, not conclusive | 4th | joint 1st |
-| Deeply nested objects | 58.0 ns | Mapster build-time | equivalent | joint 1st | joint 1st |
-| Order with lines | 200.4 ns | Mapster build-time | 67% longer | 5th | joint 1st |
-| Object graph: 10 orders | 10.8 µs | Mapster build-time | 8.3× as long | 6th | joint 1st |
-| Object graph: 100 orders | 105.1 µs | Mapster build-time | 7.6× as long | 5th | joint 1st |
-| Object graph: 1,000 orders | 2.17 ms | Mapster build-time | 13.2× as long | 5th | 6th |
-| Collections | 273.4 ns | Mapster build-time | 6% longer | 2nd | joint 1st |
-| Array of objects | 1.18 µs | Mapperly | 12% longer | 3rd | joint 1st |
-| Dictionaries | 806.0 ns | Mapperly | 7% longer, not conclusive | 2nd | joint 1st |
-| Type conversions | 33.1 ns | Mapster build-time | 9% longer | 3rd | joint 1st |
-| Bulk: 100 objects | 1.33 µs | Mapster build-time | 19% longer | 4th | joint 4th |
-| Bulk: 1,000 objects | 11.9 µs | Mapster build-time | 8% longer | 3rd | joint 4th |
-| Bulk: 10,000 objects | 114.7 µs | Mapster build-time | ValueMapper is faster | 1st | 5th |
-| Concurrent use | 5.38 ns | Mapster | lower mean, not conclusive | 1st | joint 1st |
-| First use: simple object | 479.5 µs | Mapperly | 13% longer, not conclusive | 2nd | not measured |
-| First use: nested object | 586.0 µs | Mapperly | 18% longer | 2nd | not measured |
-| Concurrent use: nested | 17.1 ns | Mapster build-time | 7% longer, not conclusive | 4th | joint 1st |
-| First use: renamed and ignored | 350.9 µs | Mapperly | 4% longer, not conclusive | 2nd | not measured |
-| First use: all cores at once | 10.9 ms | Mapperly | 4% longer, not conclusive | 3rd | not measured |
+| Simple object | 9.21 ns | Mapperly | ValueMapper is faster | 1st of 8 | joint 1st |
+| Renamed and ignored properties | 10.4 ns | Mapster build-time | 7% longer, not conclusive | 2nd of 8 | joint 1st |
+| Nullable values | 5.55 ns | Mapperly | ValueMapper is faster | 1st of 6 | joint 1st |
+| Nested objects | 38.1 ns | Mapster build-time | 10% longer, not conclusive | 4th of 8 | joint 1st |
+| Deeply nested objects | 58.0 ns | Mapster build-time | equivalent | joint 1st of 8 | joint 1st |
+| Order with lines | 200.4 ns | Mapster build-time | 67% longer | 5th of 6 | joint 1st |
+| Object graph: 10 orders | 10.8 µs | Mapster build-time | 8.3× as long | 6th of 7 | joint 1st |
+| Object graph: 100 orders | 105.1 µs | Mapster build-time | 7.6× as long | 5th of 7 | joint 1st |
+| Object graph: 1,000 orders | 2.17 ms | Mapster build-time | 13.2× as long | 6th of 7 | 6th |
+| Collections | 273.4 ns | Mapster build-time | 6% longer | 2nd of 6 | joint 1st |
+| Array of objects | 1.18 µs | Mapperly | 12% longer | 3rd of 8 | joint 1st |
+| Dictionaries | 806.0 ns | Mapperly | 7% longer, not conclusive | 4th of 8 | joint 2nd |
+| Type conversions | 33.1 ns | Mapster build-time | 9% longer | 3rd of 6 | joint 1st |
+| Bulk: 100 objects | 1.33 µs | Mapster build-time | 19% longer | 5th of 8 | joint 5th |
+| Bulk: 1,000 objects | 11.9 µs | Mapster build-time | 8% longer | 3rd of 8 | joint 4th |
+| Bulk: 10,000 objects | 114.7 µs | Mapster build-time | ValueMapper is faster | 2nd of 8 | 6th |
+| Concurrent use | 5.38 ns | Mapster | lower mean, not conclusive | 1st of 8 | joint 1st |
+| First use: simple object | 479.5 µs | Mapperly | 13% longer, not conclusive | 2nd of 8 | not measured |
+| First use: nested object | 586.0 µs | Mapperly | 18% longer | 2nd of 8 | not measured |
+| Concurrent use: nested | 17.1 ns | Mapster build-time | 7% longer, not conclusive | 5th of 8 | joint 1st |
+| First use: renamed and ignored | 350.9 µs | Mapperly | 4% longer, not conclusive | 2nd of 8 | not measured |
+| First use: all cores at once | 10.9 ms | Mapperly | 4% longer, not conclusive | 3rd of 8 | not measured |
 
 Equivalent means the runs show a difference within 3%. A position is shared (joint) only then. Bulk figures for ValueMapper use several processor cores for large lists; the others use one.
 

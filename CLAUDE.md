@@ -4,7 +4,7 @@
 
 Lightweight, zero-runtime-dependency .NET 6 object-to-object mapper.
 NuGet package: `ValueMapper` (MIT); releases are versioned by `v*` tags (latest published
-1.3.0); the release workflow takes the version from the tag. Namespace: `ValueMapperUtility`.
+stable 1.3.0, preview 1.4.0-preview.1); the release workflow takes the version from the tag. Namespace: `ValueMapperUtility`.
 
 ## Technology stack
 
@@ -37,7 +37,7 @@ dotnet run --project ValueMapper/Benchmark/Benchmark.csproj --configuration Rele
 - `MapList` / `MapToArray` use `Parallel.For` from 200 items (max 8 threads); `MapList` stays
   sequential below 1500 for hot flat pairs that run no user code.
 
-## Source generator (epic #166, unreleased)
+## Source generator (epic #166, preview)
 
 `ValueMapper.Generator` and `ValueMapper.Generator.Interceptors` (netstandard2.0) ship inside the
 package. Generate only pairs that behave exactly like the runtime engine; otherwise fall back. No
@@ -47,9 +47,9 @@ new run-time code generation. Progress: `python tools/p15_progress.py`.
 
 ```csharp
 T      Map<T>(T source)                                   // identity
-TDst   Create<TSrc,TDst>(src)                             // constructor destinations, no new() (unreleased)
+TDst   Create<TSrc,TDst>(src)                             // constructor destinations, no new() (preview)
 List<TDst> CreateList<TSrc,TDst>(items)                   // sequential unless TDst maps as with Map
-MappingReport GetCreationReport<TSrc,TDst>()              // includes get-only properties (unreleased)
+MappingReport GetCreationReport<TSrc,TDst>()              // includes get-only properties (preview)
 TDst   Map<TSrc,TDst>(src, ignored?)                      // + overload (src, afterMap, ignored?)
 bool   TryMap<TSrc,TDst>(src, out dst, ignored?)
 TDst   MapToExisting<TSrc,TDst>(src, dst, ignored?)

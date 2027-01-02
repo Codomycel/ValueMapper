@@ -17,7 +17,7 @@
 | `ValueMapperCore/Elements.cs` | The element loop for generated object lists |
 | `ValueMapperCore/buildTransitive/` | Props for consuming projects (`ValueMapperGeneration`, interceptor namespaces) |
 
-## Source generator (epic #166, unreleased)
+## Source generator (epic #166, preview)
 
 | File | Responsibility |
 |------|----------------|

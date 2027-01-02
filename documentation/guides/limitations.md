@@ -3,7 +3,7 @@
 ## Not supported
 
 - Flattening (`Customer.Name` to `CustomerName`)
-- Constructor parameters and positional records as destinations (the next, unreleased version adds
+- Constructor parameters and positional records as destinations (1.4.0-preview.1, a preview, adds
   `Create` and `CreateList` for them)
 - Interfaces or abstract types as destinations, and polymorphic mapping
 - A configuration API, value resolvers and conditional mapping
