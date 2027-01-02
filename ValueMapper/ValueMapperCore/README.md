@@ -35,9 +35,16 @@ public class CustomerDto
 - Enum, string, number, `Guid`, `TimeSpan` and nullable conversions
 - Existing destination objects (`MapToExisting`, `MapToExistingList`)
 
+## Source generator (preview)
+
+From 1.4.0-preview.1 the package generates mapping code while your application builds, for the pairs it can
+map exactly as the runtime engine does; all others keep using the runtime engine. Nothing to
+configure. Set `<ValueMapperGeneration>false</ValueMapperGeneration>` to turn it off.
+`dotnet add package ValueMapper --version 1.4.0-preview.1`. The stable release is 1.3.0.
+
 ## Records and immutable types
 
-Not in a published release yet. `Create` and `CreateList` need no parameterless constructor:
+From 1.4.0-preview.1, `Create` and `CreateList` need no parameterless constructor:
 
 ```csharp
 public record PersonDto(int Id, string Name);
@@ -51,8 +58,7 @@ parameters need a default value, and remaining writable properties are assigned 
 
 ## Not supported
 
-Flattening, constructor or record-constructor mapping, custom value resolvers and a
-configuration API.
+Flattening, custom value resolvers, a configuration API, trimming and Native AOT.
 
 ## Upgrading from 1.2.x
 

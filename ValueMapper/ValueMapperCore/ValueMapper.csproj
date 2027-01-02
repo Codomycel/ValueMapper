@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Title>ValueMapper</Title>
-    <Version>1.3.0</Version>
+    <Version>1.4.0-preview.1</Version>
     <Authors>Jeevanandan J</Authors>
     <Company>TechFusionMasters</Company>
     <Description>Lightweight object-to-object mapper for .NET with no dependencies and no configuration. Compiled mappings for classes, collections, dictionaries and type conversions.</Description>

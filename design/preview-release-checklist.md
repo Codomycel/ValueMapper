@@ -1,6 +1,8 @@
 # Preview release checklist (SG-806)
 
-Publishing needs the maintainer's explicit approval. Pushing a `v*` tag publishes to NuGet, so
+On 2 January 2027 the maintainer authorized preview releases (`1.4.0-preview.N`, then release
+candidates) after verified improvements pass all gates. The stable release still needs explicit
+approval. Pushing a `v*` tag publishes to NuGet, so
 nothing and nobody pushes one without that approval.
 
 ## How the version works

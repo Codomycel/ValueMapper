@@ -13,6 +13,9 @@ Copy data between .NET objects, such as entities and DTOs, without writing the c
 dotnet add package ValueMapper
 ```
 
+Preview with the [source generator](https://codomycel.github.io/ValueMapper/guides/source-generator.html):
+`dotnet add package ValueMapper --version 1.4.0-preview.1`.
+
 Targets .NET 6; tested on .NET 6, 8 and 10. MIT licence.
 
 ## Quick start
@@ -73,17 +76,19 @@ rounds each. [Summary](https://codomycel.github.io/ValueMapper/benchmarks/summar
 [Technical report](https://codomycel.github.io/ValueMapper/benchmarks/technical.html)
 
 <!-- perf:start -->
-"Generated" and "runtime" are the unreleased source tree. The published package, 1.3.0, has no source generator.
+"1.4 preview" is version 1.4.0-preview.1: "generated" uses its source generator, "runtime" does not. 1.3.0, the stable package, and 1.2.7 have no source generator.
 
 Against the fastest other library in each of 22 scenarios, ValueMapper's generated mapping is faster in 3, equivalent in 1, slower in 10 and not conclusively different in 8.
 
-| Scenario | ValueMapper generated | ValueMapper runtime | Mapperly | Mapster build-time | Mapster | AutoMapper | Hand-written |
-|---|---|---|---|---|---|---|---|
-| Simple object | 9.21 ns | 10.6 ns | 10.5 ns | 10.7 ns | 10.8 ns | 59.4 ns | 10.0 ns |
-| Nested objects | 38.1 ns | 40.7 ns | 37.1 ns | 34.5 ns | 35.4 ns | 94.2 ns | 34.1 ns |
-| Order with lines | 200.4 ns | 184.4 ns | 160.0 ns | 120.1 ns | 149.4 ns | 285.7 ns | 156.4 ns |
-| Bulk: 10,000 objects | 114.7 µs | 118.7 µs | 140.6 µs | 129.8 µs | 152.9 µs | 798.3 µs | 129.8 µs |
-| First use: simple object | 479.5 µs | 24.6 ms | 425.2 µs | 587.2 µs | 66.7 ms | 103.4 ms | 428.6 µs |
+Memory: generated mapping allocates no more than the leanest other library in 14 of 18 scenarios; more in Object graph: 1,000 orders (1.99 MB against 859.5 KB), Bulk: 100 objects (8.7 KB against 7.9 KB), Bulk: 1,000 objects (86.1 KB against 78.2 KB), Bulk: 10,000 objects (940.6 KB against 781.3 KB).
+
+| Scenario | ValueMapper 1.4 preview generated | ValueMapper 1.4 preview runtime | Mapperly | Mapster build-time | Mapster | AutoMapper | ValueMapper 1.2.7 | ValueMapper 1.3.0 | Hand-written |
+|---|---|---|---|---|---|---|---|---|---|
+| Simple object | 9.21 ns | 10.6 ns | 10.5 ns | 10.7 ns | 10.8 ns | 59.4 ns | 90.4 ns | 11.5 ns | 10.0 ns |
+| Nested objects | 38.1 ns | 40.7 ns | 37.1 ns | 34.5 ns | 35.4 ns | 94.2 ns | 233.9 ns | 39.9 ns | 34.1 ns |
+| Order with lines | 200.4 ns | 184.4 ns | 160.0 ns | 120.1 ns | 149.4 ns | 285.7 ns | – | – | 156.4 ns |
+| Bulk: 10,000 objects | 114.7 µs | 118.7 µs | 140.6 µs | 129.8 µs | 152.9 µs | 798.3 µs | 263.2 µs | 111.1 µs | 129.8 µs |
+| First use: simple object | 479.5 µs | 24.6 ms | 425.2 µs | 587.2 µs | 66.7 ms | 103.4 ms | 29.5 ms | 24.4 ms | 428.6 µs |
 
 ### Compared with 1.2.7
 

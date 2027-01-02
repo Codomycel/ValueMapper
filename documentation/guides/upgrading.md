@@ -1,6 +1,6 @@
 # Upgrading
 
-## From 1.3.0 to the next version (not released)
+## From 1.3.0 to 1.4.0-preview.1 (preview)
 
 Code written for 1.3.0 compiles and behaves the same; this is checked by a project compiled against
 1.3.0 and by package validation. Rebuild to use the [source generator](source-generator.md), or set

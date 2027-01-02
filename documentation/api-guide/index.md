@@ -7,7 +7,7 @@ All members are on the static class `ValueMapperUtility.ValueMapper`. Signatures
 | [Map](map.md) | Creates a new object of another type and fills it with matching values. |
 | [Map (same type)](map-same-type.md) | Returns the object you pass in. |
 | [Map with afterMap](map-after.md) | Maps, then runs your code on the result. |
-| [Create and CreateList](create.md) | Builds records and other constructor-only types (not released). |
+| [Create and CreateList](create.md) | Builds records and other constructor-only types (preview, from 1.4.0-preview.1). |
 | [TryMap](try-map.md) | Maps and tells you whether it worked, without throwing. |
 | [MapToExisting](map-to-existing.md) | Writes onto an object you already have. |
 | [MapList](map-list.md) | Maps every item of a collection into a new list. |

@@ -3,7 +3,7 @@
 Creates destinations that are built through a constructor: positional records, get-only classes and
 types with `required` members.
 
-> Not released yet; not in version 1.3.0.
+> Preview: available from 1.4.0-preview.1; not in the stable version 1.3.0.
 
 **Why:** `Map` needs a public parameterless constructor.
 

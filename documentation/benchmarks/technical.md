@@ -1,6 +1,6 @@
 # Technical benchmark report
 
-Source commit `32a11e807e14a2d78d94ed4bec35969e6794374d`. "Generated" and "runtime" are the unreleased source tree. The published package, 1.3.0, has no source generator. Raw data: [dataset.json](dataset.json). Every table and chart in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.
+Source commit `32a11e807e14a2d78d94ed4bec35969e6794374d`. "1.4 preview" is version 1.4.0-preview.1: "generated" uses its source generator, "runtime" does not. 1.3.0, the stable package, and 1.2.7 have no source generator. Raw data: [dataset.json](dataset.json). Every table and chart in this documentation is generated from that file by `ValueMapper/Benchmark/report.py`.
 
 ## Environment
 
@@ -78,21 +78,29 @@ Against 1.2.7, the generated mapping is faster in 14 of 15 comparable scenarios,
 
 ## Competitive results, ranked by time
 
+Against the fastest other library in each of 22 scenarios, ValueMapper's generated mapping is faster in 3, equivalent in 1, slower in 10 and not conclusively different in 8.
+
+Memory: generated mapping allocates no more than the leanest other library in 14 of 18 scenarios; more in Object graph: 1,000 orders (1.99 MB against 859.5 KB), Bulk: 100 objects (8.7 KB against 7.9 KB), Bulk: 1,000 objects (86.1 KB against 78.2 KB), Bulk: 10,000 objects (940.6 KB against 781.3 KB).
+
+Throughput is the inverse of time, so its ranking, highest first, is the same. The first-use scenarios are the cold-start ranking.
+
 ### Simple object
 
 Input: seven plain properties.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | **ValueMapper generated** | 9.21 ns | 8.64 ns – 10.2 ns | 0.92× | 72 B | 108.6 M/s |
+| 1 | **ValueMapper 1.4 preview generated** | 9.21 ns | 8.64 ns – 10.2 ns | 0.92× | 72 B | 108.6 M/s |
 | 2 | Mapperly | 10.5 ns | 10.3 ns – 10.7 ns | 1.05× | 72 B | 95.2 M/s |
-| 3 | **ValueMapper runtime** | 10.6 ns | 10.1 ns – 11.0 ns | 1.05× | 72 B | 94.6 M/s |
+| 3 | **ValueMapper 1.4 preview runtime** | 10.6 ns | 10.1 ns – 11.0 ns | 1.05× | 72 B | 94.6 M/s |
 | 4 | Mapster build-time | 10.7 ns | 10.3 ns – 11.2 ns | 1.07× | 72 B | 93.4 M/s |
 | 5 | Mapster | 10.8 ns | 10.4 ns – 11.7 ns | 1.08× | 72 B | 92.6 M/s |
-| 6 | AutoMapper | 59.4 ns | 55.2 ns – 62.4 ns | 5.93× | 72 B | 16.8 M/s |
+| 6 | **ValueMapper 1.3.0** | 11.5 ns | 10.5 ns – 12.7 ns | 1.15× | 72 B | 87.0 M/s |
+| 7 | AutoMapper | 59.4 ns | 55.2 ns – 62.4 ns | 5.93× | 72 B | 16.8 M/s |
+| 8 | **ValueMapper 1.2.7** | 90.4 ns | 84.9 ns – 97.6 ns | 9.02× | 72 B | 11.1 M/s |
 | ref | hand-written | 10.0 ns | 9.72 ns – 10.7 ns | 1.00× | 72 B | 99.7 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (72 B), 1. ValueMapper runtime (72 B), 1. Mapperly (72 B), 1. Mapster build-time (72 B), 1. Mapster (72 B), 1. AutoMapper (72 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (72 B), 1. ValueMapper 1.4 preview runtime (72 B), 1. Mapperly (72 B), 1. Mapster build-time (72 B), 1. Mapster (72 B), 1. AutoMapper (72 B), 1. ValueMapper 1.2.7 (72 B), 1. ValueMapper 1.3.0 (72 B).
 
 ### Renamed and ignored properties
 
@@ -101,14 +109,16 @@ Input: two renamed, one ignored.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapster build-time | 9.74 ns | 9.09 ns – 10.4 ns | 0.96× | 48 B | 102.6 M/s |
-| 2 | **ValueMapper generated** | 10.4 ns | 9.61 ns – 11.4 ns | 1.02× | 48 B | 96.0 M/s |
+| 2 | **ValueMapper 1.4 preview generated** | 10.4 ns | 9.61 ns – 11.4 ns | 1.02× | 48 B | 96.0 M/s |
 | 3 | Mapperly | 10.4 ns | 10.0 ns – 11.2 ns | 1.02× | 48 B | 95.8 M/s |
 | 4 | Mapster | 11.7 ns | 11.3 ns – 12.2 ns | 1.15× | 48 B | 85.4 M/s |
-| 5 | **ValueMapper runtime** | 12.4 ns | 11.4 ns – 14.9 ns | 1.21× | 48 B | 80.9 M/s |
-| 6 | AutoMapper | 59.5 ns | 55.3 ns – 64.0 ns | 5.83× | 48 B | 16.8 M/s |
+| 4 | **ValueMapper 1.3.0** | 11.8 ns | 11.4 ns – 12.2 ns | 1.15× | 48 B | 85.0 M/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 12.4 ns | 11.4 ns – 14.9 ns | 1.21× | 48 B | 80.9 M/s |
+| 7 | **ValueMapper 1.2.7** | 51.2 ns | 47.4 ns – 59.0 ns | 5.02× | 48 B | 19.5 M/s |
+| 8 | AutoMapper | 59.5 ns | 55.3 ns – 64.0 ns | 5.83× | 48 B | 16.8 M/s |
 | ref | hand-written | 10.2 ns | 9.97 ns – 10.3 ns | 1.00× | 48 B | 98.1 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (48 B), 1. ValueMapper runtime (48 B), 1. Mapperly (48 B), 1. Mapster build-time (48 B), 1. Mapster (48 B), 1. AutoMapper (48 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (48 B), 1. ValueMapper 1.4 preview runtime (48 B), 1. Mapperly (48 B), 1. Mapster build-time (48 B), 1. Mapster (48 B), 1. AutoMapper (48 B), 1. ValueMapper 1.2.7 (48 B), 1. ValueMapper 1.3.0 (48 B).
 
 ### Nullable values
 
@@ -116,15 +126,15 @@ Input: five optional values.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | **ValueMapper generated** | 5.55 ns | 4.97 ns – 6.97 ns | 0.82× | 80 B | 180.2 M/s |
-| 2 | **ValueMapper runtime** | 6.77 ns | 5.61 ns – 8.38 ns | 1.00× | 80 B | 147.7 M/s |
+| 1 | **ValueMapper 1.4 preview generated** | 5.55 ns | 4.97 ns – 6.97 ns | 0.82× | 80 B | 180.2 M/s |
+| 2 | **ValueMapper 1.4 preview runtime** | 6.77 ns | 5.61 ns – 8.38 ns | 1.00× | 80 B | 147.7 M/s |
 | 3 | Mapperly | 6.92 ns | 5.65 ns – 10.7 ns | 1.02× | 80 B | 144.5 M/s |
 | 4 | Mapster | 19.0 ns | 16.5 ns – 27.7 ns | 2.80× | 80 B | 52.7 M/s |
 | 5 | Mapster build-time | 19.3 ns | 15.9 ns – 30.9 ns | 2.85× | 80 B | 51.9 M/s |
 | 6 | AutoMapper | 57.1 ns | 52.1 ns – 71.5 ns | 8.44× | 80 B | 17.5 M/s |
 | ref | hand-written | 6.76 ns | 5.85 ns – 8.91 ns | 1.00× | 80 B | 147.8 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (80 B), 1. ValueMapper runtime (80 B), 1. Mapperly (80 B), 1. Mapster build-time (80 B), 1. Mapster (80 B), 1. AutoMapper (80 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (80 B), 1. ValueMapper 1.4 preview runtime (80 B), 1. Mapperly (80 B), 1. Mapster build-time (80 B), 1. Mapster (80 B), 1. AutoMapper (80 B).
 
 ### Nested objects
 
@@ -135,12 +145,14 @@ Input: two levels.
 | 1 | Mapster build-time | 34.5 ns | 30.5 ns – 38.1 ns | 1.01× | 208 B | 29.0 M/s |
 | 2 | Mapster | 35.4 ns | 33.1 ns – 38.3 ns | 1.04× | 208 B | 28.2 M/s |
 | 3 | Mapperly | 37.1 ns | 33.3 ns – 41.3 ns | 1.09× | 208 B | 26.9 M/s |
-| 4 | **ValueMapper generated** | 38.1 ns | 33.6 ns – 46.3 ns | 1.12× | 208 B | 26.3 M/s |
-| 5 | **ValueMapper runtime** | 40.7 ns | 35.6 ns – 48.3 ns | 1.19× | 208 B | 24.5 M/s |
-| 6 | AutoMapper | 94.2 ns | 84.8 ns – 103.2 ns | 2.76× | 208 B | 10.6 M/s |
+| 4 | **ValueMapper 1.4 preview generated** | 38.1 ns | 33.6 ns – 46.3 ns | 1.12× | 208 B | 26.3 M/s |
+| 5 | **ValueMapper 1.3.0** | 39.9 ns | 37.0 ns – 42.7 ns | 1.17× | 208 B | 25.0 M/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 40.7 ns | 35.6 ns – 48.3 ns | 1.19× | 208 B | 24.5 M/s |
+| 7 | AutoMapper | 94.2 ns | 84.8 ns – 103.2 ns | 2.76× | 208 B | 10.6 M/s |
+| 8 | **ValueMapper 1.2.7** | 233.9 ns | 226.2 ns – 247.8 ns | 6.86× | 288 B | 4.3 M/s |
 | ref | hand-written | 34.1 ns | 31.9 ns – 37.6 ns | 1.00× | 208 B | 29.3 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (208 B), 1. ValueMapper runtime (208 B), 1. Mapperly (208 B), 1. Mapster build-time (208 B), 1. Mapster (208 B), 1. AutoMapper (208 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (208 B), 1. ValueMapper 1.4 preview runtime (208 B), 1. Mapperly (208 B), 1. Mapster build-time (208 B), 1. Mapster (208 B), 1. AutoMapper (208 B), 1. ValueMapper 1.3.0 (208 B), 8. ValueMapper 1.2.7 (288 B).
 
 ### Deeply nested objects
 
@@ -148,15 +160,17 @@ Input: five levels.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | **ValueMapper generated** | 58.0 ns | 56.0 ns – 60.6 ns | 0.92× | 480 B | 17.2 M/s |
+| 1 | **ValueMapper 1.4 preview generated** | 58.0 ns | 56.0 ns – 60.6 ns | 0.92× | 480 B | 17.2 M/s |
 | 1 | Mapster build-time | 58.1 ns | 54.8 ns – 59.6 ns | 0.92× | 480 B | 17.2 M/s |
 | 3 | Mapperly | 59.7 ns | 54.6 ns – 67.1 ns | 0.94× | 480 B | 16.7 M/s |
-| 4 | Mapster | 63.8 ns | 53.6 ns – 92.5 ns | 1.01× | 480 B | 15.7 M/s |
-| 5 | **ValueMapper runtime** | 69.6 ns | 61.2 ns – 95.4 ns | 1.10× | 480 B | 14.4 M/s |
-| 6 | AutoMapper | 108.6 ns | 102.6 ns – 113.7 ns | 1.72× | 480 B | 9.2 M/s |
+| 4 | **ValueMapper 1.3.0** | 61.2 ns | 60.4 ns – 62.2 ns | 0.97× | 480 B | 16.3 M/s |
+| 5 | Mapster | 63.8 ns | 53.6 ns – 92.5 ns | 1.01× | 480 B | 15.7 M/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 69.6 ns | 61.2 ns – 95.4 ns | 1.10× | 480 B | 14.4 M/s |
+| 7 | AutoMapper | 108.6 ns | 102.6 ns – 113.7 ns | 1.72× | 480 B | 9.2 M/s |
+| 8 | **ValueMapper 1.2.7** | 465.7 ns | 415.5 ns – 541.8 ns | 7.37× | 640 B | 2.1 M/s |
 | ref | hand-written | 63.2 ns | 59.4 ns – 71.5 ns | 1.00× | 480 B | 15.8 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (480 B), 1. ValueMapper runtime (480 B), 1. Mapperly (480 B), 1. Mapster build-time (480 B), 1. Mapster (480 B), 1. AutoMapper (480 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (480 B), 1. ValueMapper 1.4 preview runtime (480 B), 1. Mapperly (480 B), 1. Mapster build-time (480 B), 1. Mapster (480 B), 1. AutoMapper (480 B), 1. ValueMapper 1.3.0 (480 B), 8. ValueMapper 1.2.7 (640 B).
 
 ### Order with lines
 
@@ -167,12 +181,12 @@ Input: nested customer and ten order lines.
 | 1 | Mapster build-time | 120.1 ns | 116.3 ns – 125.7 ns | 0.77× | 872 B | 8.3 M/s |
 | 2 | Mapster | 149.4 ns | 131.8 ns – 173.4 ns | 0.96× | 872 B | 6.7 M/s |
 | 3 | Mapperly | 160.0 ns | 144.7 ns – 184.0 ns | 1.02× | 912 B | 6.3 M/s |
-| 4 | **ValueMapper runtime** | 184.4 ns | 172.5 ns – 204.9 ns | 1.18× | 872 B | 5.4 M/s |
-| 5 | **ValueMapper generated** | 200.4 ns | 174.6 ns – 250.6 ns | 1.28× | 872 B | 5.0 M/s |
+| 4 | **ValueMapper 1.4 preview runtime** | 184.4 ns | 172.5 ns – 204.9 ns | 1.18× | 872 B | 5.4 M/s |
+| 5 | **ValueMapper 1.4 preview generated** | 200.4 ns | 174.6 ns – 250.6 ns | 1.28× | 872 B | 5.0 M/s |
 | 6 | AutoMapper | 285.7 ns | 242.4 ns – 370.3 ns | 1.83× | 1.0 KB | 3.5 M/s |
 | ref | hand-written | 156.4 ns | 129.2 ns – 209.3 ns | 1.00× | 872 B | 6.4 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (872 B), 1. ValueMapper runtime (872 B), 1. Mapster build-time (872 B), 1. Mapster (872 B), 5. Mapperly (912 B), 6. AutoMapper (1.0 KB).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (872 B), 1. ValueMapper 1.4 preview runtime (872 B), 1. Mapster build-time (872 B), 1. Mapster (872 B), 5. Mapperly (912 B), 6. AutoMapper (1.0 KB).
 
 ### Object graph: 10 orders
 
@@ -184,11 +198,12 @@ Input: orders with customers and lines.
 | 2 | Mapster | 1.47 µs | 1.39 µs – 1.64 µs | 1.02× | 8.7 KB | 679.5 K/s |
 | 3 | Mapperly | 1.51 µs | 1.44 µs – 1.60 µs | 1.05× | 9.1 KB | 660.3 K/s |
 | 4 | AutoMapper | 2.25 µs | 2.12 µs – 2.36 µs | 1.56× | 10.8 KB | 444.5 K/s |
-| 5 | **ValueMapper runtime** | 9.95 µs | 9.44 µs – 10.5 µs | 6.88× | 8.7 KB | 100.5 K/s |
-| 6 | **ValueMapper generated** | 10.8 µs | 9.69 µs – 14.4 µs | 7.45× | 8.7 KB | 92.8 K/s |
+| 5 | **ValueMapper 1.4 preview runtime** | 9.95 µs | 9.44 µs – 10.5 µs | 6.88× | 8.7 KB | 100.5 K/s |
+| 6 | **ValueMapper 1.4 preview generated** | 10.8 µs | 9.69 µs – 14.4 µs | 7.45× | 8.7 KB | 92.8 K/s |
+| 7 | **ValueMapper 1.3.0** | 11.1 µs | 10.4 µs – 11.8 µs | 7.71× | 8.7 KB | 89.7 K/s |
 | ref | hand-written | 1.45 µs | 1.30 µs – 1.69 µs | 1.00× | 8.7 KB | 691.2 K/s |
 
-Memory, lowest first: 1. ValueMapper generated (8.7 KB), 1. ValueMapper runtime (8.7 KB), 1. Mapster build-time (8.7 KB), 1. Mapster (8.7 KB), 5. Mapperly (9.1 KB), 6. AutoMapper (10.8 KB).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (8.7 KB), 1. ValueMapper 1.4 preview runtime (8.7 KB), 1. Mapster build-time (8.7 KB), 1. Mapster (8.7 KB), 1. ValueMapper 1.3.0 (8.7 KB), 6. Mapperly (9.1 KB), 7. AutoMapper (10.8 KB).
 
 ### Object graph: 100 orders
 
@@ -200,11 +215,12 @@ Input: orders with customers and lines.
 | 2 | Mapster | 16.2 µs | 15.0 µs – 16.7 µs | 1.19× | 86.0 KB | 61.8 K/s |
 | 3 | Mapperly | 16.7 µs | 15.4 µs – 19.2 µs | 1.23× | 90.0 KB | 59.9 K/s |
 | 4 | AutoMapper | 20.8 µs | 19.6 µs – 22.0 µs | 1.53× | 106.1 KB | 48.1 K/s |
-| 5 | **ValueMapper generated** | 105.1 µs | 100.2 µs – 111.9 µs | 7.74× | 86.0 KB | 9.5 K/s |
-| 6 | **ValueMapper runtime** | 106.5 µs | 102.3 µs – 111.4 µs | 7.85× | 86.0 KB | 9.4 K/s |
+| 5 | **ValueMapper 1.4 preview generated** | 105.1 µs | 100.2 µs – 111.9 µs | 7.74× | 86.0 KB | 9.5 K/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 106.5 µs | 102.3 µs – 111.4 µs | 7.85× | 86.0 KB | 9.4 K/s |
+| 7 | **ValueMapper 1.3.0** | 137.4 µs | 124.4 µs – 144.3 µs | 10.13× | 216.2 KB | 7.3 K/s |
 | ref | hand-written | 13.6 µs | 13.1 µs – 14.1 µs | 1.00× | 86.0 KB | 73.7 K/s |
 
-Memory, lowest first: 1. ValueMapper generated (86.0 KB), 1. Mapster build-time (86.0 KB), 1. Mapster (86.0 KB), 4. ValueMapper runtime (86.0 KB), 5. Mapperly (90.0 KB), 6. AutoMapper (106.1 KB).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (86.0 KB), 1. Mapster build-time (86.0 KB), 1. Mapster (86.0 KB), 4. ValueMapper 1.4 preview runtime (86.0 KB), 5. Mapperly (90.0 KB), 6. AutoMapper (106.1 KB), 7. ValueMapper 1.3.0 (216.2 KB).
 
 ### Object graph: 1,000 orders
 
@@ -216,11 +232,12 @@ Input: orders with customers and lines.
 | 2 | Mapster | 172.6 µs | 164.6 µs – 192.7 µs | 1.06× | 859.5 KB | 5.8 K/s |
 | 3 | Mapperly | 191.3 µs | 177.0 µs – 202.2 µs | 1.17× | 898.6 KB | 5.2 K/s |
 | 4 | AutoMapper | 243.2 µs | 230.7 µs – 264.1 µs | 1.49× | 1.03 MB | 4.1 K/s |
-| 5 | **ValueMapper generated** | 2.17 ms | 2.00 ms – 2.40 ms | 13.26× | 1.99 MB | 461/s |
-| 6 | **ValueMapper runtime** | 2.18 ms | 1.96 ms – 2.51 ms | 13.35× | 1.99 MB | 458/s |
+| 5 | **ValueMapper 1.3.0** | 1.87 ms | 1.76 ms – 1.97 ms | 11.44× | 2.03 MB | 535/s |
+| 6 | **ValueMapper 1.4 preview generated** | 2.17 ms | 2.00 ms – 2.40 ms | 13.26× | 1.99 MB | 461/s |
+| 7 | **ValueMapper 1.4 preview runtime** | 2.18 ms | 1.96 ms – 2.51 ms | 13.35× | 1.99 MB | 458/s |
 | ref | hand-written | 163.5 µs | 154.8 µs – 172.3 µs | 1.00× | 859.5 KB | 6.1 K/s |
 
-Memory, lowest first: 1. Mapster build-time (859.5 KB), 1. Mapster (859.5 KB), 3. Mapperly (898.6 KB), 4. AutoMapper (1.03 MB), 5. ValueMapper runtime (1.99 MB), 6. ValueMapper generated (1.99 MB).
+Memory, lowest first: 1. Mapster build-time (859.5 KB), 1. Mapster (859.5 KB), 3. Mapperly (898.6 KB), 4. AutoMapper (1.03 MB), 5. ValueMapper 1.4 preview runtime (1.99 MB), 6. ValueMapper 1.4 preview generated (1.99 MB), 7. ValueMapper 1.3.0 (2.03 MB).
 
 ### Collections
 
@@ -229,14 +246,14 @@ Input: a text list, a number array and a converted list.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapster build-time | 257.1 ns | 240.8 ns – 279.4 ns | 0.74× | 1.6 KB | 3.9 M/s |
-| 2 | **ValueMapper generated** | 273.4 ns | 253.3 ns – 295.3 ns | 0.79× | 1.6 KB | 3.7 M/s |
+| 2 | **ValueMapper 1.4 preview generated** | 273.4 ns | 253.3 ns – 295.3 ns | 0.79× | 1.6 KB | 3.7 M/s |
 | 3 | Mapster | 297.3 ns | 256.0 ns – 326.0 ns | 0.86× | 1.6 KB | 3.4 M/s |
-| 4 | **ValueMapper runtime** | 379.1 ns | 320.5 ns – 475.5 ns | 1.09× | 1.6 KB | 2.6 M/s |
+| 4 | **ValueMapper 1.4 preview runtime** | 379.1 ns | 320.5 ns – 475.5 ns | 1.09× | 1.6 KB | 2.6 M/s |
 | 5 | Mapperly | 427.5 ns | 389.3 ns – 480.5 ns | 1.23× | 1.6 KB | 2.3 M/s |
 | 6 | AutoMapper | 752.2 ns | 659.4 ns – 826.1 ns | 2.17× | 3.2 KB | 1.3 M/s |
 | ref | hand-written | 347.4 ns | 312.6 ns – 383.8 ns | 1.00× | 1.6 KB | 2.9 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (1.6 KB), 1. ValueMapper runtime (1.6 KB), 1. Mapster build-time (1.6 KB), 1. Mapster (1.6 KB), 5. Mapperly (1.6 KB), 6. AutoMapper (3.2 KB).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (1.6 KB), 1. ValueMapper 1.4 preview runtime (1.6 KB), 1. Mapster build-time (1.6 KB), 1. Mapster (1.6 KB), 5. Mapperly (1.6 KB), 6. AutoMapper (3.2 KB).
 
 ### Array of objects
 
@@ -246,13 +263,15 @@ Input: 100 objects into an array.
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 1.05 µs | 1.01 µs – 1.08 µs | 0.91× | 7.8 KB | 956.9 K/s |
 | 2 | Mapster | 1.12 µs | 1.01 µs – 1.24 µs | 0.98× | 7.8 KB | 891.7 K/s |
-| 3 | **ValueMapper generated** | 1.18 µs | 1.08 µs – 1.34 µs | 1.02× | 7.8 KB | 850.8 K/s |
+| 3 | **ValueMapper 1.4 preview generated** | 1.18 µs | 1.08 µs – 1.34 µs | 1.02× | 7.8 KB | 850.8 K/s |
 | 4 | Mapster build-time | 1.21 µs | 1.04 µs – 1.62 µs | 1.05× | 7.8 KB | 826.5 K/s |
-| 5 | **ValueMapper runtime** | 1.25 µs | 1.10 µs – 1.44 µs | 1.09× | 7.8 KB | 800.4 K/s |
+| 5 | **ValueMapper 1.4 preview runtime** | 1.25 µs | 1.10 µs – 1.44 µs | 1.09× | 7.8 KB | 800.4 K/s |
 | 6 | AutoMapper | 1.27 µs | 1.20 µs – 1.33 µs | 1.11× | 7.8 KB | 788.7 K/s |
+| 7 | **ValueMapper 1.3.0** | 1.27 µs | 1.22 µs – 1.36 µs | 1.11× | 8.7 KB | 786.4 K/s |
+| 8 | **ValueMapper 1.2.7** | 8.67 µs | 8.33 µs – 9.10 µs | 7.56× | 8.7 KB | 115.4 K/s |
 | ref | hand-written | 1.15 µs | 1.04 µs – 1.27 µs | 1.00× | 7.8 KB | 871.7 K/s |
 
-Memory, lowest first: 1. ValueMapper generated (7.8 KB), 1. ValueMapper runtime (7.8 KB), 1. Mapperly (7.8 KB), 1. Mapster build-time (7.8 KB), 1. Mapster (7.8 KB), 1. AutoMapper (7.8 KB).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (7.8 KB), 1. ValueMapper 1.4 preview runtime (7.8 KB), 1. Mapperly (7.8 KB), 1. Mapster build-time (7.8 KB), 1. Mapster (7.8 KB), 1. AutoMapper (7.8 KB), 7. ValueMapper 1.2.7 (8.7 KB), 8. ValueMapper 1.3.0 (8.7 KB).
 
 ### Dictionaries
 
@@ -260,15 +279,17 @@ Input: two dictionaries of 50 entries.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | Mapperly | 751.2 ns | 696.8 ns – 840.1 ns | 1.01× | 3.7 KB | 1.3 M/s |
-| 2 | **ValueMapper generated** | 806.0 ns | 744.6 ns – 900.0 ns | 1.09× | 3.7 KB | 1.2 M/s |
-| 3 | **ValueMapper runtime** | 813.5 ns | 725.6 ns – 987.6 ns | 1.10× | 3.7 KB | 1.2 M/s |
-| 4 | Mapster build-time | 1.52 µs | 1.40 µs – 1.62 µs | 2.05× | 6.6 KB | 658.5 K/s |
-| 5 | Mapster | 2.29 µs | 2.20 µs – 2.38 µs | 3.08× | 6.6 KB | 437.4 K/s |
-| 6 | AutoMapper | 3.43 µs | 3.36 µs – 3.50 µs | 4.62× | 9.2 KB | 291.6 K/s |
+| 1 | **ValueMapper 1.2.7** | 63.2 ns | 54.4 ns – 88.9 ns | 0.09× | 192 B | 15.8 M/s |
+| 2 | Mapperly | 751.2 ns | 696.8 ns – 840.1 ns | 1.01× | 3.7 KB | 1.3 M/s |
+| 3 | **ValueMapper 1.3.0** | 758.0 ns | 714.4 ns – 853.2 ns | 1.02× | 3.7 KB | 1.3 M/s |
+| 4 | **ValueMapper 1.4 preview generated** | 806.0 ns | 744.6 ns – 900.0 ns | 1.09× | 3.7 KB | 1.2 M/s |
+| 5 | **ValueMapper 1.4 preview runtime** | 813.5 ns | 725.6 ns – 987.6 ns | 1.10× | 3.7 KB | 1.2 M/s |
+| 6 | Mapster build-time | 1.52 µs | 1.40 µs – 1.62 µs | 2.05× | 6.6 KB | 658.5 K/s |
+| 7 | Mapster | 2.29 µs | 2.20 µs – 2.38 µs | 3.08× | 6.6 KB | 437.4 K/s |
+| 8 | AutoMapper | 3.43 µs | 3.36 µs – 3.50 µs | 4.62× | 9.2 KB | 291.6 K/s |
 | ref | hand-written | 741.6 ns | 695.7 ns – 794.4 ns | 1.00× | 3.7 KB | 1.3 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (3.7 KB), 1. ValueMapper runtime (3.7 KB), 1. Mapperly (3.7 KB), 4. Mapster build-time (6.6 KB), 4. Mapster (6.6 KB), 6. AutoMapper (9.2 KB).
+Memory, lowest first: 1. ValueMapper 1.2.7 (192 B), 2. ValueMapper 1.4 preview generated (3.7 KB), 2. ValueMapper 1.4 preview runtime (3.7 KB), 2. Mapperly (3.7 KB), 2. ValueMapper 1.3.0 (3.7 KB), 6. Mapster build-time (6.6 KB), 6. Mapster (6.6 KB), 8. AutoMapper (9.2 KB).
 
 ### Type conversions
 
@@ -278,13 +299,13 @@ Input: nine converted values.
 |---|---|---|---|---|---|---|
 | 1 | Mapster build-time | 30.4 ns | 28.8 ns – 31.9 ns | 0.79× | 184 B | 32.9 M/s |
 | 2 | Mapperly | 32.5 ns | 29.4 ns – 34.2 ns | 0.85× | 184 B | 30.8 M/s |
-| 3 | **ValueMapper generated** | 33.1 ns | 30.9 ns – 34.9 ns | 0.87× | 184 B | 30.2 M/s |
+| 3 | **ValueMapper 1.4 preview generated** | 33.1 ns | 30.9 ns – 34.9 ns | 0.87× | 184 B | 30.2 M/s |
 | 4 | Mapster | 34.1 ns | 31.4 ns – 37.2 ns | 0.89× | 184 B | 29.3 M/s |
-| 5 | **ValueMapper runtime** | 34.4 ns | 32.5 ns – 36.6 ns | 0.90× | 184 B | 29.1 M/s |
+| 5 | **ValueMapper 1.4 preview runtime** | 34.4 ns | 32.5 ns – 36.6 ns | 0.90× | 184 B | 29.1 M/s |
 | 6 | AutoMapper | 89.4 ns | 82.8 ns – 100.5 ns | 2.33× | 208 B | 11.2 M/s |
 | ref | hand-written | 38.3 ns | 35.6 ns – 40.7 ns | 1.00× | 208 B | 26.1 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (184 B), 1. ValueMapper runtime (184 B), 1. Mapperly (184 B), 1. Mapster build-time (184 B), 1. Mapster (184 B), 6. AutoMapper (208 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (184 B), 1. ValueMapper 1.4 preview runtime (184 B), 1. Mapperly (184 B), 1. Mapster build-time (184 B), 1. Mapster (184 B), 6. AutoMapper (208 B).
 
 ### Bulk: 100 objects
 
@@ -295,14 +316,16 @@ Input: a list of 100.
 | 1 | Mapster build-time | 1.12 µs | 1.08 µs – 1.15 µs | 0.91× | 7.9 KB | 889.9 K/s |
 | 2 | Mapperly | 1.17 µs | 1.05 µs – 1.28 µs | 0.95× | 7.9 KB | 856.1 K/s |
 | 3 | Mapster | 1.18 µs | 1.09 µs – 1.23 µs | 0.96× | 7.9 KB | 848.2 K/s |
-| 4 | **ValueMapper generated** | 1.33 µs | 1.20 µs – 1.60 µs | 1.08× | 8.7 KB | 749.6 K/s |
-| 5 | **ValueMapper runtime** | 1.38 µs | 1.21 µs – 1.78 µs | 1.12× | 8.7 KB | 722.5 K/s |
-| 6 | AutoMapper | 1.57 µs | 1.44 µs – 1.76 µs | 1.28× | 9.2 KB | 635.2 K/s |
+| 4 | **ValueMapper 1.3.0** | 1.20 µs | 1.15 µs – 1.25 µs | 0.97× | 8.7 KB | 835.9 K/s |
+| 5 | **ValueMapper 1.4 preview generated** | 1.33 µs | 1.20 µs – 1.60 µs | 1.08× | 8.7 KB | 749.6 K/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 1.38 µs | 1.21 µs – 1.78 µs | 1.12× | 8.7 KB | 722.5 K/s |
+| 7 | AutoMapper | 1.57 µs | 1.44 µs – 1.76 µs | 1.28× | 9.2 KB | 635.2 K/s |
+| 8 | **ValueMapper 1.2.7** | 8.86 µs | 7.95 µs – 9.89 µs | 7.19× | 8.7 KB | 112.9 K/s |
 | ref | hand-written | 1.23 µs | 1.14 µs – 1.36 µs | 1.00× | 7.9 KB | 811.6 K/s |
 | – | ValueMapper generated `MapToExistingList` (one thread) | 1.15 µs | 1.09 µs – 1.22 µs | 0.94× | 7.9 KB | 866.7 K/s |
 | – | ValueMapper runtime `MapToExistingList` (one thread) | 1.27 µs | 1.18 µs – 1.42 µs | 1.03× | 7.9 KB | 788.7 K/s |
 
-Memory, lowest first: 1. Mapperly (7.9 KB), 1. Mapster build-time (7.9 KB), 1. Mapster (7.9 KB), 4. ValueMapper generated (8.7 KB), 4. ValueMapper runtime (8.7 KB), 6. AutoMapper (9.2 KB).
+Memory, lowest first: 1. Mapperly (7.9 KB), 1. Mapster build-time (7.9 KB), 1. Mapster (7.9 KB), 4. ValueMapper 1.2.7 (8.7 KB), 5. ValueMapper 1.4 preview generated (8.7 KB), 5. ValueMapper 1.4 preview runtime (8.7 KB), 5. ValueMapper 1.3.0 (8.7 KB), 8. AutoMapper (9.2 KB).
 
 ### Bulk: 1,000 objects
 
@@ -312,15 +335,17 @@ Input: a list of 1,000.
 |---|---|---|---|---|---|---|
 | 1 | Mapster build-time | 11.0 µs | 10.6 µs – 11.6 µs | 0.92× | 78.2 KB | 90.7 K/s |
 | 2 | Mapster | 11.7 µs | 11.4 µs – 12.4 µs | 0.98× | 78.2 KB | 85.8 K/s |
-| 3 | **ValueMapper generated** | 11.9 µs | 11.5 µs – 12.5 µs | 1.00× | 86.1 KB | 84.1 K/s |
-| 4 | Mapperly | 12.1 µs | 11.4 µs – 13.6 µs | 1.02× | 78.2 KB | 82.4 K/s |
-| 5 | **ValueMapper runtime** | 12.9 µs | 12.0 µs – 14.7 µs | 1.08× | 86.1 KB | 77.4 K/s |
-| 6 | AutoMapper | 14.0 µs | 12.9 µs – 15.2 µs | 1.18× | 86.5 KB | 71.3 K/s |
+| 3 | **ValueMapper 1.4 preview generated** | 11.9 µs | 11.5 µs – 12.5 µs | 1.00× | 86.1 KB | 84.1 K/s |
+| 4 | **ValueMapper 1.3.0** | 12.0 µs | 11.1 µs – 13.1 µs | 1.01× | 86.1 KB | 83.4 K/s |
+| 5 | Mapperly | 12.1 µs | 11.4 µs – 13.6 µs | 1.02× | 78.2 KB | 82.4 K/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 12.9 µs | 12.0 µs – 14.7 µs | 1.08× | 86.1 KB | 77.4 K/s |
+| 7 | AutoMapper | 14.0 µs | 12.9 µs – 15.2 µs | 1.18× | 86.5 KB | 71.3 K/s |
+| 8 | **ValueMapper 1.2.7** | 31.1 µs | 30.5 µs – 31.7 µs | 2.61× | 96.8 KB | 32.1 K/s |
 | ref | hand-written | 11.9 µs | 11.5 µs – 12.1 µs | 1.00× | 78.2 KB | 83.8 K/s |
 | – | ValueMapper generated `MapToExistingList` (one thread) | 11.1 µs | 10.6 µs – 11.4 µs | 0.93× | 78.2 KB | 89.8 K/s |
 | – | ValueMapper runtime `MapToExistingList` (one thread) | 12.1 µs | 11.5 µs – 12.4 µs | 1.01× | 78.2 KB | 83.0 K/s |
 
-Memory, lowest first: 1. Mapperly (78.2 KB), 1. Mapster build-time (78.2 KB), 1. Mapster (78.2 KB), 4. ValueMapper generated (86.1 KB), 4. ValueMapper runtime (86.1 KB), 6. AutoMapper (86.5 KB).
+Memory, lowest first: 1. Mapperly (78.2 KB), 1. Mapster build-time (78.2 KB), 1. Mapster (78.2 KB), 4. ValueMapper 1.4 preview generated (86.1 KB), 4. ValueMapper 1.4 preview runtime (86.1 KB), 4. ValueMapper 1.3.0 (86.1 KB), 7. AutoMapper (86.5 KB), 8. ValueMapper 1.2.7 (96.8 KB).
 
 ### Bulk: 10,000 objects
 
@@ -328,17 +353,19 @@ Input: a list of 10,000.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | **ValueMapper generated** | 114.7 µs | 109.5 µs – 126.1 µs | 0.88× | 940.6 KB | 8.7 K/s |
-| 2 | **ValueMapper runtime** | 118.7 µs | 107.4 µs – 155.4 µs | 0.91× | 940.6 KB | 8.4 K/s |
-| 3 | Mapster build-time | 129.8 µs | 120.7 µs – 139.8 µs | 1.00× | 781.3 KB | 7.7 K/s |
-| 4 | Mapperly | 140.6 µs | 129.8 µs – 160.6 µs | 1.08× | 781.3 KB | 7.1 K/s |
-| 5 | Mapster | 152.9 µs | 132.6 µs – 170.1 µs | 1.18× | 781.3 KB | 6.5 K/s |
-| 6 | AutoMapper | 798.3 µs | 513.1 µs – 978.6 µs | 6.15× | 959.5 KB | 1.3 K/s |
+| 1 | **ValueMapper 1.3.0** | 111.1 µs | 104.2 µs – 119.3 µs | 0.86× | 940.6 KB | 9.0 K/s |
+| 2 | **ValueMapper 1.4 preview generated** | 114.7 µs | 109.5 µs – 126.1 µs | 0.88× | 940.6 KB | 8.7 K/s |
+| 3 | **ValueMapper 1.4 preview runtime** | 118.7 µs | 107.4 µs – 155.4 µs | 0.91× | 940.6 KB | 8.4 K/s |
+| 4 | Mapster build-time | 129.8 µs | 120.7 µs – 139.8 µs | 1.00× | 781.3 KB | 7.7 K/s |
+| 5 | Mapperly | 140.6 µs | 129.8 µs – 160.6 µs | 1.08× | 781.3 KB | 7.1 K/s |
+| 6 | Mapster | 152.9 µs | 132.6 µs – 170.1 µs | 1.18× | 781.3 KB | 6.5 K/s |
+| 7 | **ValueMapper 1.2.7** | 263.2 µs | 255.5 µs – 270.3 µs | 2.03× | 940.6 KB | 3.8 K/s |
+| 8 | AutoMapper | 798.3 µs | 513.1 µs – 978.6 µs | 6.15× | 959.5 KB | 1.3 K/s |
 | ref | hand-written | 129.8 µs | 124.4 µs – 137.0 µs | 1.00× | 781.3 KB | 7.7 K/s |
 | – | ValueMapper generated `MapToExistingList` (one thread) | 134.7 µs | 125.3 µs – 155.6 µs | 1.04× | 781.3 KB | 7.4 K/s |
 | – | ValueMapper runtime `MapToExistingList` (one thread) | 146.5 µs | 136.8 µs – 176.6 µs | 1.13× | 781.3 KB | 6.8 K/s |
 
-Memory, lowest first: 1. Mapster build-time (781.3 KB), 2. Mapperly (781.3 KB), 2. Mapster (781.3 KB), 4. ValueMapper runtime (940.6 KB), 5. ValueMapper generated (940.6 KB), 6. AutoMapper (959.5 KB).
+Memory, lowest first: 1. Mapster build-time (781.3 KB), 2. Mapperly (781.3 KB), 2. Mapster (781.3 KB), 4. ValueMapper 1.4 preview runtime (940.6 KB), 4. ValueMapper 1.3.0 (940.6 KB), 6. ValueMapper 1.4 preview generated (940.6 KB), 7. ValueMapper 1.2.7 (940.6 KB), 8. AutoMapper (959.5 KB).
 
 ### Concurrent use
 
@@ -346,15 +373,17 @@ Input: every processor core mapping at once, per object.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | **ValueMapper generated** | 5.38 ns | 5.10 ns – 5.80 ns | 0.96× | 72 B | 185.9 M/s |
-| 2 | Mapster | 5.68 ns | 5.13 ns – 6.73 ns | 1.01× | 72 B | 176.1 M/s |
-| 3 | Mapster build-time | 5.74 ns | 5.27 ns – 6.99 ns | 1.02× | 72 B | 174.2 M/s |
-| 4 | Mapperly | 5.77 ns | 5.35 ns – 6.58 ns | 1.03× | 72 B | 173.3 M/s |
-| 5 | **ValueMapper runtime** | 5.89 ns | 5.19 ns – 7.83 ns | 1.05× | 72 B | 169.8 M/s |
-| 6 | AutoMapper | 15.7 ns | 13.2 ns – 19.5 ns | 2.80× | 72 B | 63.6 M/s |
+| 1 | **ValueMapper 1.4 preview generated** | 5.38 ns | 5.10 ns – 5.80 ns | 0.96× | 72 B | 185.9 M/s |
+| 2 | **ValueMapper 1.3.0** | 5.47 ns | 5.20 ns – 5.66 ns | 0.97× | 72 B | 183.0 M/s |
+| 3 | Mapster | 5.68 ns | 5.13 ns – 6.73 ns | 1.01× | 72 B | 176.1 M/s |
+| 4 | Mapster build-time | 5.74 ns | 5.27 ns – 6.99 ns | 1.02× | 72 B | 174.2 M/s |
+| 5 | Mapperly | 5.77 ns | 5.35 ns – 6.58 ns | 1.03× | 72 B | 173.3 M/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 5.89 ns | 5.19 ns – 7.83 ns | 1.05× | 72 B | 169.8 M/s |
+| 7 | AutoMapper | 15.7 ns | 13.2 ns – 19.5 ns | 2.80× | 72 B | 63.6 M/s |
+| 8 | **ValueMapper 1.2.7** | 19.0 ns | 17.3 ns – 24.6 ns | 3.39× | 72 B | 52.5 M/s |
 | ref | hand-written | 5.61 ns | 5.17 ns – 6.66 ns | 1.00× | 72 B | 178.2 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (72 B), 1. ValueMapper runtime (72 B), 1. Mapperly (72 B), 1. Mapster build-time (72 B), 1. Mapster (72 B), 1. AutoMapper (72 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (72 B), 1. ValueMapper 1.4 preview runtime (72 B), 1. Mapperly (72 B), 1. Mapster build-time (72 B), 1. Mapster (72 B), 1. AutoMapper (72 B), 1. ValueMapper 1.2.7 (72 B), 1. ValueMapper 1.3.0 (72 B).
 
 ### First use: simple object
 
@@ -363,11 +392,13 @@ Input: first call in a new process.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 425.2 µs | 397.7 µs – 451.6 µs | 0.99× | – | 2.4 K/s |
-| 2 | **ValueMapper generated** | 479.5 µs | 431.5 µs – 552.5 µs | 1.12× | – | 2.1 K/s |
+| 2 | **ValueMapper 1.4 preview generated** | 479.5 µs | 431.5 µs – 552.5 µs | 1.12× | – | 2.1 K/s |
 | 3 | Mapster build-time | 587.2 µs | 519.1 µs – 670.1 µs | 1.37× | – | 1.7 K/s |
-| 4 | **ValueMapper runtime** | 24.6 ms | 23.0 ms – 27.9 ms | 57.39× | – | 41/s |
-| 5 | Mapster | 66.7 ms | 64.0 ms – 75.4 ms | 155.65× | – | 15/s |
-| 6 | AutoMapper | 103.4 ms | 92.8 ms – 116.1 ms | 241.28× | – | 10/s |
+| 4 | **ValueMapper 1.3.0** | 24.4 ms | 21.9 ms – 27.4 ms | 56.95× | – | 41/s |
+| 5 | **ValueMapper 1.4 preview runtime** | 24.6 ms | 23.0 ms – 27.9 ms | 57.39× | – | 41/s |
+| 6 | **ValueMapper 1.2.7** | 29.5 ms | 26.0 ms – 35.5 ms | 68.92× | – | 34/s |
+| 7 | Mapster | 66.7 ms | 64.0 ms – 75.4 ms | 155.65× | – | 15/s |
+| 8 | AutoMapper | 103.4 ms | 92.8 ms – 116.1 ms | 241.28× | – | 10/s |
 | ref | hand-written | 428.6 µs | 388.9 µs – 500.3 µs | 1.00× | – | 2.3 K/s |
 
 Memory is not reported: BenchmarkDotNet measures it on an already-warm call.
@@ -379,11 +410,13 @@ Input: first call in a new process.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 495.8 µs | 460.2 µs – 549.8 µs | 1.07× | – | 2.0 K/s |
-| 2 | **ValueMapper generated** | 586.0 µs | 530.5 µs – 706.4 µs | 1.26× | – | 1.7 K/s |
+| 2 | **ValueMapper 1.4 preview generated** | 586.0 µs | 530.5 µs – 706.4 µs | 1.26× | – | 1.7 K/s |
 | 3 | Mapster build-time | 599.9 µs | 576.7 µs – 626.1 µs | 1.29× | – | 1.7 K/s |
-| 4 | **ValueMapper runtime** | 27.1 ms | 25.9 ms – 28.9 ms | 58.33× | – | 37/s |
-| 5 | Mapster | 67.4 ms | 61.1 ms – 77.5 ms | 144.87× | – | 15/s |
-| 6 | AutoMapper | 98.2 ms | 93.6 ms – 107.3 ms | 210.96× | – | 10/s |
+| 4 | **ValueMapper 1.4 preview runtime** | 27.1 ms | 25.9 ms – 28.9 ms | 58.33× | – | 37/s |
+| 5 | **ValueMapper 1.2.7** | 28.0 ms | 26.1 ms – 31.3 ms | 60.12× | – | 36/s |
+| 6 | **ValueMapper 1.3.0** | 28.5 ms | 26.4 ms – 32.7 ms | 61.19× | – | 35/s |
+| 7 | Mapster | 67.4 ms | 61.1 ms – 77.5 ms | 144.87× | – | 15/s |
+| 8 | AutoMapper | 98.2 ms | 93.6 ms – 107.3 ms | 210.96× | – | 10/s |
 | ref | hand-written | 465.4 µs | 416.1 µs – 532.8 µs | 1.00× | – | 2.1 K/s |
 
 Memory is not reported: BenchmarkDotNet measures it on an already-warm call.
@@ -394,15 +427,17 @@ Input: every processor core mapping at once, per object.
 
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
-| 1 | Mapster build-time | 16.0 ns | 15.1 ns – 17.3 ns | 0.97× | 208 B | 62.4 M/s |
-| 2 | Mapperly | 16.7 ns | 15.3 ns – 19.4 ns | 1.01× | 208 B | 59.7 M/s |
-| 3 | **ValueMapper runtime** | 16.8 ns | 15.3 ns – 22.0 ns | 1.02× | 208 B | 59.5 M/s |
-| 4 | **ValueMapper generated** | 17.1 ns | 15.0 ns – 21.9 ns | 1.04× | 208 B | 58.4 M/s |
-| 5 | Mapster | 17.2 ns | 15.5 ns – 22.0 ns | 1.04× | 208 B | 58.0 M/s |
-| 6 | AutoMapper | 25.4 ns | 22.2 ns – 32.6 ns | 1.54× | 208 B | 39.3 M/s |
+| 1 | **ValueMapper 1.3.0** | 15.8 ns | 15.1 ns – 16.3 ns | 0.96× | 208 B | 63.4 M/s |
+| 2 | Mapster build-time | 16.0 ns | 15.1 ns – 17.3 ns | 0.97× | 208 B | 62.4 M/s |
+| 3 | Mapperly | 16.7 ns | 15.3 ns – 19.4 ns | 1.01× | 208 B | 59.7 M/s |
+| 4 | **ValueMapper 1.4 preview runtime** | 16.8 ns | 15.3 ns – 22.0 ns | 1.02× | 208 B | 59.5 M/s |
+| 5 | **ValueMapper 1.4 preview generated** | 17.1 ns | 15.0 ns – 21.9 ns | 1.04× | 208 B | 58.4 M/s |
+| 6 | Mapster | 17.2 ns | 15.5 ns – 22.0 ns | 1.04× | 208 B | 58.0 M/s |
+| 7 | AutoMapper | 25.4 ns | 22.2 ns – 32.6 ns | 1.54× | 208 B | 39.3 M/s |
+| 8 | **ValueMapper 1.2.7** | 51.7 ns | 50.6 ns – 53.2 ns | 3.13× | 288 B | 19.3 M/s |
 | ref | hand-written | 16.5 ns | 15.5 ns – 19.1 ns | 1.00× | 208 B | 60.6 M/s |
 
-Memory, lowest first: 1. ValueMapper generated (208 B), 1. ValueMapper runtime (208 B), 1. Mapperly (208 B), 1. Mapster build-time (208 B), 1. Mapster (208 B), 1. AutoMapper (208 B).
+Memory, lowest first: 1. ValueMapper 1.4 preview generated (208 B), 1. ValueMapper 1.4 preview runtime (208 B), 1. Mapperly (208 B), 1. Mapster build-time (208 B), 1. Mapster (208 B), 1. AutoMapper (208 B), 1. ValueMapper 1.3.0 (208 B), 8. ValueMapper 1.2.7 (288 B).
 
 ### First use: renamed and ignored
 
@@ -411,11 +446,13 @@ Input: first call in a new process.
 | Rank | Mapper | Mean | Range of runs | vs hand-written | Allocated | Throughput |
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 338.2 µs | 301.1 µs – 423.3 µs | 1.06× | – | 3.0 K/s |
-| 2 | **ValueMapper generated** | 350.9 µs | 323.9 µs – 400.3 µs | 1.10× | – | 2.8 K/s |
+| 2 | **ValueMapper 1.4 preview generated** | 350.9 µs | 323.9 µs – 400.3 µs | 1.10× | – | 2.8 K/s |
 | 3 | Mapster build-time | 501.2 µs | 426.8 µs – 699.3 µs | 1.57× | – | 2.0 K/s |
-| 4 | **ValueMapper runtime** | 25.9 ms | 23.4 ms – 34.4 ms | 81.02× | – | 39/s |
-| 5 | Mapster | 67.0 ms | 59.6 ms – 74.5 ms | 209.51× | – | 15/s |
-| 6 | AutoMapper | 105.3 ms | 93.2 ms – 130.5 ms | 329.40× | – | 9/s |
+| 4 | **ValueMapper 1.3.0** | 23.4 ms | 22.2 ms – 25.0 ms | 73.20× | – | 43/s |
+| 5 | **ValueMapper 1.2.7** | 24.7 ms | 23.0 ms – 26.1 ms | 77.37× | – | 40/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 25.9 ms | 23.4 ms – 34.4 ms | 81.02× | – | 39/s |
+| 7 | Mapster | 67.0 ms | 59.6 ms – 74.5 ms | 209.51× | – | 15/s |
+| 8 | AutoMapper | 105.3 ms | 93.2 ms – 130.5 ms | 329.40× | – | 9/s |
 | ref | hand-written | 319.7 µs | 301.7 µs – 349.4 µs | 1.00× | – | 3.1 K/s |
 
 Memory is not reported: BenchmarkDotNet measures it on an already-warm call.
@@ -428,10 +465,12 @@ Input: one first call per processor in a new process.
 |---|---|---|---|---|---|---|
 | 1 | Mapperly | 10.5 ms | 10.1 ms – 11.4 ms | 0.97× | – | 95/s |
 | 2 | Mapster build-time | 10.6 ms | 10.1 ms – 10.9 ms | 0.97× | – | 95/s |
-| 3 | **ValueMapper generated** | 10.9 ms | 9.75 ms – 14.0 ms | 1.01× | – | 91/s |
-| 4 | **ValueMapper runtime** | 47.4 ms | 42.1 ms – 50.8 ms | 4.37× | – | 21/s |
-| 5 | Mapster | 94.8 ms | 82.3 ms – 102.5 ms | 8.74× | – | 11/s |
-| 6 | AutoMapper | 119.9 ms | 112.8 ms – 127.2 ms | 11.05× | – | 8/s |
+| 3 | **ValueMapper 1.4 preview generated** | 10.9 ms | 9.75 ms – 14.0 ms | 1.01× | – | 91/s |
+| 4 | **ValueMapper 1.3.0** | 40.4 ms | 31.7 ms – 49.4 ms | 3.72× | – | 25/s |
+| 5 | **ValueMapper 1.2.7** | 44.1 ms | 38.1 ms – 51.2 ms | 4.06× | – | 23/s |
+| 6 | **ValueMapper 1.4 preview runtime** | 47.4 ms | 42.1 ms – 50.8 ms | 4.37× | – | 21/s |
+| 7 | Mapster | 94.8 ms | 82.3 ms – 102.5 ms | 8.74× | – | 11/s |
+| 8 | AutoMapper | 119.9 ms | 112.8 ms – 127.2 ms | 11.05× | – | 8/s |
 | ref | hand-written | 10.8 ms | 10.0 ms – 11.5 ms | 1.00× | – | 92/s |
 
 Memory is not reported: BenchmarkDotNet measures it on an already-warm call.

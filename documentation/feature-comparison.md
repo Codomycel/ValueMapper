@@ -40,7 +40,7 @@ package or tool) · **No** · **Unverified**
 
 ## Notes
 
-- The next version, not released, adds constructor mapping for records and get-only classes
+- Version 1.4.0-preview.1, a preview, adds constructor mapping for records and get-only classes
   (`Create`), and build-time generation for eligible pairs. The table describes 1.3.0. Flattening,
   projection, polymorphism, converters, Native AOT and trimming remain gaps.
   Checked on 2 January 2027 by this repository's tests and package checks. In measurements of that

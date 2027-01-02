@@ -38,7 +38,7 @@ the bug scan records them only if `include_nullable_warnings` is enabled.
 
 ---
 
-## Source generator (epic #166, unreleased)
+## Source generator (epic #166, preview)
 
 Open performance gaps (final run at 32a11e8, generated mapping against the fastest other library;
 `documentation/benchmarks/` has the figures, #172 tracks the target):

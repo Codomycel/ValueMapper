@@ -1,6 +1,7 @@
 # Source generator and fallback
 
-> Not released yet. Version 1.3.0, the latest published package, has only the runtime engine.
+> Preview: available from 1.4.0-preview.1 (`dotnet add package ValueMapper --version 1.4.0-preview.1`). Version 1.3.0, the
+> latest stable package, has only the runtime engine.
 
 ValueMapper has two engines behind one API:
 
