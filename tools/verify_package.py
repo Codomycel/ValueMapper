@@ -46,13 +46,15 @@ using ValueMapperUtility;
 
 var one = ValueMapper.Map<Source, Target>(new Source { Value = 5 });
 var many = ValueMapper.MapList<Source, Target>(new[] { new Source { Value = 6 } });
+// Generated mappings compile nothing, so they must not load the expression library
+var compiles = Array.Exists(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "System.Linq.Expressions");
 var json = JsonSerializer.Serialize(one, Json.Default.Target);
 #if NET7_0_OR_GREATER
 var digits = Patterns.Digits().IsMatch(json);
 #else
 var digits = Regex.IsMatch(json, "[0-9]");
 #endif
-Console.WriteLine($"{one.Value} {many[0].Value}");
+Console.WriteLine($"{one.Value} {many[0].Value} {compiles}");
 if (!digits) throw new InvalidOperationException(json);
 
 [JsonSerializable(typeof(Target))]
@@ -192,7 +194,8 @@ def main():
                 consumer, environment)
             output = run(["dotnet", consumer / "bin" / "Release" / framework / "Consumer.dll"], consumer,
                          dict(environment, DOTNET_ROLL_FORWARD="Major"))
-            check(output.strip() == "5 6", f"{name}: unexpected output {output!r}")
+            expected = "5 6 " + ("False" if registered else "True")
+            check(output.strip() == expected, f"{name}: expected {expected!r}, got {output!r}")
             binaries = consumer / "bin" / "Release" / framework
             roslyn = [p.name for p in binaries.rglob("*.dll") if "CodeAnalysis" in p.name or "Generator" in p.name]
             manifest = (binaries / "Consumer.deps.json").read_text(encoding="utf-8")
@@ -241,7 +244,8 @@ def upgrade_and_remove(work, environment):
 
     for version in (PUBLISHED, VERSION):
         output = build_and_run(PROGRAM, version)
-        check(output == "5 6", f"{version}: unexpected output {output!r}")
+        # 1.3.0 compiles, so only the mapped values are compared across versions
+        check(output.rsplit(" ", 1)[0] == "5 6", f"{version}: unexpected output {output!r}")
     output = build_and_run('System.Console.WriteLine("removed");', None)
     check(output == "removed", f"after removal: unexpected output {output!r}")
 
@@ -444,7 +448,7 @@ def support_matrix(work, environment, require_all):
         generated = [p.name for p in (directory / "generated").rglob("*.g.cs")]
         paths = (any(n.endswith("Initializer.g.cs") for n in generated),
                  any(n.endswith("Interceptor.g.cs") for n in generated))
-        check(output == "5 6" and paths == (registered, intercepted),
+        check(output == ("5 6 False" if registered else "5 6 True") and paths == (registered, intercepted),
               f"SDK {version}: output {output!r}, registration and interception {paths}, expected "
               f"{(registered, intercepted)}")
         print(f"SDK {version}: ok")
