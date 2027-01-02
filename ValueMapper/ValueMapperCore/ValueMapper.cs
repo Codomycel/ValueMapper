@@ -232,11 +232,11 @@ namespace ValueMapperUtility
         // independent): the (source, destination type) pairs on the current mapping path, and
         // the objects already mapped by the current root operation.
         [ThreadStatic]
-        private static Dictionary<Type, Dictionary<object, object>>? _mappedObjects;
-        // Emptied tracking dictionaries kept for the thread's next operation
+        private static Dictionary<(object Source, Type Destination), object>? _mappedObjects;
+        // The emptied tracking table kept for the thread's next operation
         [ThreadStatic]
-        private static Dictionary<Type, Dictionary<object, object>>? _spareMappedObjects;
-        private const int MaxReusedEntries = 4096; // larger ones are dropped rather than retained
+        private static Dictionary<(object Source, Type Destination), object>? _spareMappedObjects;
+        private const int MaxReusedEntries = 8192; // larger ones are dropped rather than retained
         private const int AlwaysReusedCapacity = 512; // above this, only a well filled one is kept
 
         /// <summary>
@@ -805,27 +805,22 @@ namespace ValueMapperUtility
                 }
             }
 
-            return _mappedObjects != null &&
-                   _mappedObjects.TryGetValue(destinationType, out var mapped) &&
-                   mapped.TryGetValue(source, out destination);
+            return _mappedObjects != null && _mappedObjects.TryGetValue((source, destinationType), out destination);
         }
 
-        // Forgets the finished operation's objects, keeping small dictionaries to avoid reallocating
+        // Forgets the finished operation's objects, keeping a small table to avoid reallocating
         private static void ReleaseMappedObjects()
         {
-            var reusable = true;
-            foreach (var mapped in _mappedObjects!.Values)
-            {
-                // Clearing costs as much as the table is large, so one grown by a big operation is
-                // not kept for small ones
-                var count = mapped.Count;
-                var capacity = mapped.EnsureCapacity(0);
-                reusable &= count <= MaxReusedEntries &&
-                            (capacity <= AlwaysReusedCapacity || count >= capacity / 8);
-                mapped.Clear();
-            }
+            var mapped = _mappedObjects!;
+            // Clearing costs as much as the table is large, so one grown by a big operation is
+            // not kept for small ones
+            var count = mapped.Count;
+            var capacity = mapped.EnsureCapacity(0);
+            var reusable = count <= MaxReusedEntries &&
+                           (capacity <= AlwaysReusedCapacity || count >= capacity / 8);
+            mapped.Clear();
 
-            _spareMappedObjects = reusable ? _mappedObjects : null;
+            _spareMappedObjects = reusable ? mapped : null;
             _mappedObjects = null;
         }
 
@@ -837,12 +832,11 @@ namespace ValueMapperUtility
 
             if (_mappedObjects == null)
             {
-                _mappedObjects = _spareMappedObjects ?? new Dictionary<Type, Dictionary<object, object>>();
+                _mappedObjects = _spareMappedObjects ??
+                    new Dictionary<(object Source, Type Destination), object>(MappedObjectComparer.Instance);
                 _spareMappedObjects = null;
             }
-            if (!_mappedObjects.TryGetValue(destinationType, out var mapped))
-                _mappedObjects[destinationType] = mapped = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-            mapped[source] = destination;
+            _mappedObjects[(source, destinationType)] = destination;
         }
 
         private static PropertyInfo? FindSourceProperty(Dictionary<string, PropertyInfo> srcProps, PropertyInfo dst)
