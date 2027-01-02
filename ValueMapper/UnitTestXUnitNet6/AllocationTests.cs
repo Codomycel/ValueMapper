@@ -63,7 +63,7 @@ namespace UnitTestXUnitNet6
             Assert.Equal(one, PerCall(() => ValueMapper.Map<Source, Target>(source)));
             // A collection call may add a few small objects of its own, whatever the number of items
             Assert.InRange(PerCall(() => ValueMapper.MapList<Source, Target>(items)), 0, list + 256);
-            Assert.InRange(PerCall(() => ValueMapper.MapToArray<Source, Target>(items)), 0, array + 256);
+            Assert.InRange(PerCall(() => ValueMapper.MapToArray<Source, Target>(items)), 0, array + 32);
         }
     }
 }

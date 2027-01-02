@@ -579,22 +579,6 @@ namespace ValueMapperUtility
             bool keepNulls = typeof(TSource) == typeof(TDestination) &&
                              (ignoredProperties == null || ignoredProperties.Count == 0);
 
-            // Shared by parallel workers. Written once: writing on every item makes the cores contend
-            Func<TSource, TDestination>? hot = null;
-
-            void MapItem(int i)
-            {
-                if (!typeof(TSource).IsValueType && array[i] == null)
-                {
-                    if (keepNulls) return;
-                    throw new ArgumentNullException(nameof(source), $"Item at index {i} is null.");
-                }
-                var current = hot;
-                result[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref current);
-                if (hot == null && current != null)
-                    hot = current;
-            }
-
             if (array.Length < PARALLEL_THRESHOLD)
             {
                 var direct = ignoredProperties == null && !typeof(TSource).IsValueType
@@ -602,23 +586,53 @@ namespace ValueMapperUtility
                     : null;
 
                 // A hot flat pair runs as one loop, up to any null item
+                Func<TSource, TDestination>? hot = null;
                 for (int i = direct != null ? direct.FillArray(array, result) : 0; i < array.Length; i++)
-                    MapItem(i);
+                    MapArrayItem(array, result, i, mapFunc, ignoredProperties, keepNulls, ref hot);
                 return result;
             }
+
+            MapArrayInParallel(array, result, mapFunc, ignoredProperties, keepNulls);
+            return result;
+        }
+
+        private static void MapArrayItem<TSource, TDestination>(TSource[] array, TDestination[] result, int i,
+            Action<TSource, TDestination, ISet<string>?>? mapFunc, ISet<string>? ignoredProperties, bool keepNulls,
+            ref Func<TSource, TDestination>? hot)
+            where TDestination : new()
+        {
+            if (!typeof(TSource).IsValueType && array[i] == null)
+            {
+                if (keepNulls) return;
+                throw new ArgumentNullException("source", $"Item at index {i} is null.");
+            }
+            result[i] = CreateMapped(mapFunc, array[i], ignoredProperties, ref hot);
+        }
+
+        // Apart from MapToArray, so that a small array does not allocate what the workers capture
+        private static void MapArrayInParallel<TSource, TDestination>(TSource[] array, TDestination[] result,
+            Action<TSource, TDestination, ISet<string>?>? mapFunc, ISet<string>? ignoredProperties, bool keepNulls)
+            where TDestination : new()
+        {
+            // Shared by the workers. Written once: writing on every item makes the cores contend
+            Func<TSource, TDestination>? shared = null;
 
             try
             {
                 Parallel.For(0, array.Length,
                     new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MAX_DEGREE_OF_PARALLELISM) },
-                    MapItem);
+                    i =>
+                    {
+                        var hot = shared;
+                        MapArrayItem(array, result, i, mapFunc, ignoredProperties, keepNulls, ref hot);
+                        if (shared == null && hot != null)
+                            shared = hot;
+                    });
             }
             catch (AggregateException ae)
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
             }
-
-            return result;
         }
 
         /// <summary>
