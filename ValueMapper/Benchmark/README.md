@@ -76,7 +76,7 @@ checkpoint needs five rounds. Check the rule with `python -m unittest discover -
 ## Tiers
 
 Use the cheapest tier that answers the question. Always name the classes a change can affect.
-A routine cycle should take 30 minutes and no more than 60; only final validation may take longer.
+A routine cycle should take 30 minutes and no more than 60; only final validation may take longer (about 3 hours).
 
 | Tier | When | Command (after `run.py <dir>`) |
 |---|---|---|
@@ -84,7 +84,13 @@ A routine cycle should take 30 minutes and no more than 60; only final validatio
 | Targeted | Is an experiment worth keeping | `--variants runtime --classes Order --base <checkout> --reject-below 0.05` (full job, three classes at most) |
 | Regression | Before merging a change to a mapping path | `--variants runtime intercepted --classes ... --base <checkout>` (full job) |
 | Checkpoint (25, 50, 75%) | Light regression check; no claims | `--profile quick --rounds 3` on the classes the merged work touched, with `--base` |
-| Full (100%, release) | Any published figure or claim | `--rounds 5` with the default `full` profile, all variants and classes |
+| Full (100%, release) | Any published figure or claim | `adaptive.py <dir> --affinity <mask>`: all variants and classes |
+
+`adaptive.py` calls `run.py` round by round with the `quick` profile. Every class gets three rounds;
+rounds four and five repeat only classes where generated mapping is not clearly (more than 10%) apart
+from the fastest other library or from 1.2.7. The rule is fixed in the script, so do not change it
+after seeing results. The short job finds fewer small differences than `full`: report those as
+inconclusive, and re-measure a class with `run.py --profile full` if a decision depends on it.
 
 `<checkout>` is a clean worktree of the commit to compare against, normally the merge base:
 `git worktree add --detach <checkout> origin/main`. Only it and the candidate are measured, so the

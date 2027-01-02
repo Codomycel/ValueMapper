@@ -66,7 +66,9 @@ SCENARIOS = {
 }
 # Why 1.2.7 has no comparable figure, or what its figure means.
 V127_MISSING = {
-    "Graph10": "not measured on 1.2.7", "Graph100": "not measured on 1.2.7", "Graph1000": "not measured on 1.2.7",
+    "Graph10": "1.2.7 returns a wrong result (no orders copied)",
+    "Graph100": "1.2.7 returns a wrong result (no orders copied)",
+    "Graph1000": "1.2.7 returns a wrong result (no orders copied)",
     "Collection": "1.2.7 returns a wrong result (converted list left null)",
     "Conversion": "1.2.7 returns a wrong result (several values left empty)",
     "Nullable": "1.2.7 returns a wrong result (every value null)",
@@ -118,18 +120,20 @@ def collect(runs_dir):
     runs_dir = Path(runs_dir)
     dataset = {"commit": (runs_dir / "commit.txt").read_text().strip(), "versions": VERSIONS, "results": []}
     for suite in SUITES:
-        runs = []
-        for directory in sorted(runs_dir.glob(f"{suite}-run*")):
-            if directory.is_dir():
+        runs = {}
+        for directory in runs_dir.glob(f"{suite}-run*"):
+            if (directory / "done").exists():
                 rows, host = read_run(directory)
-                runs.append(rows)
+                number = int(directory.name.rsplit("-run", 1)[1])
+                for key, row in rows.items():
+                    runs.setdefault(key, {})[number] = {"round": number, **row}
                 dataset["host"] = {**host, **hardware()}
-        if len(runs) < 3:
-            raise SystemExit(f"{suite}: need 3 runs, found {len(runs)}")
-        if any(run.keys() != runs[0].keys() for run in runs):
-            raise SystemExit(f"{suite}: runs do not contain the same benchmarks")
-        for scenario, method in sorted(runs[0]):
-            each = [run[(scenario, method)] for run in runs]
+        if not runs:
+            raise SystemExit(f"{suite}: no finished runs")
+        for (scenario, method), found in sorted(runs.items()):
+            if len(found) < 3:
+                raise SystemExit(f"{suite} {scenario} {method}: need 3 runs, found {len(found)}")
+            each = [found[number] for number in sorted(found)]
             dataset["results"].append({
                 "suite": suite, "scenario": scenario, "method": method,
                 "mean": statistics.fmean(r["mean"] for r in each),
@@ -210,6 +214,9 @@ class Data:
         self.scenarios = [s for s in SCENARIOS if self.get(s, "hand-written")]
 
     def get(self, scenario, subject):
+        # A wrong result did less work, so its time is not a comparison
+        if subject == OLD and scenario in V127_MISSING:
+            return None
         suite, method = MANUAL if subject == "hand-written" else {**SUBJECTS, **RELEASES}[subject]
         if method == "ValueMapper" and scenario.startswith("Bulk"):
             method = PARALLEL
@@ -223,7 +230,7 @@ class Data:
         for i, (subject, row) in enumerate(rows):
             if leader is not None:
                 if field == "mean":
-                    tied = verdict(means(row), means(leader)) == "equivalent"
+                    tied = verdict(*paired(row, leader)) == "equivalent"
                 else:
                     tied = round(row[field]) == round(leader[field])
             if leader is not None and tied:
@@ -246,11 +253,14 @@ class Data:
         """(other library, ratio of times, verdict)."""
         name, other = self.fastest_other(scenario)
         mine = self.get(scenario, subject)
-        return name, mine["mean"] / other["mean"], verdict(means(mine), means(other))
+        return name, mine["mean"] / other["mean"], verdict(*paired(mine, other))
 
 
-def means(row):
-    return [r["mean"] for r in row["runs"]]
+def paired(row, other):
+    """Per-round means of two benchmarks, over the rounds that measured both."""
+    mine, theirs = ({r["round"]: r["mean"] for r in x["runs"]} for x in (row, other))
+    rounds = sorted(mine.keys() & theirs.keys())
+    return [mine[n] for n in rounds], [theirs[n] for n in rounds]
 
 
 def ordinal(position):
@@ -323,8 +333,7 @@ def history_rows(d):
 
 def change(old, new):
     """Plain wording for a time change."""
-    means = [[r["mean"] for r in row["runs"]] for row in (new, old)]
-    if verdict(*means) in ("equivalent", "inconclusive"):
+    if verdict(*paired(new, old)) in ("equivalent", "inconclusive"):
         return "no clear change"
     ratio = old["mean"] / new["mean"]
     return f"{ratio:.1f}× faster" if ratio >= 1 else f"{1 / ratio:.1f}× slower"
@@ -399,7 +408,7 @@ def summary(d):
             "",
             "How long one copy takes and how much memory it uses, for typical jobs, using ValueMapper, "
             "Mapperly, Mapster and AutoMapper, and code written by hand. Every library had to produce the same "
-            f"result. Each measurement was repeated in {runs(d)} separate full runs on one computer. "
+            f"result. Each measurement was repeated in {runs(d)} separate rounds on one computer. "
             "Shorter bars are better.",
             "",
             "ValueMapper can work in two ways: *generated*, where the mapping code is written while the "
@@ -443,6 +452,8 @@ def summary(d):
             "",
             "## What these figures do not tell you",
             "",
+            "Most rounds used short measurements to finish in hours rather than a day, so small differences "
+            "are often not conclusive. "
             "They come from one computer and small example objects. Database and network work usually take "
             "thousands of times longer than copying an object. Measure your own application before choosing "
             "a library on speed alone."]
@@ -462,8 +473,13 @@ def technical(d):
             "Libraries: " + ", ".join(f"{k} {v}" for k, v in VERSIONS.items())
             + "; ValueMapper 1.2.7 and 1.3.0 from NuGet.", "",
             "## Method", "",
-            f"- {runs(d)} full runs of each suite, alternating, with no other benchmark running; BenchmarkDotNet "
-            "default jobs, Release, memory diagnoser, pinned to the performance cores.",
+            f"- {runs(d)} rounds of each benchmark, alternating, with no other benchmark running; Release, memory "
+            "diagnoser, pinned to the performance cores.",
+            "- Round 1 of every suite but 1.3.0 used BenchmarkDotNet's default job; all else a shorter one (8 warm-up "
+            "and 12 measured iterations of 250 ms). First-use benchmarks keep their own job in every round.",
+            "- The stopping rule was fixed before measuring (`ValueMapper/Benchmark/adaptive.py`): three rounds, "
+            "then up to five for every scenario not clearly different by more than 10%. The short job is less "
+            "precise, so small differences often stay inconclusive.",
             "- First-use figures: one call in each of 15 fresh processes per run. Work done before the first "
             "call, such as a module initializer or loading the library, is not in them.",
             "- Outputs are checked against hand-written code before timing; a mapper must not share mutable "
@@ -474,7 +490,7 @@ def technical(d):
             "- Generated means the source generator with `Map` calls intercepted.", "",
             "## Reproduce", "",
             "```sh",
-            "python ValueMapper/Benchmark/run.py <dir> --variants libraries runtime v127 v130",
+            "python ValueMapper/Benchmark/adaptive.py <dir>",
             "python ValueMapper/Benchmark/report.py collect <dir>",
             "python ValueMapper/Benchmark/report.py render",
             "```", "",
@@ -505,8 +521,8 @@ def technical(d):
              "Error is half of the 99.9% confidence interval. Gen0/1/2 are collections per 1,000 operations.", ""]
     rows = []
     for r in d.raw["results"]:
-        for i, run in enumerate(r["runs"], 1):
-            rows.append([r["suite"], r["scenario"], r["method"], str(i),
+        for run in r["runs"]:
+            rows.append([r["suite"], r["scenario"], r["method"], str(run["round"]),
                          time(run["mean"]), time(run["median"]), time(run["error"]), time(run["stddev"]),
                          str(run["n"]), size(run["bytes"]),
                          f"{run['gen0']:.3f} / {run['gen1']:.3f} / {run['gen2']:.3f}"])
@@ -537,7 +553,8 @@ def technical(d):
 
 
 def runs(d):
-    return len(d.raw["results"][0]["runs"])
+    counts = [len(r["runs"]) for r in d.raw["results"]]
+    return str(min(counts)) if min(counts) == max(counts) else f"{min(counts)} to {max(counts)}"
 
 
 def readme(d):

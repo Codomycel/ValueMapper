@@ -51,7 +51,7 @@ machine and report both. Never estimate numbers. Do not commit `BenchmarkDotNet.
 Use the cheapest tier: smoke, targeted (`run.py --base <checkout> --reject-below 0.05`, full job, few classes),
 regression before merge, checkpoint, full. The table is in `ValueMapper/Benchmark/README.md`.
 Name only affected classes. Routine cycles: 30 minutes, at most 60. Until all implementation is
-merged, competitor gaps do not block a task; only regressions do. Early stop only rejects; claims need five `full` rounds. `quick` screens only
+merged, competitor gaps do not block a task; only regressions do. Early stop only rejects; checkpoint claims need five `full` rounds. `quick` screens only
 (differences under about 25% are noise; see the benchmark README). `python ValueMapper/Benchmark/compare.py <dir>` prints paired ratios.
 
 ## Generator benchmarks
@@ -66,8 +66,8 @@ does not predict the library's shared generic code: confirm in the real benchmar
 
 ## Publishing benchmark figures
 
-- Three full runs each of `Benchmark` and `Benchmark.Historical` on an idle machine on mains power,
-  alternating, then `report.py collect` and `render`. Never edit generated pages or numbers by hand.
+- `adaptive.py <dir> --affinity <mask>` on an idle machine on mains power (about 3 hours), then
+  `report.py collect` and `render`. Never edit generated pages or numbers by hand.
 - Run BenchmarkDotNet from the project directory; it finds the project from the current directory.
 - After adding a scenario, confirm it appears in the results: an equivalence check alone does not
   create a benchmark (this happened for 1.3.0).
