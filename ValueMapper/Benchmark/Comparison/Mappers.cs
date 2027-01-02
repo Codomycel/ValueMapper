@@ -16,6 +16,7 @@ public static partial class MapperlyMapper
     public static partial List<FlatDto> Map(List<FlatSource> source);
     public static partial Level1Dto Map(Level1Source source);
     public static partial OrderDto Map(OrderSource source);
+    public static partial GraphDto Map(GraphSource source);
 
     [MapProperty(nameof(RenamedSource.UserId), nameof(RenamedDto.Id))]
     [MapProperty(nameof(RenamedSource.FullName), nameof(RenamedDto.DisplayName))]
@@ -49,6 +50,7 @@ public static class AutoMap
         cfg.CreateMap<Level1Source, Level1Dto>();
         cfg.CreateMap<LineSource, LineDto>();
         cfg.CreateMap<OrderSource, OrderDto>();
+        cfg.CreateMap<GraphSource, GraphDto>();
         cfg.CreateMap<RenamedSource, RenamedDto>()
             .ForMember(d => d.Id, o => o.MapFrom(s => s.UserId))
             .ForMember(d => d.DisplayName, o => o.MapFrom(s => s.FullName))

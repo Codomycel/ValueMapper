@@ -24,6 +24,12 @@ public static class TestData
         Child = new Level2Source { Value = 2, Child = new Level3Source { Value = 3, Child = new Level4Source { Value = 4, Child = new Level5Source { Value = 5, Name = "Leaf" } } } }
     };
 
+    // Every order, customer and line is its own instance, so that no mapper can share results
+    public static GraphSource Graph(int orders) => new()
+    {
+        Orders = Enumerable.Range(0, orders).Select(_ => Order()).ToList()
+    };
+
     public static OrderSource Order() => new()
     {
         Id = 1,

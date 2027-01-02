@@ -152,6 +152,10 @@ public class OrderDto
     public List<LineDto> Lines { get; set; } = new();
 }
 
+// Large object graph: many orders, each with its customer and lines
+public class GraphSource { public List<OrderSource> Orders { get; set; } = new(); }
+public class GraphDto { public List<OrderDto> Orders { get; set; } = new(); }
+
 // Custom mapping: two renamed properties and one ignored property.
 public class RenamedSource
 {

@@ -19,6 +19,7 @@ public static partial class Equivalence
         Bulk();
         Deep();
         Order();
+        Graph(10);
         Renamed();
         Nullable();
         Array();
@@ -41,6 +42,16 @@ public static partial class Equivalence
             ("ValueMapper", VM.Map<OrderSource, OrderDto>(s)),
             ("AutoMapper", AutoMap.Instance.Map<OrderDto>(s)),
             ("Mapster", s.Adapt<OrderSource, OrderDto>()),
+            ("Mapperly", MapperlyMapper.Map(s)));
+    }
+
+    public static void Graph(int orders)
+    {
+        var s = TestData.Graph(orders);
+        Check("Graph", s, ManualMapper.Map(s),
+            ("ValueMapper", VM.Map<GraphSource, GraphDto>(s)),
+            ("AutoMapper", AutoMap.Instance.Map<GraphDto>(s)),
+            ("Mapster", s.Adapt<GraphSource, GraphDto>()),
             ("Mapperly", MapperlyMapper.Map(s)));
     }
 

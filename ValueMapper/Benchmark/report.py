@@ -34,6 +34,9 @@ SCENARIOS = {
     "Nested": ("Nested objects", "two levels"),
     "Deep": ("Deeply nested objects", "five levels"),
     "Order": ("Order with lines", "nested customer and ten order lines"),
+    "Graph10": ("Object graph: 10 orders", "orders with customers and lines"),
+    "Graph100": ("Object graph: 100 orders", "orders with customers and lines"),
+    "Graph1000": ("Object graph: 1,000 orders", "orders with customers and lines"),
     "Collection": ("Collections", "a text list, a number array and a converted list"),
     "Array": ("Array of objects", "100 objects into an array"),
     "Dictionary": ("Dictionaries", "two dictionaries of 50 entries"),
@@ -44,9 +47,13 @@ SCENARIOS = {
     "Concurrent": ("Concurrent use", "every processor core mapping at once, per object"),
     "ColdFlat": ("First use: simple object", "first call in a new process"),
     "ColdNested": ("First use: nested object", "first call in a new process"),
+    "ConcurrentNested": ("Concurrent use: nested", "every processor core mapping at once, per object"),
+    "ColdCustom": ("First use: renamed and ignored", "first call in a new process"),
+    "ColdConcurrent": ("First use: all cores at once", "one first call per processor in a new process"),
 }
 # Why 1.2.7 has no comparable figure, or what its figure means.
 V127_MISSING = {
+    "Graph10": "not measured on 1.2.7", "Graph100": "not measured on 1.2.7", "Graph1000": "not measured on 1.2.7",
     "Collection": "1.2.7 returns a wrong result (converted list left null)",
     "Conversion": "1.2.7 returns a wrong result (several values left empty)",
     "Nullable": "1.2.7 returns a wrong result (every value null)",
